@@ -25,6 +25,37 @@ Backend routes with no frontend API call in the current app: `GET /people`, all 
 
 The current owner diary screen has loading/error/empty states. Authentication/profile and invite have local error feedback. The static beneficiary/Ask/Star/Vault screens do not provide real backend loading/error states. Navigation does not yet provide an invite-accept/join beneficiary flow or an owner-to-beneficiary policy/request/death-report review journey.
 
+## Tier 1 legacy integration source audit (2026-11-29)
+
+This section is based on the current `eternita-backend/src` and `Eternita-frontend/eternita-frontend/src` checkouts. It distinguishes backend route availability from frontend wiring; the latter has **not** been demonstrated end-to-end by the current UI.
+
+### Flow readiness
+
+| Flow | Backend | Frontend source status | Main integration note |
+|---|---|---|---|
+| Beneficiary Firebase account setup/sign-in | Firebase Admin creates owner accounts at `POST /auth/register-owner`; beneficiary accounts must be created by Firebase client Auth before `/auth/join`. | No beneficiary registration/sign-in/join screen found; `joinWithInvite` wrapper exists but is not called. | Join requires bearer token from the just-created Firebase account; do not send email/password to `/auth/join`. |
+| Join by invite code | `POST /auth/join`, strict `{code,name}` DTO. | Wrapper only. | Invalid, used, expired, or already-profiled outcomes are HTTP 201 `{error:string}` and must be treated as failure by body, not status. |
+| Trusted people | `GET /people` returns `{people:[{uid,role,ownerUid,name,handle}]}`. | Wrapper only; no list screen call. | `deceased` is not returned; do not assume or require it. |
+| Policy create/read/freeze | `POST /policies`, `GET /policies/active`, `POST /policies/:policyId/freeze`. | Policy text panel is local preview state; no route calls. | The UI's “Compile” button does not compile/save on the server. Policy parser rules and server response are authoritative. |
+| Request/status/actions | Request, status, approve, deny, activate, revoke and cancel routes exist. | No API wrapper or screen action found. | Request status is requester-scoped; action endpoints check owner/requester UID and lifecycle state. |
+| Permitted entry | `GET /entries/:entryId?ownerUid=&access=` performs grant, hidden, date, and policy checks server-side. | No cross-user entry call or beneficiary entry detail screen found. | `access` is a request for a projection, not proof of permission. Refusal is HTTP 200 `{accessGranted:false,message}`. |
+| AI, citations and safe denial | `POST /ai/ask` enforces grant/policy and returns selected IDs, citations, access levels, and body status. | Owner Ask and Asker views are previews; no API call, citation list, or denial handling. | HTTP 201 can mean success, denial (`NO_ACTIVE_LEGACY_GRANT`, `NO_PERMITTED_ENTRIES`), or provider error. Branch on body `status` and `error.code`. |
+| Death report and release | `POST /legacy/death-reports` plus delayed backend confirmation. | No API call or status UI. | There is no report-status endpoint. `GET /legacy/status/:ownerUid` reports the latest request state; `released` is the observable release signal, not a death-report record. |
+| Release-date gated entry | Entry route and AI context filter both enforce release date on backend time. | No beneficiary integration. | A client-side date check is display-only and must never grant access. |
+
+### Security and contract findings
+
+- **No direct Firestore path for frontend legacy reads.** Use the authenticated backend only. Root `firestore.rules` denies client reads/writes to invites, policies, legacy requests, death reports, AI logs, and all unmatched paths. Owner document and owner entry reads are permitted by rules, but this does not authorize beneficiary access and must not be used to bypass backend policy evaluation.
+- `GET /people` filters `users` by `ownerUid == authenticated UID`. It does not return the profile's `deceased` field. It is a projection, not a grant or authorization decision.
+- `POST /policies` stores under `users/{authenticatedUid}/policies`; the routes use Firebase authentication and caller UID scoping. Do not send a client-selected `ownerUid` or infer that policy text submitted by the UI has been accepted until the request succeeds.
+- Safe cross-user entry refusal is an expected **HTTP 200** result. UI must render no content unless `accessGranted === true`, and only render the fields present in the granted projection.
+- `GET /legacy/status/:ownerUid` returns the latest request belonging to the authenticated requester, not all beneficiaries and not death-report metadata. It returns `{status:"not_requested"}` when no request exists.
+- Death-report confirmation has no response/poll endpoint. The submit response includes `confirmAfter`; the UI can keep that value locally and poll legacy status for `released`, but it cannot query report `pending`/`confirmed` state through this API.
+- Owner-facing presentation copy currently claims beneficiary identity is verified by “ID digits and face”. No such identity-verification endpoint or enforcement was found. Do not display that as a completed security control.
+- `POST /auth/join` and AI result failures use HTTP-success status with a result body. These are not missing authorization checks, but the result unions need explicit frontend handling. Normal exception errors are normalized as `{statusCode,code,message,errors?}`; forbidden/not-found/conflict messages are genericized by the global filter.
+- No explicit backend contract gap was found that requires a new feature before the frontend can begin Tier 1 wiring. Documentation should distinguish the absent death-report-status route and the intentional 200/201 business-result responses. Existing backend routes need examples and live two-account verification, not changed lifecycle semantics.
+- Role caveat: `POST /invites`, `GET /people`, and `/policies` rely on Firebase authentication and token-UID data scoping but do not apply an explicit owner-role guard. This does not let the caller target another UID through these routes, but a recipient can operate in their own UID scope. The frontend must not treat hidden owner-only buttons as backend authorization; if owner-role-only semantics are required, resolve that as a separate backend authorization change.
+
 No backend secret or service-account value was found embedded in frontend source. Firebase Web config and `EXPO_PUBLIC_API_BASE_URL` are client environment values; Firebase Web config is public client configuration, while ID tokens are credentials and must not be logged or committed. No production API URL is configured in the repository. Local API URL is environment-driven in frontend config; verify deployment URLs outside source. `onIdTokenChanged` and `getIdToken()` are present, but no explicit one-time retry after an API 401 was found.
 
 ### Confirmed frontend/backend contract mismatches

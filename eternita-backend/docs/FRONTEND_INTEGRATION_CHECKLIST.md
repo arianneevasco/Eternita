@@ -1,6 +1,8 @@
 # Frontend Integration Checklist and Manual HTTP Journey
 
-Use this plan against a disposable Firebase project or Firestore emulator. It exercises current backend behavior; it does not assume beneficiary access to Firestore. Beneficiary reads must go through the API because [`firestore.rules`](../firestore.rules) denies direct reads of another user's records and denies client writes.
+Use this plan against a disposable Firebase project or Firestore emulator. It exercises current backend behavior; it does not assume beneficiary access to Firestore. Beneficiary reads must go through the API because [`firestore.rules`](../../firestore.rules) denies direct reads of another user's records and denies client writes.
+
+> **Current Tier 1 audit note (2026-11-29):** The backend routes below exist, but the Expo screens do not yet call them, except owner invite creation. This is a frontend wiring checklist, not evidence that the live UI journey is complete. Check items only after wiring and two-account verification. Detailed contracts are in [FRONTEND_INTEGRATION.md](./FRONTEND_INTEGRATION.md#exact-flow-contract-and-frontend-acceptance).
 
 ## Connected integration status and UI coverage (2026-11-29)
 
@@ -165,3 +167,38 @@ The new `test/profile-journals.integration.test.ts` emulator suite covers profil
 - Published entries are append-only and cannot be edited. Create separate fixture entries for family/private/future cases rather than trying to modify one after publication.
 - Death report requires a beneficiary grant in `active` or `released` state. After verifying revocation, renew via a new request and owner approval/activation before continuing the death-report segment.
 - Direct client reads are owner-only for profile/entries where allowed, and all client writes are denied by rules; beneficiary projections are API-only.
+
+## Tier 1 frontend implementation acceptance
+
+Use separate owner, beneficiary, and unrelated Firebase Auth users. For each protected request send `Authorization: Bearer <current ID token>`. Route schemas, exact response envelopes, Firestore paths, and common mistakes are in [FRONTEND_INTEGRATION.md](./FRONTEND_INTEGRATION.md#exact-flow-contract-and-frontend-acceptance).
+
+### Beneficiary setup and owner relationships
+
+- [ ] Create/sign in beneficiary with Firebase client Auth, retrieve the current token, then call `POST /auth/join` using `{ "code": "<inviteCode>", "name": "<name>" }`. Pass only when response has `role:"recipient"`, expected `ownerUid`, and no `error`. Invalid/used/expired/already-profiled codes return 201 `{error}`; treat those as failures.
+- [ ] Call owner `GET /people`; implement loading, empty, retry, and success list. Accept `{people:[{uid,role,ownerUid,name,handle}]}`; `deceased` is not returned. A listed person is not proof of an active grant.
+
+### Policy and legacy request lifecycle
+
+- [ ] Owner creates policy with `POST /policies` `{ "policyText": "<valid policy>" }`; show success only when returned `policyId` and `status:"active"` are present.
+- [ ] Display `GET /policies/active`; handle JSON `null`, loading, and failure separately. Freeze via `POST /policies/<policyId>/freeze`, then refresh and confirm active policy is null.
+- [ ] Beneficiary requests with `POST /legacy/request` `{ "ownerUid":"<ownerUid>" }`, stores `requestId`, and sees `pending`. Refresh using `GET /legacy/status/<ownerUid>` and handle `not_requested`.
+- [ ] Owner calls approve or deny only from pending; activate only from approved; revoke only from approved/active/released. Handle 403/404/409 by displaying a safe message and refreshing state.
+- [ ] Beneficiary calls cancel only while pending using `POST /legacy/requests/<requestId>/cancel`; verify `cancelled`. A pending request never grants content access.
+
+### Permitted content, AI, and legacy release
+
+- [ ] Fetch beneficiary entry through `GET /entries/<entryId>?ownerUid=<ownerUid>&access=<existence|summary|full>`. Render fields only after checking `accessGranted === true`; test each projection and 400 for invalid access.
+- [ ] Ask AI through `POST /ai/ask` with `{ "ownerUid":"<ownerUid>", "question":"<question>" }`. On HTTP 201, branch on body `status`. For success display answer and citations/selected IDs/access levels; link details only through authorized backend routes.
+- [ ] With no grant, verify `NO_ACTIVE_LEGACY_GRANT`; with active grant but no permitted entries verify `NO_PERMITTED_ENTRIES`. Both are HTTP 201 `status:"denied"`, with empty citations/selected IDs/accessLevels. Clear prior answer/citations on denial.
+- [ ] Submit eligible beneficiary report with `POST /legacy/death-reports` `{ "ownerUid":"<ownerUid>" }`; show `status:"pending"` and returned `confirmAfter`. Handle 403/409.
+- [ ] There is no death-report status endpoint. Keep `confirmAfter` only in current client state and refresh `GET /legacy/status/<ownerUid>` with backoff; `status:"released"` is the observable release signal. Never query report docs from the frontend.
+- [ ] Test a future `releaseDate` before and after backend date using permitted-entry and AI routes. Before release no content/ID can appear; after release grant and policy still apply. Never unlock based on device clock.
+
+### Privacy, authorization, and UI completion
+
+- [ ] Test existing and nonexistent entry IDs using unrelated token; both cross-user outcomes remain safe HTTP 200 `{accessGranted:false,message}` without entry fields.
+- [ ] Confirm frontend has no direct reads/writes to another user's entries and no client queries of `invites`, `policies`, `legacyRequests`, `deathReports`, or `aiUseLogs`.
+- [ ] Replace unsupported UI statement that face/ID verification is already enforced. No such backend API/control exists.
+- [ ] Frontend error parser preserves `statusCode`, `code`, and optional `errors`. Verify bounded 401 token refresh, 403 denial, 404 missing resource, 409 lifecycle conflict, 400 field validation. Do not infer join/AI business success from 201.
+
+Existing backend coverage to reuse before adding tests: `people-integration.test.ts` (invite/join/access/AI), `legacy-integration.test.ts` (transitions/actors), `death-report.integration.test.ts` (delay/freeze/release), `diary/policy-access.integration.test.ts` and `release-date.test.ts` (entry gates), and `firestore-rules.emulator.test.ts` (direct client access). This audit adds no tests or behavior.
