@@ -7,10 +7,11 @@ import { DiaryModule } from "./diary/diary.module";
 import { PolicyModule } from "./policy/policy.module";
 import { AiModule } from "./ai/ai.module";
 import { LegacyModule } from "./legacy/legacy.module";
+import { ActivityModule } from "./activity/activity.module";
 
 
 @Module({
-  imports: [AuthModule, DiaryModule, PolicyModule, AiModule, LegacyModule],
+  imports: [AuthModule, DiaryModule, PolicyModule, AiModule, LegacyModule, ActivityModule],
   controllers: [HealthController, AccountController, PeopleController],
 })
 export class AppModule {}

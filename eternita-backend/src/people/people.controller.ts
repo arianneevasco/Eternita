@@ -4,6 +4,7 @@ import { AuthGuard } from "../auth/auth.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { createInviteSchema, CreateInviteDto, joinInviteSchema, JoinInviteDto } from "./people.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
+import { RequireRoles } from "../auth/require-roles.decorator";
 
 @Controller()
 @UseGuards(AuthGuard)
@@ -11,6 +12,7 @@ import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiO
 @ApiBearerAuth()
 export class PeopleController {
   @Post("invites")
+  @RequireRoles("owner")
   @ApiOperation({ summary: "Create a beneficiary invitation" })
   @ApiBody({ schema: { type: "object", additionalProperties: false, required: ["handle", "name"], properties: { handle: { type: "string", minLength: 1, maxLength: 100, example: "maria_santos" }, name: { type: "string", minLength: 1, maxLength: 100, example: "Maria Santos" } } } })
   @ApiCreatedResponse({ schema: { example: { inviteId: "invite-123", code: "A1B2C3", handle: "maria_santos", name: "Maria Santos", expiresAt: "2026-12-05T10:30:00.000Z" } } })
@@ -134,6 +136,7 @@ export class PeopleController {
   }
 
   @Get("people")
+  @RequireRoles("owner")
   @ApiOperation({ summary: "List trusted people associated with the owner" })
   @ApiResponse({ status: 200, schema: { example: { people: [{ uid: "recipient-uid", role: "recipient", ownerUid: "owner-uid", name: "Maria Santos", handle: "maria_santos" }] } } })
   @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })

@@ -202,3 +202,15 @@ Use separate owner, beneficiary, and unrelated Firebase Auth users. For each pro
 - [ ] Frontend error parser preserves `statusCode`, `code`, and optional `errors`. Verify bounded 401 token refresh, 403 denial, 404 missing resource, 409 lifecycle conflict, 400 field validation. Do not infer join/AI business success from 201.
 
 Existing backend coverage to reuse before adding tests: `people-integration.test.ts` (invite/join/access/AI), `legacy-integration.test.ts` (transitions/actors), `death-report.integration.test.ts` (delay/freeze/release), `diary/policy-access.integration.test.ts` and `release-date.test.ts` (entry gates), and `firestore-rules.emulator.test.ts` (direct client access). This audit adds no tests or behavior.
+
+### Backend role enforcement check
+
+- [ ] Send a valid Firebase token from an owner profile to owner-only routes; expect normal route behavior.
+- [ ] Send a valid recipient token to owner-only routes; expect 403 `{statusCode:403,code:"FORBIDDEN",message:"You are not authorized to perform this action."}`.
+- [ ] Send a valid recipient token to recipient-only routes; expect normal route behavior (subject to grant/lifecycle checks).
+- [ ] Send a valid owner token to recipient-only routes; expect the same 403 envelope.
+- [ ] Send missing/invalid/expired token; expect 401. A missing profile on role-protected route is 404.
+- [ ] Confirm `GET /entries/:entryId` and `POST /ai/ask` keep backend service-level owner/recipient access checks and privacy-safe denials; frontend role labels never grant content access.
+- [ ] In Swagger `/api` or `/api-json`, verify guarded operations expose `x-required-roles` and 403/404 responses.
+
+Role enforcement is additive at the controller boundary. It does not alter policy outcomes, release-date gates, cross-user entry service behavior, legacy transitions, delayed death confirmation, or Firestore rules. `AuthGuard` handles token validation first; `RoleGuard` reads the profile role from `users/{uid}`.

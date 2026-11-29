@@ -17,6 +17,7 @@ import { AuthGuard } from "../auth/auth.guard";
 import { RegisterOwnerDto } from "./dto/register-owner.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
+import { RequireRoles } from "../auth/require-roles.decorator";
 
 @Controller("auth")
 @ApiTags("Authentication and profile")
@@ -132,6 +133,7 @@ export class AccountController {
   @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })
   @ApiForbiddenResponse({ description: "Only owner profiles can be updated through this route" })
   @ApiNotFoundResponse({ description: "Profile not found" })
+  @RequireRoles("owner")
   @UseGuards(AuthGuard)
   async updateMe(@Req() request: any, @Body() body: UpdateProfileDto) {
     const db = getDb();

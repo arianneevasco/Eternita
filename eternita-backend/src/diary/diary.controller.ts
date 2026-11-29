@@ -22,6 +22,7 @@ import {
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOperation, ApiQuery, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { entryAccessSchema, EntryAccessDto, favoriteSchema, FavoriteDto } from "./access.dto";
 import { ListEntriesQueryDto } from "./list-entries-query.dto";
+import { RequireRoles } from "../auth/require-roles.decorator";
 
 @Controller("entries")
 @UseGuards(AuthGuard)
@@ -33,6 +34,7 @@ export class DiaryController {
   ) {}
 
   @Post()
+  @RequireRoles("owner")
   @ApiOperation({ summary: "Create a diary entry" })
   @ApiBody({ schema: { type: "object", required: ["title", "originalText", "journal", "entryDate", "entryTime", "mood"], properties: { title: { type: "string", minLength: 1, maxLength: 200 }, originalText: { type: "string", minLength: 1, maxLength: 20000 }, journal: { type: "string", minLength: 1, maxLength: 100 }, entryDate: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" }, entryTime: { type: "string", pattern: "^\\d{2}:\\d{2}$" }, releaseDate: { type: "string" }, mood: { type: "integer", minimum: 1, maximum: 5 }, people: { type: "array", items: { type: "string" } }, tags: { type: "array", items: { type: "string" } }, isFavorite: { type: "boolean" }, isDraft: { type: "boolean", default: true }, writingMode: { type: "string", enum: ["verbatim", "lightfix", "review"] } } } })
   @ApiCreatedResponse({ description: "Entry document with generated identifiers, version and hash fields" })
@@ -49,6 +51,7 @@ export class DiaryController {
   }
 
   @Get()
+  @RequireRoles("owner")
   @ApiOperation({ summary: "List the authenticated owner's visible diary entries, optionally filtered by journal" })
   @ApiQuery({ name: "journal", required: false, example: "Personal" })
   @ApiResponse({ status: 200, description: "Array of visible entry documents sorted newest first" })
@@ -59,6 +62,7 @@ export class DiaryController {
   }
 
   @Get("journals")
+  @RequireRoles("owner")
   @ApiOperation({ summary: "List journals represented by the owner's visible entries" })
   @ApiResponse({ status: 200, schema: { example: { journals: ["Personal", "Family"] } } })
   @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })
@@ -67,6 +71,7 @@ export class DiaryController {
   }
 
   @Get(":entryId")
+  @RequireRoles("owner", "recipient")
   @ApiOperation({ summary: "Get an entry under owner or policy-controlled access" })
   @ApiQuery({ name: "ownerUid", required: false, example: "owner-uid" })
   @ApiQuery({ name: "access", required: false, enum: ["existence", "summary", "full"], example: "full" })
@@ -86,6 +91,7 @@ export class DiaryController {
   }
 
   @Patch(":entryId")
+  @RequireRoles("owner")
   @ApiOperation({ summary: "Edit an unpublished draft entry" })
   @ApiResponse({ status: 200, schema: { example: { entryId: "entry-123", currentVersion: 2, updatedAt: "2026-11-28T10:30:00.000Z" } } })
   @ApiBadRequestResponse({ description: "Invalid request data" })
@@ -104,6 +110,7 @@ export class DiaryController {
   }
 
   @Post(":entryId/publish")
+  @RequireRoles("owner")
   @ApiOperation({ summary: "Publish a draft into the owner's append-only hash chain" })
   @ApiCreatedResponse({ schema: { example: { entryId: "entry-123", previousHash: "GENESIS", entryHash: "sha256-hex", sequence: 1, publishedAt: "2026-11-28T10:30:00.000Z" } } })
   publish(
@@ -114,6 +121,7 @@ export class DiaryController {
   }
 
   @Patch(":entryId/favorite")
+  @RequireRoles("owner")
   @ApiOperation({ summary: "Set an entry's favorite state" })
   @ApiBody({ schema: { type: "object", additionalProperties: false, required: ["isFavorite"], properties: { isFavorite: { type: "boolean", example: true } } } })
   @ApiResponse({ status: 200, schema: { example: { entryId: "entry-123", isFavorite: true } } })
@@ -132,6 +140,7 @@ export class DiaryController {
   }
 
   @Delete(":entryId")
+  @RequireRoles("owner")
   @ApiOperation({ summary: "Hide an entry from the owner's visible diary list" })
   @ApiResponse({ status: 200, schema: { example: { entryId: "entry-123", isHidden: true } } })
   hide(
@@ -146,6 +155,7 @@ export class DiaryController {
   }
 
   @Get(":entryId/versions")
+  @RequireRoles("owner")
   @ApiOperation({ summary: "List the owner's saved draft versions" })
   @ApiResponse({ status: 200, description: "Array of entry version snapshots" })
   versions(

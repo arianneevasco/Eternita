@@ -238,11 +238,26 @@ Recommended next three backend tasks:
 2. Publish deployment-specific API and Firebase Web configuration to the frontend team through the approved project channel.
 3. Confirm product scope, then implement one current-scope feature vertical slice (for example, profile settings/reminders or mood analytics) with route/DTO/tests.
 
+## Defense-in-depth role authorization (2026-11-29)
+
+`AuthGuard` continues to authenticate Firebase ID tokens and set `request.uid`. A method-level `RoleGuard` now reads that UID's `users/{uid}` profile and checks its stored `role`. Missing/invalid/expired token remains 401; authenticated request with a wrong role is 403; missing profile on a role-protected route is 404. No role is inferred from client input or token custom claims. Registration and joining retain their existing roles and lifecycle.
+
+| Role requirement | Routes |
+|---|---|
+| Owner | `PATCH /auth/me`; `POST /invites`; `GET /people`; `POST /entries`; `GET /entries`; `GET /entries/journals`; `PATCH /entries/:entryId`; `POST /entries/:entryId/publish`; `PATCH /entries/:entryId/favorite`; `DELETE /entries/:entryId`; `GET /entries/:entryId/versions`; all `POST /policies`, `GET /policies/active`, `POST /policies/:policyId/freeze`; `POST /legacy/requests/:requestId/approve`, `/deny`, `/activate`, `/revoke`. |
+| Recipient | `POST /legacy/request`; `GET /legacy/status/:ownerUid`; `POST /legacy/requests/:requestId/cancel`; `POST /legacy/death-reports`. |
+| Either registered role | `GET /entries/:entryId` and `POST /ai/ask`; existing owner self-access and recipient cross-owner authorization remain in their services. |
+| No role guard | `POST /auth/register-owner` (public registration); `POST /auth/join` (creates recipient profile); `GET /auth/me` (profile retrieval); health routes. Authenticated routes still require Firebase authentication. |
+
+`@RequireRoles` applies the guard and adds Swagger `x-required-roles` metadata plus documented 403 and profile 404 responses. Firestore rules and all service-level legacy/policy/death-report decisions are unchanged. Existing controller service checks remain in place as defense in depth.
+
+Tests added: RoleGuard unit tests for allowed role, wrong role, and missing profile; role HTTP emulator tests for owner/recipient route matrix and 401 missing/invalid token. Existing emulator auth fixtures now seed the test user's role profile, and the policy-freeze integration expectation is 403 for a recipient calling an owner-only route. Existing lifecycle tests remain passing.
+
 ## Test outcomes
 
 - `npm run build`: passed (`tsc`).
-- `npm run start:dev`: application modules and routes, including `PATCH /auth/me` and `GET /entries/journals`, initialized; bind failed with `EADDRINUSE` because port 3000 was already in use. The existing process was not stopped.
-- `npm test -- --runInBand --verbose`: passed; 24 suites passed, 1 skipped; 131 tests passed, 5 skipped; 25 suites and 136 tests total. Includes three new DTO validation unit tests.
+- `npm run start:dev`: passed; application initialized and listened on port 3000; stopped after confirming startup. Google Auth emitted a credentials deprecation warning.
+- `npm test -- --runInBand --verbose`: passed; 25 suites passed, 1 skipped; 135 tests passed, 5 skipped (140 total).
 - `npm run test:firestore`: passed; 1 suite and 5 tests passed. Emulator output included expected permission-denied warnings from rules assertions.
-- `npm run test:integration:emulator`: passed; 5 suites and 48 tests passed, including 3 profile/journal integration tests. Node emitted the experimental VM Modules warning and Google Auth emitted a credentials deprecation warning.
-- Swagger route annotations were added for the new DTO and endpoints. HTTP smoke-check of `/api` and `/api-json` was not repeated because this run could not bind port 3000.
+- `npm run test:integration:emulator`: passed; 6 suites and 51 tests passed. Includes role matrix, token, lifecycle, death-report, and integration coverage. Node emitted the experimental VM Modules warning and Google Auth emitted a credentials deprecation warning.
+- Swagger role metadata is available on every guarded route via `x-required-roles`; `/api` and `/api-json` remain configured. No live HTTP docs smoke-check was performed because the development server was stopped after startup verification.

@@ -268,7 +268,7 @@ Current frontend source has an API wrapper for invites, joining, and people, but
 
 ### Contract gaps and frontend security guardrails
 
-1. **No cross-user contract currently blocks starting frontend tasks**, but owner-role enforcement is not explicit on `POST /invites`, `GET /people`, and policy routes: those use authentication and scope their data to the token UID. A recipient may therefore create an invite or policy in their own profile scope. If product semantics require role-based rejection, treat that as a backend authorization question and test it separately; do not rely only on hiding owner controls in UI. This audit does not change that behavior.
+1. Owner and recipient route roles are enforced by the backend from `users/{uid}.role`; see the role matrix below. Keep role-specific controls in the UI for clarity, but never treat client-side hiding as authorization. A recipient calling an owner-only endpoint receives 403, before service logic runs.
 2. The absence of a death-report status/details endpoint means report-pending UI can only use the POST response cached locally and infer completion from `released` request status. If exact report status is a product requirement, define a privacy-safe contract as a separate future decision; do not query Firestore directly.
 3. **Unclear/fragile response contracts:** join failure uses HTTP 201 `{error:string}`; AI outcomes all use HTTP 201 and body `status`; entry denial uses HTTP 200 with `accessGranted:false`; GET active policy may return JSON `null`; timestamps serialize differently depending on Firestore Date/Timestamp serialization. Add wrapper discriminated unions and fixture tests on the frontend.
 4. **Missing stable domain error codes:** global exception codes exist for normal HTTP errors, but join business failures have no `code`; entry refusals have no `code`; AI provider-specific codes need not be stable. Frontend should branch on documented fields and treat unknown codes safely.
@@ -277,3 +277,9 @@ Current frontend source has an API wrapper for invites, joining, and people, but
 7. Error codes from normalized exceptions: `VALIDATION_ERROR` 400, `UNAUTHORIZED` 401, `FORBIDDEN` 403, `NOT_FOUND` 404, `CONFLICT` 409, `INTERNAL_SERVER_ERROR` 500. Error message is sanitized/generic for 401/403/404/409/500. Validation envelope may contain field-keyed `errors`; client currently discards that map.
 
 Swagger UI: `/api`. OpenAPI JSON: `/api-json`. Both are served by the backend and document bearer authentication.
+
+### Backend role requirements
+
+Every protected call still requires `Authorization: Bearer <Firebase ID token>`. The backend verifies the token, loads `users/{uid}`, and reads its `role`; do not send a role value from the frontend. Owner-only endpoints: `PATCH /auth/me`, `POST /invites`, `GET /people`, owner diary create/list/journals/edit/publish/favorite/delete/version routes, all policy routes, and legacy request approve/deny/activate/revoke. Recipient-only endpoints: legacy request/status/cancel and death-report submission. Entry retrieval and AI ask accept either a registered owner or recipient; service authorization still determines whether the requested data is visible. Join and owner registration keep their existing setup flows. The API document exposes each route's role requirement as `x-required-roles` and documents 403/404.
+
+Expected auth/role errors: missing, invalid, or expired token → 401 `UNAUTHORIZED`; wrong role → 403 `FORBIDDEN`; profile required by a role-guarded route but missing → 404 `NOT_FOUND`. A wrong-role response means the request did not enter the endpoint's service logic. A recipient remains unable to gain access by changing `ownerUid`, `access`, or client Firestore rules.

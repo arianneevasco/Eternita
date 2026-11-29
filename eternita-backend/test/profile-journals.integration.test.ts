@@ -15,10 +15,13 @@ jest.setTimeout(30_000);
   beforeAll(async () => {
     jest.unstable_mockModule("../src/auth/auth.guard", () => ({
       AuthGuard: class TestAuthGuard {
-        canActivate(context: any) {
+        async canActivate(context: any) {
           const req = context.switchToHttp().getRequest();
           const uid = req.headers["x-test-uid"];
           if (typeof uid !== "string" || !uid) throw new UnauthorizedException();
+          const { getDb } = await import("../src/config/firebase");
+          const ref = getDb().collection("users").doc(uid);
+          if (!(await ref.get()).exists) await ref.set({ uid, role: uid.startsWith("owner") ? "owner" : "recipient" });
           req.uid = uid;
           return true;
         }
@@ -135,6 +138,55 @@ jest.setTimeout(30_000);
       .get("/entries")
       .query({ journal: "" })
       .set("x-test-uid", uid)
+      .expect(400);
+  });
+
+  it("lists only the authenticated owner's activity with stable cursor pagination", async () => {
+    const ownerUid = unique("owner");
+    const otherOwnerUid = unique("owner");
+    const activity = getDb().collection("users").doc(ownerUid).collection("activity");
+    const otherActivity = getDb().collection("users").doc(otherOwnerUid).collection("activity");
+    const base = Date.now();
+    await Promise.all([
+      activity.doc("old").set({ action: "registerOwner", at: new Date(base - 2_000) }),
+      activity.doc("middle").set({ activityId: "middle", action: "deathReportSubmitted", createdAt: new Date(base - 1_000), reportId: "report-1" }),
+      activity.doc("new").set({ activityId: "new", action: "deathReportConfirmed", createdAt: new Date(base) }),
+      otherActivity.doc("private").set({ action: "privateAction", createdAt: new Date(base + 1_000) }),
+    ]);
+
+    const firstPage = await request(app.getHttpServer())
+      .get("/activity")
+      .query({ limit: 2 })
+      .set("x-test-uid", ownerUid)
+      .expect(200);
+    expect(firstPage.body.items.map((item: any) => item.activityId)).toEqual(["new", "middle"]);
+    expect(firstPage.body.items[1]).toMatchObject({ action: "deathReportSubmitted", details: { reportId: "report-1" } });
+    expect(firstPage.body.nextCursor).toBe("middle");
+
+    const secondPage = await request(app.getHttpServer())
+      .get("/activity")
+      .query({ limit: 2, cursor: firstPage.body.nextCursor })
+      .set("x-test-uid", ownerUid)
+      .expect(200);
+    expect(secondPage.body.items.map((item: any) => item.activityId)).toEqual(["old"]);
+    expect(secondPage.body.nextCursor).toBeNull();
+
+    const filtered = await request(app.getHttpServer())
+      .get("/activity")
+      .query({ action: "registerOwner" })
+      .set("x-test-uid", ownerUid)
+      .expect(200);
+    expect(filtered.body.items.map((item: any) => item.action)).toEqual(["registerOwner"]);
+    expect(JSON.stringify(firstPage.body)).not.toContain("privateAction");
+
+    await request(app.getHttpServer())
+      .get("/activity")
+      .set("x-test-uid", unique("recipient"))
+      .expect(403);
+    await request(app.getHttpServer())
+      .get("/activity")
+      .query({ limit: 0 })
+      .set("x-test-uid", ownerUid)
       .expect(400);
   });
 });

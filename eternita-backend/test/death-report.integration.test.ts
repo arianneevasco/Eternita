@@ -54,10 +54,13 @@ jest.setTimeout(30_000);
     process.env.DEATH_REPORT_CONFIRMATION_DELAY_MINUTES = "0.01";
     jest.unstable_mockModule("../src/auth/auth.guard", () => ({
       AuthGuard: class TestAuthGuard {
-        canActivate(context: any) {
+        async canActivate(context: any) {
           const req = context.switchToHttp().getRequest();
           const authenticatedUid = req.headers["x-test-uid"];
           if (typeof authenticatedUid !== "string" || !authenticatedUid) throw new UnauthorizedException();
+          const { getDb } = await import("../src/config/firebase");
+          const ref = getDb().collection("users").doc(authenticatedUid);
+          if (!(await ref.get()).exists) await ref.set({ uid: authenticatedUid, role: authenticatedUid.startsWith("owner") ? "owner" : "recipient" });
           req.uid = authenticatedUid;
           return true;
         }

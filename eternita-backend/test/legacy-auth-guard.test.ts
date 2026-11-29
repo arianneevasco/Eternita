@@ -19,4 +19,18 @@ describe("legacy route authentication boundary", () => {
 
     await expect(guard.canActivate(context)).rejects.toThrow();
   });
+
+  it("rejects invalid or expired bearer tokens", async () => {
+    const verifyIdToken = jest.fn() as jest.Mock;
+    (verifyIdToken as any).mockRejectedValue(new Error("Invalid or expired token"));
+    const guard = new AuthGuard({ verifyIdToken } as any);
+    const context = {
+      switchToHttp: () => ({
+        getRequest: () => ({ headers: { authorization: "Bearer invalid-token" } }),
+      }),
+    } as any;
+
+    await expect(guard.canActivate(context)).rejects.toThrow();
+    expect(verifyIdToken).toHaveBeenCalledWith("Bearer invalid-token");
+  });
 });

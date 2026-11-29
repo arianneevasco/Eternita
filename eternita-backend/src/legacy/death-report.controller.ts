@@ -4,6 +4,7 @@ import { DeathVerificationService } from "./death-verification.service";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ownerUidSchema, OwnerUidDto } from "./legacy.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiForbiddenResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
+import { RequireRoles } from "../auth/require-roles.decorator";
 
 @Controller("legacy")
 @UseGuards(AuthGuard)
@@ -13,6 +14,7 @@ export class DeathReportController {
   constructor(private readonly deathVerification: DeathVerificationService) {}
 
   @Post("death-reports")
+  @RequireRoles("recipient")
   @ApiOperation({ summary: "Submit an eligible delayed death report" })
   @ApiBody({ schema: { type: "object", additionalProperties: false, required: ["ownerUid"], properties: { ownerUid: { type: "string", minLength: 1, maxLength: 128, example: "owner-uid" } } } })
   @ApiCreatedResponse({ schema: { example: { reportId: "report-id", status: "pending", confirmAfter: "2026-11-28T14:00:00.000Z" } } })
