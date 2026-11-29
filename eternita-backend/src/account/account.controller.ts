@@ -4,15 +4,19 @@ import {
   ConflictException,
   Controller,
   Get,
+  Patch,
   Post,
   Req,
   UseGuards,
+  ForbiddenException,
+  NotFoundException,
 } from "@nestjs/common";
 import { getDb } from "../config/firebase";
 import { initializeFirebase } from "../config/firebase";
 import { AuthGuard } from "../auth/auth.guard";
 import { RegisterOwnerDto } from "./dto/register-owner.dto";
-import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { UpdateProfileDto } from "./dto/update-profile.dto";
+import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 
 @Controller("auth")
 @ApiTags("Authentication and profile")
@@ -116,6 +120,49 @@ export class AccountController {
       name: profile?.name,
       handle: profile?.handle,
       settings: profile?.settings,
+    };
+  }
+
+  @Patch("me")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Update the authenticated owner's profile settings" })
+  @ApiBody({ type: UpdateProfileDto })
+  @ApiResponse({ status: 200, schema: { example: { uid: "firebase-uid", role: "owner", name: "Alaaya Santos", handle: "owner", settings: { reminderTime: "20:00", autoLockMinutes: 10, darkMode: false } } } })
+  @ApiBadRequestResponse({ description: "Invalid request data" })
+  @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })
+  @ApiForbiddenResponse({ description: "Only owner profiles can be updated through this route" })
+  @ApiNotFoundResponse({ description: "Profile not found" })
+  @UseGuards(AuthGuard)
+  async updateMe(@Req() request: any, @Body() body: UpdateProfileDto) {
+    const db = getDb();
+    const userRef = db.collection("users").doc(request.uid);
+    const snapshot = await userRef.get();
+
+    if (!snapshot.exists) throw new NotFoundException("Profile not found.");
+    const profile = snapshot.data() as Record<string, any>;
+    if (profile.role !== "owner") {
+      throw new ForbiddenException("Only owners can update owner profile settings.");
+    }
+    if (body.displayName === undefined && body.reminderTime === undefined && body.autoLockMinutes === undefined) {
+      throw new BadRequestException({ message: "Invalid request data", errors: { body: ["At least one field is required"] } });
+    }
+
+    const settings = {
+      ...(profile.settings ?? {}),
+      ...(body.reminderTime !== undefined ? { reminderTime: body.reminderTime } : {}),
+      ...(body.autoLockMinutes !== undefined ? { autoLockMinutes: body.autoLockMinutes } : {}),
+    };
+    await userRef.update({
+      ...(body.displayName !== undefined ? { name: body.displayName } : {}),
+      settings,
+    });
+
+    return {
+      uid: request.uid,
+      role: profile.role,
+      name: body.displayName ?? profile.name,
+      handle: profile.handle,
+      settings,
     };
   }
 }

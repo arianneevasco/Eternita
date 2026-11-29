@@ -2,6 +2,71 @@
 
 Use this plan against a disposable Firebase project or Firestore emulator. It exercises current backend behavior; it does not assume beneficiary access to Firestore. Beneficiary reads must go through the API because [`firestore.rules`](../firestore.rules) denies direct reads of another user's records and denies client writes.
 
+## Connected integration status and UI coverage (2026-11-29)
+
+Project feedback confirms Firebase Authentication and backend API communication are working. Source inspection finds these frontend journeys currently connected:
+
+- Firebase sign-in, ID-token retrieval, bearer header, owner registration/profile lookup.
+- Owner diary list/create-as-draft/explicit-publish, with loading, error and empty states.
+- Owner invite creation.
+
+The following backend journeys are not yet connected to an interactive frontend flow: beneficiary Firebase account setup and invite joining; trusted people list; policy create/read/freeze; beneficiary legacy request/status; owner approve/deny/activate/revoke and beneficiary cancel; permitted beneficiary entry access; AI ask/citations/safe-denial display; death report and confirmation/release status. Backend APIs and emulator tests do not mean those screens exist.
+
+Entry retrieval/edit/favorite/delete/version API wrappers exist but current diary screens do not call them. Their frontend response types require review: entry objects use `entryId`, favorite/soft-hide responses use `entryId`, and versions is a plain array. The frontend's `GET /entries` array handling is aligned in current source. Static/preview screens include Asker/Ask, Star/mood calendar, Legacy beyond invite creation, Vault, and face-check. The diary shows loading/error/empty feedback; preview screens have no API feedback because they make no backend request. `onIdTokenChanged` refreshes owner token state, but no 401-triggered refresh-and-retry flow is present.
+
+### Frontend journey status quick table
+
+| Journey | Screen and route | Request/auth | Success/failure UI | Status / missing work |
+|---|---|---|---|---|
+| Sign-in/token and bearer | Sign-in -> `GET /auth/me` | Firebase email/password; `Bearer <getIdToken()>` | Inline error / owner navigation | Connected; verify expiry handling. |
+| Owner profile | Register -> `POST /auth/register-owner`, then `GET /auth/me` | `{email,password,displayName}` public; then bearer | Loading/error / route on success | Connected; profile editing absent. |
+| Entry create/list/publish | Diary -> `GET /entries`, `POST /entries`, `POST /entries/:entryId/publish` | Bearer; create schema documented in implementation status | Loading/error/empty and save/publish result | Connected; edit/retrieve/favorite/delete/versions actions absent. |
+| Invite | Legacy tab -> `POST /invites` | `{handle,name}`, bearer | Invite result and error | Connected for creation only. |
+| Join/trusted people | No active screen; join wrapper / `GET /people` wrapper | Join `{code,name}`, bearer | No journey UI | Not connected. |
+| Policy and legacy lifecycle | No active screens | Existing `/policies/*` and `/legacy/*`, bearer | No status/transition/error UI | Not connected. |
+| Permitted entry / AI | Static Asker/Ask preview; no request | Would call entry projection and `/ai/ask` with bearer | No citations or safe-denial result UI | Not connected. |
+| Death report/release | No active screen | Existing death report and status routes, bearer | No pending/confirmed/released UI | Not connected. |
+
+### Prioritized implementation plan
+
+Full task details and acceptance/risk notes are maintained in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md). This short checklist records sequence only:
+
+1. **TIER 1 — Core legacy journey:** beneficiary Firebase session and invite join; owner people list; policy editor/freeze; request/status and owner lifecycle actions; beneficiary permitted entry reader and AI citations/refusal; death report pending/release UI. Reuse current routes and Firestore paths. Add role-separated manual checks and retain existing emulator authorization/lifecycle tests. Critical authorization risk: no direct beneficiary Firestore reads and no client-side grant/policy/death decisions.
+2. **TIER 2 — Important product features:** wire entry detail/edit/favorite/soft-delete/version actions and fix API wrapper response types; add genuine profile/mood/reminder/writing assistance only after backend contracts are approved; design speech, summaries and media contracts. Test parsing and UI loading/error/empty states. Keep published entries immutable and do not claim unsupported scheduler/provider behavior.
+3. **TIER 3 — Extra/polish:** life-story builder, future messages, bucket list, memory album, constellation/emotion visuals, face-login and auto-lock UX. These need product/privacy/security decisions before adding persistence or authentication behavior.
+
+### Integration observations
+
+- Local frontend API URL is environment-driven (`EXPO_PUBLIC_API_BASE_URL`); the documented local backend default is port 3000. Confirm the actual Expo browser origin; backend development defaults are `http://localhost:8081` and `http://localhost:19006`. Production must use HTTPS and an explicit origin allowlist.
+- No backend secret was found in frontend source. Firebase Web config is public client configuration; never place the Firebase Admin service-account JSON/key or `GEMINI_API_KEY` in frontend environment variables.
+- `onIdTokenChanged` and `getIdToken()` exist. No explicit retry after an API 401 is wired; validate one forced refresh/retry path before considering auth integration complete.
+- Backend business-level results may use HTTP 201 with `{error:...}` or AI status results. Frontend must inspect response body/status fields as described in [FRONTEND_INTEGRATION.md](./FRONTEND_INTEGRATION.md).
+
+### Confirmed wrapper contract mismatches
+
+- Entry wrapper types use `id`, while backend entry response fields use `entryId` (the current diary screen mapper compensates for both).
+- Version wrapper expects `{versions}` and `id`; backend returns an array with `versionId`.
+- Favorite and soft-hide wrappers expect `id`; backend returns `entryId`.
+- Frontend `Person` requires `deceased`; backend deliberately omits it, and the current integration test asserts that it stays omitted.
+- Shared `ApiError` retains HTTP status and message, but drops normalized `code` and field `errors`. Business results can use HTTP 201 with an `error` string; AI uses HTTP 201 with `status`, and cross-user denial uses HTTP 200 with `accessGranted:false`.
+- The frontend listens for Firebase token changes but does not retry a protected request after 401. If desired, implement one forced token refresh/retry in the frontend; do not change backend token checks.
+
+### New backend feature slice checks
+
+1. **Owner profile update:** With a seeded/registered owner token, `PATCH /auth/me` with `{"displayName":"Alaaya Santos","reminderTime":"20:00","autoLockMinutes":10}` returns 200 and `{uid,role,name,handle,settings}`. Verify only `users/{uid}.name` and the two allowed settings values changed; existing settings such as `darkMode` remain. Invalid time, out-of-range/non-integer auto-lock, empty body, unknown fields (`role`, `email`, `uid`), and invalid display name return normalized 400. A recipient token returns 403. No Firebase Auth fields are updated.
+2. **Journal list:** Seed visible entries in multiple journals, a hidden entry, and a second owner's entry. `GET /entries/journals` with the first owner's bearer token returns `{journals:[...]}` containing unique visible journals only, with order determined by newest visible entry per journal.
+3. **Journal filter:** `GET /entries?journal=Personal` returns a plain array of that owner's visible Personal entries sorted newest first. Unknown valid journal returns `[]`; empty or over-100-character value returns 400. Unfiltered `GET /entries` preserves its prior array, visibility, and sorting behavior.
+
+These cases are covered by `test/profile-journals.integration.test.ts` when run through the Firestore emulator integration command. The profile update writes only `users/{uid}`; journal routes read `users/{uid}/entries`. Firestore rules and indexes are unchanged.
+
+### Verification results (2026-11-29)
+
+- `npm run build`: passed.
+- `npm run start:dev`: route initialization succeeded, including the two new routes; process could not listen because port 3000 was already occupied (`EADDRINUSE`). An existing process was left running.
+- `npm test -- --runInBand --verbose`: passed, 24 suites passed and 1 skipped; 131 tests passed and 5 skipped (25 suites, 136 tests total), including three new DTO validation tests.
+- `npm run test:firestore`: passed, 1 suite and 5 tests. Permission-denied warnings are expected for rules assertions; Firebase CLI could not fetch remote MOTD/config but the emulator test completed.
+- `npm run test:integration:emulator`: passed, 5 suites and 48 tests, including the new profile/journal cases. Node VM Modules and Google Auth deprecation warnings were emitted.
+
 ## Before testing
 
 1. Start the backend with valid server-side Firebase Admin credentials and the Firestore target intended for this run. For the delayed death-report check, set `DEATH_REPORT_CONFIRMATION_DELAY_MINUTES` to a short staging value such as `0.05` (three seconds) before starting the backend. The poller checks about once per second. Restore the normal setting after the test. Do not point a short-delay test at production.
@@ -89,7 +154,7 @@ For each row, substitute the route variables established from earlier responses.
 
 The manual plan complements, rather than duplicates, the current tests. Existing `test/people-integration.test.ts` covers invitations, join, policy-gated entry/AI access, revoke/freeze behavior, and privacy-safe denials with a mocked test UID. `test/legacy-integration.test.ts` covers request transitions and actor authorization. `test/death-report.integration.test.ts` covers eligibility, duplicate/self reports, delayed confirmation, policy freeze, active-grant release, and released access. `test/hash-chain.integration.test.ts` covers publish sequence/hash behavior. `test/firestore-rules.emulator.test.ts` verifies direct client reads/writes are denied where intended. These emulator tests mock Firebase token verification and Gemini; they do not prove the real frontend Firebase sign-in flow or real Gemini output.
 
-No new automated test was added: the existing emulator tests already cover the lifecycle and policy gates, while real ID-token sign-in requires project credentials and the presentation flow needs user-provided Firebase Web configuration. The HTTP checklist is the manual end-to-end layer for those integration boundaries.
+The new `test/profile-journals.integration.test.ts` emulator suite covers profile field validation/immutability/owner role and journal visibility/filtering/order/owner isolation. Existing emulator tests continue to cover lifecycle and policy gates. Real Firebase ID-token sign-in still requires project credentials and is not exercised by mocked test UIDs. This HTTP checklist remains the manual end-to-end layer for those integration boundaries.
 
 ## Known integration gaps / interpretation
 

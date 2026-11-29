@@ -2,6 +2,71 @@
 
 This guide describes the current backend contract. Deployment URLs and Firebase Web App values are project-specific and are not stored in this repository.
 
+## Connected frontend snapshot (2026-11-29)
+
+The current Expo source is in the sibling checkout `Eternita-frontend/eternita-frontend`. Project feedback says Firebase Authentication and API communication work. Source inspection shows the following call sites; this is not a claim that a complete real-device legacy journey has been verified.
+
+| Journey | Screen / request | Body fields and authorization | UI result states | Status and remaining work |
+|---|---|---|---|---|
+| Sign in/token | `src/app/sign-in.tsx` -> `GET /auth/me` | Firebase email/password sign-in, then `Authorization: Bearer <getIdToken()>`; no body | Inline sign-in/profile error; owner route on success | Connected for owner. `owner.tsx` listens to `onIdTokenChanged`; test expiry and retry after 401. |
+| Register/profile | `src/app/register.tsx` -> `POST /auth/register-owner` then Firebase sign-in and `GET /auth/me` | Public register `{email,password,displayName}`; profile call bearer token | Loading and inline error; route after profile success | Connected. No profile edit. Backend creates Firebase Auth user, so frontend should not call client `createUserWithEmailAndPassword` before this route. |
+| Diary create/list/publish | `OwnerHomeScreen` -> `GET /entries`, `POST /entries`, `POST /entries/:entryId/publish` | All bearer; create fields in Diary section below; UI creates draft (`isDraft:true`) then explicitly publishes | Loading, load/save/publish errors, empty state; selected entry detail and publish action | Connected for this subset. |
+| Entry get/edit/favorite/delete/versions | API wrappers exist in `features/diary/api.ts`, but no current screen action calls them | Bearer; use exact request schemas in Diary section | No corresponding connected UI states | Not connected. Wrapper response typings need correction: entry `entryId` vs expected `id`; favorite/hidden `entryId`; versions endpoint returns array, not `{versions}`. `GET /entries` array contract has been aligned in frontend source. |
+| Invite and beneficiary join | Owner Legacy tab -> `POST /invites`; join wrapper exists but is not used by a screen | Invite bearer `{handle,name}`; join bearer `{code,name}` | Invite form shows result/error; no join screen | Invite creation connected. Beneficiary Firebase account creation/sign-in and join journey missing in UI. |
+| People list | `GET /people` wrapper exists, no screen call | Bearer; no body | No list/loading/empty/error UI | Not connected. Frontend `Person` type includes `deceased`; backend response currently does not. |
+| Policy, legacy request lifecycle, death report | No screen/API call | Existing routes and schemas described in API contract sections below | No connected success, pending, denial, transition, or failure states | Backend routes exist; UI is not connected. |
+| Permitted entry and AI | Asker preview and owner Ask screen are static/mock; ask controls are disabled | Backend supports `GET /entries/:entryId?ownerUid=&access=` and `POST /ai/ask` | No API loading/error/citation/refusal rendering | Not connected. Do not treat mock content as API output. |
+| CORS and normalized errors | Backend `src/main.ts` and exception filter; frontend API client parses errors | Actual browser origin must match allowlist; protected request bearer token | Entry screen maps API errors to user-facing generic messages | Development defaults are `http://localhost:8081` and `http://localhost:19006`; configure the actual Expo origin. No production URL is present in source. |
+
+### Screen and navigation gaps
+
+Current screens with static or preview-only content include Asker/Ask, Star/mood calendar, Legacy except invite creation, Vault, and face-check. There is no invite-code acceptance screen, beneficiary request/status screen, owner policy/request management screen, beneficiary entry reader, death-report submission/status screen, or citation display. Verify routes/navigation as those screens are connected. The diary has loading/error/empty feedback; static preview screens do not have backend loading/error states because they do not call the backend.
+
+The frontend API client receives a token per request. The owner shell refreshes token state through `onIdTokenChanged`, and Firebase `getIdToken()` is used. No explicit retry/re-auth path after a protected API returns 401 was found. The client should refresh once with `getIdToken(true)` and retry only if the backend contract and UX are reviewed; never retry indefinitely or downgrade a 401 to success.
+
+No service-account key, Gemini key, database credential, or backend secret was found in frontend source. `EXPO_PUBLIC_API_BASE_URL` and Firebase Web configuration are client settings; Firebase ID tokens remain credentials and must not be committed/logged. Keep backend-only `FIREBASE_KEY_PATH`, service-account JSON, and `GEMINI_API_KEY` on the server. Never put them in Expo `EXPO_PUBLIC_*` variables.
+
+## Prioritized connected implementation plan
+
+Use the tiered plan in [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) as the full task matrix, including backend/frontend work, Firestore impact, tests, complexity, dependencies, acceptance criteria, and authorization/legacy risk. The immediate order is: beneficiary join and people list; policy/request lifecycle screens; permitted-entry and AI citation/refusal UI; death-report pending/release experience; then complete owner entry actions and align wrapper types. Firestore paths and lifecycle constraints remain as documented below; these tasks must not weaken server authorization or rules.
+
+## Contract comparison and newly available routes
+
+The following are verified against the frontend wrappers under `src/features/` and backend controllers/DTOs. Backend contracts are documented here without silently reshaping existing responses for currently unused frontend wrappers.
+
+| Item | Backend contract | Frontend contract | Integration action |
+|---|---|---|---|
+| Entry IDs | Persisted entry objects and mutation results identify entries with `entryId`. | `DiaryEntry` requires `id`; `entryId` is optional. The screen mapper accepts either. | Normalize in frontend API typing; do not change backend identifiers. |
+| Versions | `GET /entries/:entryId/versions` returns `EntryVersion[]`, each with `versionId`. | Wrapper expects `{versions: EntryVersion[]}` and its type uses `id`. | Update frontend type to a raw array and `versionId`. |
+| Favorite/hide | Responses `{entryId,isFavorite}` and `{entryId,isHidden}`. | Wrappers expect `{id,...}`. | Align wrapper return types. |
+| People | `GET /people` returns `{people:[{uid,role,ownerUid,name,handle}]}`. | `Person` requires `deceased:boolean`. | Make frontend property optional/remove it. Backend omission is intentional; existing tests assert it stays omitted. |
+| Profile update | Newly added `PATCH /auth/me`, bearer required, owner role only. Body is strict and accepts any nonempty subset of `displayName`, `reminderTime`, `autoLockMinutes`. | No wrapper/screen currently. | Request/response below. |
+| Journal names/filter | Newly added `GET /entries/journals` and optional `GET /entries?journal=...`. | No wrapper/screen currently. | Request/response below. |
+| AI | `POST /ai/ask` requires `ownerUid`, `question`, optional `promptCategory`; returns 201 with `answer,status,error,citations,selectedEntryIds,accessLevels`. | No wrapper or request is wired. | Treat `status` (`success`, `denied`, `error`) as authoritative; 201 alone is not success. |
+| Cross-user entry | `GET /entries/:entryId?ownerUid=...&access=existence\|summary\|full`; allowed projection varies by access level. Safe denial is 200 `{accessGranted:false,message}`. | No cross-user wrapper/screen. | Add separate result union; do not expect the owner's full entry object on every projection. |
+| Errors | HTTP failure: `{statusCode,code,message,errors?}`. Auth 401, forbidden 403, validation 400, missing 404, lifecycle conflict 409. Some business results remain 201 with `{error}`. | `ApiError` keeps message/status only, discarding `code` and validation `errors`; application `error` strings are recognized. | Preserve stable generic messaging but retain `code`/`errors` if the UI needs field handling. |
+| Token refresh | Backend returns 401 for a missing/invalid/expired ID token. Firebase `getIdToken()` refreshes as needed; explicit forced refresh is `getIdToken(true)`. | `onIdTokenChanged` updates owner token state, but API client has no 401 retry. | Add a bounded frontend-only refresh/retry policy if desired; no backend auth change is needed. |
+
+### Owner profile update
+
+`PATCH /auth/me` requires `Authorization: Bearer <Firebase ID token>` and JSON. Allowed request fields:
+
+```json
+{
+  "displayName": "Alaaya Santos",
+  "reminderTime": "20:00",
+  "autoLockMinutes": 10
+}
+```
+
+All fields are optional individually, but at least one is required. `displayName` is trimmed and must contain 1â€“100 characters; `reminderTime` must be 24-hour `HH:mm`; `autoLockMinutes` must be an integer from 1 through 1440. Unknown fields such as `uid`, `role`, `email`, or Firebase Auth fields return 400. Recipients receive 403. Success is HTTP 200 and has the same shape as `GET /auth/me`: `{uid,role,name,handle,settings}`. `displayName` is returned as profile `name`; settings merge with existing settings. Firestore path: `users/{uid}`. Swagger describes the DTO and response.
+
+### Owner journals and entry filter
+
+`GET /entries/journals` requires bearer auth and returns `{ "journals": ["Personal", "Family"] }`. It derives unique journal labels from the authenticated owner's visible entries; list order follows the newest visible entry for each journal. It does not create a separate journal entity.
+
+`GET /entries?journal=Personal` requires bearer auth and returns the same plain entry array as unfiltered `GET /entries`, filtered by exact journal-name match. Visible entries remain sorted newest first. `journal` must be a nonempty string of at most 100 characters; an unknown valid name returns `[]`. Both routes read only `users/{authenticatedUid}/entries`; no Firestore rule/index change was made.
+
 ## Base URLs
 
 | Client | Base URL |

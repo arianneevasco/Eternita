@@ -85,7 +85,7 @@ export class DiaryService {
     });
   }
 
-  async listEntries(ownerUid: string) {
+  async listEntries(ownerUid: string, journal?: string) {
     const snapshot = await this.db
       .collection("users")
       .doc(ownerUid)
@@ -94,10 +94,21 @@ export class DiaryService {
       .orderBy("createdAt", "desc")
       .get();
 
-    return snapshot.docs.map((document) => ({
+    const entries: Array<Record<string, any>> = snapshot.docs.map((document) => ({
       entryId: document.id,
       ...document.data(),
     }));
+    return journal === undefined
+      ? entries
+      : entries.filter((entry) => entry.journal === journal);
+  }
+
+  async listJournals(ownerUid: string): Promise<{ journals: string[] }> {
+    const entries = await this.listEntries(ownerUid);
+    const journals = [...new Set(entries
+      .map((entry) => entry.journal)
+      .filter((journal): journal is string => typeof journal === "string" && journal.length > 0))];
+    return { journals };
   }
 
   async getEntry(ownerUid: string, entryId: string): Promise<Record<string, any> | null> {

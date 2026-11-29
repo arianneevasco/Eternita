@@ -21,6 +21,7 @@ import {
 } from "./dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOperation, ApiQuery, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { entryAccessSchema, EntryAccessDto, favoriteSchema, FavoriteDto } from "./access.dto";
+import { ListEntriesQueryDto } from "./list-entries-query.dto";
 
 @Controller("entries")
 @UseGuards(AuthGuard)
@@ -48,11 +49,21 @@ export class DiaryController {
   }
 
   @Get()
-  @ApiOperation({ summary: "List the authenticated owner's visible diary entries" })
-  @ApiResponse({ status: 200, description: "Array of visible entry documents" })
+  @ApiOperation({ summary: "List the authenticated owner's visible diary entries, optionally filtered by journal" })
+  @ApiQuery({ name: "journal", required: false, example: "Personal" })
+  @ApiResponse({ status: 200, description: "Array of visible entry documents sorted newest first" })
+  @ApiBadRequestResponse({ description: "Invalid journal filter" })
   @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })
-  list(@Req() request: any) {
-    return this.diaryService.listEntries(request.uid);
+  list(@Req() request: any, @Query() query: ListEntriesQueryDto) {
+    return this.diaryService.listEntries(request.uid, query.journal);
+  }
+
+  @Get("journals")
+  @ApiOperation({ summary: "List journals represented by the owner's visible entries" })
+  @ApiResponse({ status: 200, schema: { example: { journals: ["Personal", "Family"] } } })
+  @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })
+  journals(@Req() request: any) {
+    return this.diaryService.listJournals(request.uid);
   }
 
   @Get(":entryId")
