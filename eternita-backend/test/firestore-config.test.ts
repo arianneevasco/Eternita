@@ -28,6 +28,11 @@ describe("Firestore security configuration", () => {
       { collectionGroup: "policies", fields: ["status:ASCENDING", "createdAt:DESCENDING"] },
       { collectionGroup: "legacyRequests", fields: ["requesterUid:ASCENDING", "requestedAt:DESCENDING"] },
       { collectionGroup: "invites", fields: ["code:ASCENDING", "status:ASCENDING"] },
+      { collectionGroup: "entries", fields: ["entryType:ASCENDING", "recipientId:ASCENDING", "title:ASCENDING"] },
+      { collectionGroup: "entries", fields: ["entryType:ASCENDING", "createdAt:DESCENDING"] },
+      { collectionGroup: "entries", fields: ["entryType:ASCENDING", "title:ASCENDING"] },
+      { collectionGroup: "legacyItems", fields: ["itemType:ASCENDING", "createdAt:DESCENDING"] },
+      { collectionGroup: "legacyItems", fields: ["itemType:ASCENDING", "title:ASCENDING"] },
     ]);
   });
 });

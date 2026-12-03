@@ -127,6 +127,29 @@ describe("AI access selection", () => {
     expect(selected.map((entry) => entry.entryId)).toEqual(["visible"]);
     expect(evaluate).not.toHaveBeenCalled();
   });
+
+  it("keeps hidden, draft, and other-recipient future messages out of AI context", async () => {
+    const evaluate = jest.fn(async () => ({ allowed: true, reason: "allowed" }));
+    const letter = (entryId: string, overrides: Record<string, unknown> = {}) => ({
+      ...candidate(entryId), entryType: "LETTERENTRY" as const, recipientId: "viewer", releaseDate: "2000-01-01", isDraft: false, ...overrides,
+    });
+    const selected = await selectPermittedEntries(
+      "viewer",
+      "owner",
+      [
+        letter("hidden-letter", { isHidden: true, finalText: "hidden text" }),
+        letter("draft-letter", { isDraft: true, finalText: "draft text" }),
+        letter("other-recipient", { recipientId: "someone-else", finalText: "other text" }),
+        letter("permitted-letter", { finalText: "permitted text" }),
+      ],
+      evaluate,
+      (entry, level) => new CitationService().formatEntryCitation(entry, level),
+    );
+
+    expect(selected.map((entry) => entry.entryId)).toEqual(["permitted-letter"]);
+    expect(selected[0].content).toBe("permitted text");
+    expect(evaluate).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("AI citations, prompt privacy, and logging", () => {

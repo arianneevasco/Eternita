@@ -9,4 +9,4 @@ credible witnesses, and acknowledged before a notary public.
 Eternita does not provide legal advice. If you want your wishes about your
 property to be legally binding, please consult a lawyer.`;
 
-export const LETTER_OF_WISHES_DISCLAIMER_VERSION = "v1";
+export const LETTER_OF_WISHES_DISCLAIMER_VERSION = 'v1';

@@ -78,7 +78,7 @@ const legacyItemListIndex: FirestoreIndexDefinition = {
 
 export const firestoreQueryInventory: FirestoreQueryInventoryItem[] = [
   {
-    id: "diary.createFutureMessage.duplicateCheck", sourceFile: "src/diary/diary.service.ts", functionName: "createFutureMessage",
+    id: "diary.createFutureMessage.duplicateCheck", sourceFile: "src/diary/diary.service.ts", functionName: "createEntry",
     collection: "users/{ownerUid}/entries", queryScope: "COLLECTION", filters: ["entryType == LETTERENTRY", "recipientId == recipientId", "title == title"], orderBy: [], requiredCompositeIndex: futureMessageDuplicateIndex,
   },
   {
@@ -86,7 +86,7 @@ export const firestoreQueryInventory: FirestoreQueryInventoryItem[] = [
     collection: "users/{ownerUid}/entries", queryScope: "COLLECTION", filters: ["entryType == LETTERENTRY"], orderBy: ["createdAt DESC"], requiredCompositeIndex: futureMessageListIndex,
   },
   {
-    id: "diary.editFutureMessage.duplicateCheck", sourceFile: "src/diary/diary.service.ts", functionName: "editFutureMessage",
+    id: "diary.editFutureMessage.duplicateCheck", sourceFile: "src/diary/diary.service.ts", functionName: "editEntry",
     collection: "users/{ownerUid}/entries", queryScope: "COLLECTION", filters: ["entryType == LETTERENTRY", "recipientId == recipientId", "title == title"], orderBy: [], requiredCompositeIndex: futureMessageDuplicateIndex,
   },
   {

@@ -188,4 +188,54 @@ jest.setTimeout(30_000);
       .set("x-test-uid", ownerUid)
       .expect(403);
   });
+
+  it("publishes and policy-checks a multi-recipient Letter of Wishes with disclaimer acknowledgement", async () => {
+    const ownerUid = unique("owner");
+    const recipientUid = unique("recipient");
+    const secondRecipientUid = unique("recipient");
+    const accessRequest = await createRequest(ownerUid, recipientUid).expect(201);
+    await getDb().collection("users").doc(recipientUid).set({ handle: "recipient_letter" }, { merge: true });
+    await request(app.getHttpServer()).post(`/legacy/requests/${accessRequest.body.requestId}/approve`).set("x-test-uid", ownerUid).expect(201);
+    await request(app.getHttpServer()).post(`/legacy/requests/${accessRequest.body.requestId}/activate`).set("x-test-uid", ownerUid).expect(201);
+
+    await request(app.getHttpServer()).post("/policies").set("x-test-uid", ownerUid).send({
+      policyText: "protocol recipient_letter:\n  may read full of entries tagged family\n  release letter Family note to recipient_letter when date 2000-01-01",
+    }).expect(201);
+
+    const created = await request(app.getHttpServer()).post("/legacy/items/letters-of-wishes").set("x-test-uid", ownerUid).send({
+      title: "Family note", content: "Verbatim wishes", releaseDate: "2000-01-01",
+      recipientIds: [recipientUid, secondRecipientUid], tags: ["family"], people: [],
+    }).expect(201);
+    expect(created.body.disclaimer).toContain("It is not a will");
+    expect(created.body.disclaimerVersion).toBe("v1");
+
+    const draftRead = await request(app.getHttpServer()).get(`/legacy/items/letters-of-wishes/${created.body.itemId}?ownerUid=${ownerUid}`)
+      .set("x-test-uid", recipientUid).expect(200);
+    expect(draftRead.body.accessGranted).toBe(false);
+
+    await request(app.getHttpServer()).post(`/legacy/items/letters-of-wishes/${created.body.itemId}/publish`)
+      .set("x-test-uid", ownerUid).send({}).expect(400);
+    const published = await request(app.getHttpServer()).post(`/legacy/items/letters-of-wishes/${created.body.itemId}/publish`)
+      .set("x-test-uid", ownerUid).send({ acknowledged: true, disclaimerVersion: "v1" }).expect(201);
+    expect(published.body.disclaimerVersion).toBe("v1");
+    expect(published.body.acknowledgedAt).toBeDefined();
+
+    const recipientRead = await request(app.getHttpServer()).get(`/legacy/items/letters-of-wishes/${created.body.itemId}?ownerUid=${ownerUid}`)
+      .set("x-test-uid", recipientUid).expect(200);
+    expect(recipientRead.body).toMatchObject({ accessGranted: true, title: "Family note", content: "Verbatim wishes", disclaimerVersion: "v1" });
+
+    const duplicate = await request(app.getHttpServer()).post("/legacy/items/letters-of-wishes").set("x-test-uid", ownerUid).send({
+      title: "Family note", content: "duplicate", releaseDate: "2000-01-01", recipientIds: [recipientUid], tags: ["family"], people: [],
+    }).expect(409);
+    expect(duplicate.body.code).toBe("DUPLICATE_LETTER_TITLE_RECIPIENT");
+
+    await request(app.getHttpServer()).post(`/legacy/requests/${accessRequest.body.requestId}/revoke`).set("x-test-uid", ownerUid).expect(201);
+    const revokedRead = await request(app.getHttpServer()).get(`/legacy/items/letters-of-wishes/${created.body.itemId}?ownerUid=${ownerUid}`)
+      .set("x-test-uid", recipientUid).expect(200);
+    expect(revokedRead.body.accessGranted).toBe(false);
+
+    const events = await getDb().collection("users").doc(ownerUid).collection("activity").get();
+    expect(events.docs.map((document) => document.data().action)).toEqual(expect.arrayContaining(["letterOfWishesCreated", "letterOfWishesPublished"]));
+    expect(events.docs.every((document) => !("content" in document.data()))).toBe(true);
+  });
 });

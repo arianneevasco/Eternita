@@ -4,7 +4,7 @@ import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
 import { CreateEntryDto, EditEntryDto, FutureMessageDto, EditFutureMessageDto } from "./dto";
 import { isReleaseDateReached } from "./release-date";
 import { isLetterReleaseDateReached, LETTER_RELEASE_CLOCK } from "./letter-release-date";
-import { Inject, Optional } from "@nestjs/common";
+import { Inject } from "@nestjs/common";
 import { calculateEntryHash } from "./entry-hash";
 import { LegacyService } from "../legacy/legacy.service";
 import { MoodCalendarQueryDto } from "./mood-calendar-query.dto";
@@ -14,7 +14,7 @@ export class DiaryService {
   constructor(
     private readonly policyEvaluation: PolicyEvaluationService,
     private readonly legacyService: LegacyService,
-    @Optional() @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
+    @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
   ) {}
 
   private get db() {
@@ -114,12 +114,12 @@ export class DiaryService {
           .where("entryType", "==", "LETTERENTRY")
           .where("recipientId", "==", (entryData as any).recipientId)
           .where("title", "==", entryData.title));
-        if (duplicates.docs.length) throw new ConflictException("A future message with this title already exists for this recipient.");
+        if (duplicates.docs.length) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
         const legacyItems = await transaction.get(this.db.collection("users").doc(ownerUid).collection("legacyItems")
           .where("itemType", "==", "LETTEROFWISHES").where("title", "==", entryData.title));
         for (const item of legacyItems.docs) {
           const link = await transaction.get(item.ref.collection("recipients").doc((entryData as any).recipientId));
-          if (link.exists && link.data()?.active === true) throw new ConflictException("A letter with this title already exists for this recipient.");
+          if (link.exists && link.data()?.active === true) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
         }
       }
 
@@ -295,7 +295,7 @@ export class DiaryService {
           .where("recipientId", "==", nextRecipientId)
           .where("title", "==", nextTitle));
         if (duplicates.docs.some((document) => document.id !== entryId)) {
-          throw new ConflictException("A future message with this title already exists for this recipient.");
+          throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
         }
       }
       const activityReference = currentEntry.entryType === "LETTERENTRY"

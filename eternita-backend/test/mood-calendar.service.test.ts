@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 jest.mock("../src/config/firebase", () => ({ getDb: jest.fn() }));
-jest.mock("@nestjs/common", () => ({ Injectable: () => () => undefined }));
+jest.mock("@nestjs/common", () => ({ Injectable: () => () => undefined, Inject: () => () => undefined }));
 
 import { getDb } from "../src/config/firebase";
 import { DiaryService } from "../src/diary/diary.service";

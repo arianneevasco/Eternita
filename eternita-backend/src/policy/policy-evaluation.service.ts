@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import { PolicyStorageService } from "./policy-storage.service";
 import { evaluatePolicy } from "./prolog-evaluator";
 import { compilePolicy } from "./compiler";
@@ -33,7 +33,7 @@ export interface AccessDecision {
 export class PolicyEvaluationService {
   constructor(
     private readonly policyStorage: PolicyStorageService,
-    @Optional() @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
+    @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
   ) {}
 
   async evaluateAccess(
@@ -66,6 +66,9 @@ export class PolicyEvaluationService {
         policyText?: string;
         compiledFacts?: string[];
       };
+      if (isLetter && typeof storedPolicy.policyText !== "string") {
+        return { allowed: false, reason: "Access could not be evaluated." };
+      }
       const identityMap = typeof storedPolicy.policyText === "string"
         ? await this.getIdentityMap(request.ownerUid, storedPolicy.policyText)
         : {};

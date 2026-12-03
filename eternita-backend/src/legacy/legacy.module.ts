@@ -9,6 +9,7 @@ import { PolicyModule } from "../policy/policy.module";
 import { LegacyItemController } from "./legacy-item.controller";
 import { LegacyItemService } from "./legacy-item.service";
 import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
+import { LETTER_RELEASE_CLOCK } from "../diary/letter-release-date";
 
 @Module({
   imports: [AuthModule, PolicyModule],
@@ -16,7 +17,7 @@ import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
   providers: [
     { provide: LegacyService, useFactory: () => new LegacyService(getDb()) },
     { provide: DeathVerificationService, useFactory: () => new DeathVerificationService(getDb()) },
-    { provide: LegacyItemService, useFactory: (policy: PolicyEvaluationService, legacy: LegacyService) => new LegacyItemService(policy, legacy, getDb(), () => new Date()), inject: [PolicyEvaluationService, LegacyService] },
+    { provide: LegacyItemService, useFactory: (policy: PolicyEvaluationService, legacy: LegacyService, clock: () => Date) => new LegacyItemService(policy, legacy, getDb(), clock), inject: [PolicyEvaluationService, LegacyService, LETTER_RELEASE_CLOCK] },
   ],
   exports: [LegacyService],
 })

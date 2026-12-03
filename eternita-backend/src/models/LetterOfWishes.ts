@@ -1,4 +1,5 @@
 import { Entry } from "./Entry";
+import { isLetterReleaseDateReached } from "../diary/letter-release-date";
 
 export class LetterOfWishes extends Entry {
   releaseDate: string;
@@ -35,8 +36,6 @@ export class LetterOfWishes extends Entry {
   }
 
   isReadable(): boolean {
-    const today = new Date().toISOString().split("T")[0];
-
-    return this.text.trim().length > 0 && this.releaseDate <= today;
+    return this.text.trim().length > 0 && isLetterReleaseDateReached(this.releaseDate);
   }
 }

@@ -3,7 +3,7 @@ import { isLetterReleaseDateReached } from "../src/diary/letter-release-date";
 
 describe("Manila letter release dates", () => {
   it("uses the later of the item and policy date", () => {
-    expect(isLetterReleaseDateReached("2040-05-01", "2040-05-02", () => new Date("2040-05-01T16:00:00.000Z"))).toBe(false);
+    expect(isLetterReleaseDateReached("2040-05-01", "2040-05-02", () => new Date("2040-05-01T15:59:59.999Z"))).toBe(false);
     expect(isLetterReleaseDateReached("2040-05-01", "2040-05-02", () => new Date("2040-05-02T16:00:00.000Z"))).toBe(true);
   });
 

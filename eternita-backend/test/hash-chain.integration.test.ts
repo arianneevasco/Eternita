@@ -104,6 +104,37 @@ jest.setTimeout(30_000);
     void secondSnapshot;
   });
 
+  it("stores future messages as entry-chain subtypes and blocks draft/wrong-recipient reads", async () => {
+    const ownerUid = unique("owner");
+    const recipientUid = unique("recipient");
+    const draft = await request(app.getHttpServer()).post("/entries/future-messages")
+      .set("x-test-uid", ownerUid)
+      .send({ ...entryBody(), title: "Future message", recipientId: recipientUid, releaseDate: "2999-01-01" })
+      .expect(201);
+    expect(draft.body).toMatchObject({ entryType: "LETTERENTRY", recipientId: recipientUid, releaseDate: "2999-01-01", isReleased: false, isDraft: true });
+    const duplicate = await request(app.getHttpServer()).post("/entries/future-messages")
+      .set("x-test-uid", ownerUid)
+      .send({ ...entryBody(), title: "Future message", recipientId: recipientUid, releaseDate: "2999-01-01" })
+      .expect(409);
+    expect(duplicate.body.code).toBe("DUPLICATE_LETTER_TITLE_RECIPIENT");
+
+    const draftRead = await request(app.getHttpServer()).get(`/entries/${draft.body.entryId}?ownerUid=${ownerUid}&access=full`)
+      .set("x-test-uid", recipientUid).expect(200);
+    expect(draftRead.body.accessGranted).toBe(false);
+
+    const published = await request(app.getHttpServer()).post(`/entries/future-messages/${draft.body.entryId}/publish`)
+      .set("x-test-uid", ownerUid).expect(201);
+    expect(published.body.sequence).toBeDefined();
+    expect((await app.get(DiaryService).verifyChain(ownerUid)).isValid).toBe(true);
+
+    const wrongRecipient = await request(app.getHttpServer()).get(`/entries/${draft.body.entryId}?ownerUid=${ownerUid}&access=full`)
+      .set("x-test-uid", unique("recipient")).expect(200);
+    expect(wrongRecipient.body.accessGranted).toBe(false);
+
+    const listed = await request(app.getHttpServer()).get("/entries").set("x-test-uid", ownerUid).expect(200);
+    expect(listed.body.find((entry: any) => entry.entryId === draft.body.entryId)).toMatchObject({ entryType: "LETTERENTRY", recipientId: recipientUid, releaseDate: "2999-01-01", isReleased: false });
+  });
+
   it("rejects published edits and serializes concurrent draft publication", async () => {
     const ownerUid = unique("owner");
     const first = await request(app.getHttpServer()).post("/entries").set("x-test-uid", ownerUid).send(entryBody()).expect(201);

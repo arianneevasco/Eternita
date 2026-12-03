@@ -169,6 +169,8 @@ Success 201 returns an entry object with `entryId,ownerUid,title,originalText,jo
 
 **`GET /entries`**: no body or query; success 200 is an array of `{entryId,...storedEntryFields}`, newest first.
 
+Future messages are `LETTERENTRY` subtypes in this same collection. Their list objects include subtype fields `entryType:"LETTERENTRY"`, `recipientId`, `releaseDate`, and `isReleased`. `isReleased` is a display cache and never grants access. The frontend may create/manage these through the dedicated routes below; existing regular-entry objects keep their current fields.
+
 **`GET /entries/:entryId?ownerUid=<uid>&access=<level>`**: `ownerUid` is optional; `access` is optional and defaults to `full`. Its allowed values are `existence`, `summary`, `full`; other values return 400. Owner response is the stored entry plus `entryId`. Cross-user success varies by requested level: existence `{accessGranted:true,exists:true}`, summary `{accessGranted:true,summary}`, full `{accessGranted:true,title,content,createdAt}`. Privacy-preserving denials remain `{accessGranted:false,message}`.
 
 Other entry routes:
@@ -180,6 +182,20 @@ Other entry routes:
 | `PATCH /entries/:entryId/favorite` | strict `{"isFavorite":true}`; boolean required | 200 `{entryId,isFavorite}` |
 | `DELETE /entries/:entryId` | none | 200 `{entryId,isHidden:true}` (soft hide) |
 | `GET /entries/:entryId/versions` | none | 200 array of `{versionId,entryId,version,content,previousHash,entryHash,createdAt}` |
+
+### Future messages
+
+`POST /entries/future-messages` creates a `LETTERENTRY` draft. Body fields are the ordinary entry fields (`title`, `originalText`, `journal`, `entryDate`, `entryTime`, `mood`, optional `people`, `tags`, `writingMode`) plus required `recipientId` and optional date-only `releaseDate`. A missing release date means the message is never released. Creation is always a draft; publish separately. Duplicate title-recipient pairs return HTTP 409 with `{statusCode:409,code:"DUPLICATE_LETTER_TITLE_RECIPIENT",message}`.
+
+`GET /entries/future-messages` lists the authenticated owner's future messages. `PATCH /entries/future-messages/:entryId` edits a draft; `POST /entries/future-messages/:entryId/publish` publishes it into the existing append-only entry hash chain. Recipient reads use the existing `GET /entries/:entryId?ownerUid=<ownerUid>&access=<level>` route and policy-checked projection; the caller must be the stored recipient and have an active grant plus explicit policy allow. Hidden, draft, revoked, frozen-policy-denied, and not-yet-released messages remain unavailable.
+
+For `LETTERENTRY` and Letter of Wishes only, `YYYY-MM-DD` release dates mean midnight in `Asia/Manila` (UTC+8). Release is effective at or after that instant and uses backend time. The effective date is the later of the item's `releaseDate` and a matching named-letter policy date. A scheduled policy date is a gate and does not itself authorize reading. Regular entry release dates retain their existing UTC behavior.
+
+### Letter of Wishes
+
+`POST /legacy/items/letters-of-wishes` creates a draft. Body: `{title,content,releaseDate?,recipientIds,people?,tags?}`. A Letter of Wishes may have multiple recipients. `PATCH /legacy/items/letters-of-wishes/:itemId` edits drafts and recipient links; `POST /legacy/items/letters-of-wishes/:itemId/publish` requires strict body `{"acknowledged":true,"disclaimerVersion":"v1"}`. Publishing without acknowledgement or with a stale version returns HTTP 400. Duplicate title-recipient pairs return the same clear HTTP 409 code described above. `DELETE /legacy/items/letters-of-wishes/:itemId` hides the item.
+
+Owners list items at `GET /legacy/items/letters-of-wishes`. Recipients list policy-checked accessible items at `GET /legacy/items/letters-of-wishes/for-owner/:ownerUid`, or read one through `GET /legacy/items/letters-of-wishes/:itemId?ownerUid=<ownerUid>`. Recipient reads require an active grant, active recipient link, released date, and explicit policy allow; deny overrides allow. Every Letter of Wishes response contains `disclaimer` and `disclaimerVersion`; clients should display the disclaimer before publish acknowledgement and must not substitute their own wording. Hidden/draft items are never returned to recipients or AI. Direct Firestore client access remains denied.
 
 ### Policies and legacy access
 

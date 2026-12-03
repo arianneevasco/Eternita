@@ -9,6 +9,7 @@ jest.mock("@nestjs/common", () => {
     ConflictException: TestException,
     ForbiddenException: TestException,
     Injectable: decorator,
+    Inject: decorator,
     NotFoundException: TestException,
     UnauthorizedException: TestException,
     Body: decorator,

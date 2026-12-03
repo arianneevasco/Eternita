@@ -70,6 +70,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message: "The request conflicts with the current resource state.",
       },
     };
+    if (status === HttpStatus.CONFLICT && body && typeof body === "object") {
+      const payload = body as Record<string, unknown>;
+      if (payload.code === "DUPLICATE_LETTER_TITLE_RECIPIENT" && typeof payload.message === "string") {
+        return { statusCode: status, code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: payload.message };
+      }
+    }
     const normalized = responseByStatus[status];
     if (normalized) return { statusCode: status, ...normalized };
 

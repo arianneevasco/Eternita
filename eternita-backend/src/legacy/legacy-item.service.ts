@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
 import { LegacyService } from "./legacy.service";
@@ -12,7 +12,7 @@ export class LegacyItemService {
     private readonly policyEvaluation: PolicyEvaluationService,
     private readonly legacyService: LegacyService,
     private readonly db: Firestore = getFirestore(),
-    @Optional() @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
+    private readonly clock: () => Date = () => new Date(),
   ) {}
 
   private get disclaimer() {
@@ -157,7 +157,7 @@ export class LegacyItemService {
     if (!grant.active) return unavailable();
     if (!isLetterReleaseDateReached(item.releaseDate, undefined, this.clock)) return unavailable();
     const decision = await this.policyEvaluation.evaluateAccess({
-      requesterUid, ownerUid, entryId: `legacyItem_${itemId}`, requestedAccess: "full",
+      requesterUid, ownerUid, entryId: itemId, requestedAccess: "full",
       releaseDate: item.releaseDate, entryType: "LETTEROFWISHES", allowFrozenPolicy: grant.released,
       entry: { entryId: itemId, title: item.title, people: item.people, tags: item.tags },
     });
@@ -174,7 +174,7 @@ export class LegacyItemService {
       .where("entryType", "==", "LETTERENTRY").where("title", "==", title));
     for (const entry of entries.docs) {
       if (entry.data().recipientId && recipientIds.includes(entry.data().recipientId)) {
-        throw new ConflictException("A letter with this title already exists for this recipient.");
+        throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
       }
     }
     const items = await transaction.get(this.db.collection("users").doc(ownerUid).collection("legacyItems").where("itemType", "==", "LETTEROFWISHES").where("title", "==", title));
@@ -182,7 +182,7 @@ export class LegacyItemService {
       if (item.id === excludingItemId) continue;
       for (const recipientId of recipientIds) {
         const link = await transaction.get(item.ref.collection("recipients").doc(recipientId));
-        if (link.exists && link.data()?.active === true) throw new ConflictException("A letter with this title already exists for this recipient.");
+        if (link.exists && link.data()?.active === true) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
       }
     }
   }

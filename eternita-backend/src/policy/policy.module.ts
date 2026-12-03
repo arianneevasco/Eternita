@@ -13,6 +13,6 @@ import { LETTER_RELEASE_CLOCK } from "../diary/letter-release-date";
     PolicyEvaluationService,
     { provide: LETTER_RELEASE_CLOCK, useValue: () => new Date() },
   ],
-  exports: [PolicyStorageService, PolicyEvaluationService]
+  exports: [PolicyStorageService, PolicyEvaluationService, LETTER_RELEASE_CLOCK]
 })
 export class PolicyModule {}
