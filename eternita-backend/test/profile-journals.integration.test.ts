@@ -189,4 +189,98 @@ jest.setTimeout(30_000);
       .set("x-test-uid", ownerUid)
       .expect(400);
   });
+
+  it("returns only visible owner moods grouped newest-first by entry date", async () => {
+    const ownerUid = unique("owner");
+    const otherOwnerUid = unique("owner");
+    const entries = getDb().collection("users").doc(ownerUid).collection("entries");
+    const otherEntries = getDb().collection("users").doc(otherOwnerUid).collection("entries");
+    await Promise.all([
+      entries.doc("mood-today").set({ entryId: "mood-today", entryDate: "2026-11-29", entryTime: "20:30", mood: 5, journal: "Personal", isHidden: false, createdAt: new Date("2026-11-29T20:30:00.000Z"), originalText: "private text" }),
+      entries.doc("mood-yesterday").set({ entryId: "mood-yesterday", entryDate: "2026-11-28", entryTime: "10:00", mood: 2, journal: "Family", isHidden: false, createdAt: new Date("2026-11-28T10:00:00.000Z") }),
+      entries.doc("mood-hidden").set({ entryId: "mood-hidden", entryDate: "2026-11-30", mood: 1, journal: "Personal", isHidden: true, createdAt: new Date("2026-11-30T10:00:00.000Z") }),
+      otherEntries.doc("other-mood").set({ entryId: "other-mood", entryDate: "2026-11-30", mood: 4, journal: "Personal", isHidden: false, createdAt: new Date("2026-11-30T10:00:00.000Z") }),
+    ]);
+
+    const response = await request(app.getHttpServer())
+      .get("/entries/mood-calendar")
+      .set("x-test-uid", ownerUid)
+      .expect(200);
+    expect(response.body).toEqual({
+      days: [
+        { date: "2026-11-29", entries: [{ entryId: "mood-today", mood: 5, journal: "Personal", entryTime: "20:30", createdAt: "2026-11-29T20:30:00.000Z" }] },
+        { date: "2026-11-28", entries: [{ entryId: "mood-yesterday", mood: 2, journal: "Family", entryTime: "10:00", createdAt: "2026-11-28T10:00:00.000Z" }] },
+      ],
+      totalEntries: 2,
+    });
+    expect(JSON.stringify(response.body)).not.toContain("private text");
+
+    const filtered = await request(app.getHttpServer())
+      .get("/entries/mood-calendar")
+      .query({ startDate: "2026-11-29", endDate: "2026-11-30", journal: "Personal" })
+      .set("x-test-uid", ownerUid)
+      .expect(200);
+    expect(filtered.body.days.map((day: any) => day.date)).toEqual(["2026-11-29"]);
+
+    await request(app.getHttpServer())
+      .get("/entries/mood-calendar")
+      .query({ startDate: "2026-02-30" })
+      .set("x-test-uid", ownerUid)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get("/entries/mood-calendar")
+      .query({ startDate: "2026-12-01", endDate: "2026-11-01" })
+      .set("x-test-uid", ownerUid)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get("/entries/mood-calendar")
+      .set("x-test-uid", unique("recipient"))
+      .expect(403);
+  });
+
+  it("returns previous-year same-day entries only for the authenticated owner", async () => {
+    const ownerUid = unique("owner");
+    const otherOwnerUid = unique("owner");
+    const entries = getDb().collection("users").doc(ownerUid).collection("entries");
+    const otherEntries = getDb().collection("users").doc(otherOwnerUid).collection("entries");
+    await Promise.all([
+      entries.doc("previous-year").set({ title: "Previous year", entryDate: "2025-11-29", entryTime: "09:15", journal: "Personal", mood: 4, isHidden: false, createdAt: new Date("2025-11-29T09:15:00.000Z"), originalText: "private body" }),
+      entries.doc("older-year").set({ title: "Older year", entryDate: "2023-11-29", isHidden: false, createdAt: new Date("2023-11-29T09:15:00.000Z") }),
+      entries.doc("reference-day").set({ title: "Reference day", entryDate: "2026-11-29", isHidden: false, createdAt: new Date("2026-11-29T09:15:00.000Z") }),
+      entries.doc("future-day").set({ title: "Future day", entryDate: "2027-11-29", isHidden: false, createdAt: new Date("2027-11-29T09:15:00.000Z") }),
+      entries.doc("different-day").set({ title: "Different day", entryDate: "2025-11-28", isHidden: false, createdAt: new Date("2025-11-28T09:15:00.000Z") }),
+      entries.doc("hidden-day").set({ title: "Hidden", entryDate: "2024-11-29", isHidden: true, createdAt: new Date("2024-11-29T09:15:00.000Z") }),
+      otherEntries.doc("other-owner").set({ title: "Other owner", entryDate: "2025-11-29", isHidden: false, createdAt: new Date("2025-11-29T09:15:00.000Z") }),
+    ]);
+
+    const response = await request(app.getHttpServer())
+      .get("/entries/on-this-day")
+      .query({ date: "2026-11-29" })
+      .set("x-test-uid", ownerUid)
+      .expect(200);
+    expect(response.body).toEqual({
+      date: "2026-11-29",
+      entries: [
+        { entryId: "previous-year", title: "Previous year", entryDate: "2025-11-29", entryTime: "09:15", journal: "Personal", mood: 4, createdAt: "2025-11-29T09:15:00.000Z" },
+        { entryId: "older-year", title: "Older year", entryDate: "2023-11-29", entryTime: null, journal: null, mood: null, createdAt: "2023-11-29T09:15:00.000Z" },
+      ],
+      totalEntries: 2,
+    });
+    expect(JSON.stringify(response.body)).not.toContain("private body");
+
+    await request(app.getHttpServer())
+      .get("/entries/on-this-day")
+      .query({ date: "2026-02-30" })
+      .set("x-test-uid", ownerUid)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get("/entries/on-this-day")
+      .query({ unknown: "value" })
+      .set("x-test-uid", ownerUid)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get("/entries/on-this-day")
+      .set("x-test-uid", unique("recipient"))
+      .expect(403);
+  });
 });

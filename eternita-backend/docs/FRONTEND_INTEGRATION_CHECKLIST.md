@@ -214,3 +214,29 @@ Existing backend coverage to reuse before adding tests: `people-integration.test
 - [ ] In Swagger `/api` or `/api-json`, verify guarded operations expose `x-required-roles` and 403/404 responses.
 
 Role enforcement is additive at the controller boundary. It does not alter policy outcomes, release-date gates, cross-user entry service behavior, legacy transitions, delayed death confirmation, or Firestore rules. `AuthGuard` handles token validation first; `RoleGuard` reads the profile role from `users/{uid}`.
+
+### Owner activity feed
+
+- [ ] Call `GET /activity` with the signed-in owner's bearer token; expect HTTP 200 `{items,nextCursor}`.
+- [ ] Render each item using `activityId`, `action`, optional `actorUid`, normalized ISO `createdAt` (or null), and event-specific `details`.
+- [ ] Paginate using `limit` (1–100, default 20) and the returned `nextCursor`; stop when it is null. `cursor` is an activity ID, not a timestamp.
+- [ ] Apply `action` only as an exact event filter; handle unknown action values as an empty list.
+- [ ] Verify a recipient gets 403, missing/invalid token gets 401, malformed query or unknown cursor gets 400, and another owner's events never appear.
+- [ ] Treat the feed as an audit/history view. It contains only events existing backend writers already record; it is not a complete timeline of every action, and `aiUseLogs` is a separate store.
+
+### Owner mood calendar
+
+- [ ] Call `GET /entries/mood-calendar` with the owner's Firebase bearer token; expect HTTP 200 `{days,totalEntries}`.
+- [ ] Render days descending by `date`, and each entry's `mood` with optional journal/time metadata. Treat `journal`, `entryTime`, and `createdAt` as nullable.
+- [ ] Filter by inclusive `startDate`/`endDate` (`YYYY-MM-DD`) and exact `journal` when selected. Invalid dates or reversed ranges return 400.
+- [ ] Verify hidden entries are excluded, and a different owner's moods never appear. The API includes only visible entries with integer mood values 1–5.
+- [ ] Verify recipient token receives 403 and missing/invalid/expired token receives 401. Do not query Firestore directly or request mood data using a client-supplied owner UID.
+
+### Owner On This Day
+
+- [ ] Call `GET /entries/on-this-day` with the signed-in owner's bearer token; omit `date` for server current date or pass `?date=YYYY-MM-DD` for a validated reference date.
+- [ ] Expect HTTP 200 `{date,entries,totalEntries}`. Render entry cards from `entryId`, `title`, `entryDate`, `entryTime`, `journal`, `mood`, and `createdAt`; optional legacy metadata can be null.
+- [ ] Verify only `isHidden === false` entries from `users/{authenticatedUid}/entries` are returned, with `entryDate` earlier than the reference date and matching month/day. Results are ordered newest year first; body text is not returned.
+- [ ] Verify today/reference-date entries, future entries, different month/day entries, hidden entries, and other owners' entries are absent.
+- [ ] Verify malformed/impossible dates and unknown query parameters return 400; recipient token returns 403; missing/invalid/expired token returns 401.
+- [ ] Connect the currently static Star/On This Day frontend view to this route. Never query another owner's Firestore entries or unlock records using the device clock.

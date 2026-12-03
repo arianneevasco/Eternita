@@ -131,7 +131,7 @@ Firestore changes below mean “expected storage touched”; do not change rules
 | 24 | AI policy enforcement | IMPLEMENTED | Candidate entries are gated through legacy grant, release date, hidden state, and policy evaluation before prompt construction. |
 | 25 | AI citations | IMPLEMENTED | Citation service adds citations for selected permitted records; response also includes citation array. |
 | 26 | Safe refusal for unauthorized access | IMPLEMENTED | Entry access returns `accessGranted:false`; AI returns denied answer if no permitted entries. Evaluation fails closed. |
-| 27 | Activity and audit logging | PARTIALLY IMPLEMENTED | Registration/death events in `activity`; AI use logs in `aiUseLogs`. No activity query API and not all lifecycle events logged. |
+| 27 | Activity and audit logging | PARTIALLY IMPLEMENTED | `GET /activity` lists the authenticated owner's existing activity events. Registration/death events are present in `activity`; not all lifecycle actions are logged, and AI use logs remain separate in `aiUseLogs`. |
 | 28 | Firestore security rules | IMPLEMENTED | Owner-only profile/entry read, nested version owner reads, client writes denied, all unspecified paths default-denied. Admin SDK bypasses rules, so backend authorization remains essential. |
 | 29 | Unit, Firestore-rules, integration emulator tests | PARTIALLY IMPLEMENTED | Jest suites, rules emulator suite, selected integration emulator suite exist. Latest command outcomes below. |
 | 30 | Speech-to-text | NOT IMPLEMENTED | No transcription route/provider. |
@@ -139,8 +139,8 @@ Firestore changes below mean “expected storage touched”; do not change rules
 | 32 | Weekly summaries | NOT IMPLEMENTED | No generation or retrieval route. |
 | 33 | Monthly summaries | NOT IMPLEMENTED | No generation or retrieval route. |
 | 34 | Life-story summary | NOT IMPLEMENTED | No summary API. |
-| 35 | On This Day | NOT IMPLEMENTED | No date-match API. |
-| 36 | Mood calendar and analytics | PARTIALLY IMPLEMENTED | Entry stores mood integer 1–5. No aggregation/calendar endpoints. |
+| 35 | On This Day | IMPLEMENTED (backend endpoint; frontend not connected) | `GET /entries/on-this-day` returns visible owner entries matching the reference month and day from prior years. |
+| 36 | Mood calendar and analytics | PARTIALLY IMPLEMENTED | Entry stores mood integer 1–5; `GET /entries/mood-calendar` returns visible owner mood data grouped by date. Broader analytics are absent. |
 | 37 | Notifications and reminders | PARTIALLY IMPLEMENTED | Profile settings include `reminderTime`; no scheduler, delivery or notification API. |
 | 38 | Life-story builder | NOT IMPLEMENTED | No builder workflow/API. |
 | 39 | Future messages | FUTURE SCOPE | No backend storage/API. |
@@ -199,6 +199,7 @@ Create schema (`POST /entries`) and edit schema (`PATCH /entries/:entryId`) use 
 | `PATCH /entries/:entryId/favorite` | Strict `{isFavorite:boolean}`; AuthGuard. | HTTP 200 `{entryId,isFavorite}`. | Invalid body 400; non-owner 403; missing 404. Entry path. Entry tests. |
 | `DELETE /entries/:entryId` | No body. AuthGuard. | HTTP 200 `{entryId,isHidden:true}`. | 403 non-owner, 404 missing. Soft hide in entry path. Entry tests. |
 | `GET /entries/:entryId/versions` | No body. AuthGuard. | HTTP 200 array of `{versionId,entryId,version,content,previousHash,entryHash,createdAt}`. | Uses caller UID path, so owner-scoped. Nested versions path above. Hash/version tests. |
+| `GET /entries/mood-calendar` | Optional `startDate`, `endDate` (`YYYY-MM-DD` inclusive), and `journal` (exact, 1-100 chars); query is strict. | HTTP 200 `{days:[{date,entries:[{entryId,mood,journal,entryTime,createdAt}]}],totalEntries}`. Dates newest first; entries are derived only from visible owner entries; only integer moods 1-5 and valid entry dates are included. | AuthGuard + owner RoleGuard. Invalid date, reversed range, invalid journal, or unknown query key is normalized 400. `users/{uid}/entries`; mood calendar unit and profile/journal emulator test. |
 
 ### Policies and legacy lifecycle
 
@@ -257,7 +258,43 @@ Tests added: RoleGuard unit tests for allowed role, wrong role, and missing prof
 
 - `npm run build`: passed (`tsc`).
 - `npm run start:dev`: passed; application initialized and listened on port 3000; stopped after confirming startup. Google Auth emitted a credentials deprecation warning.
-- `npm test -- --runInBand --verbose`: passed; 25 suites passed, 1 skipped; 135 tests passed, 5 skipped (140 total).
+- `npm test -- --runInBand --verbose`: passed; 26 suites passed, 1 skipped; 137 tests passed, 5 skipped (142 total).
 - `npm run test:firestore`: passed; 1 suite and 5 tests passed. Emulator output included expected permission-denied warnings from rules assertions.
-- `npm run test:integration:emulator`: passed; 6 suites and 51 tests passed. Includes role matrix, token, lifecycle, death-report, and integration coverage. Node emitted the experimental VM Modules warning and Google Auth emitted a credentials deprecation warning.
+- `npm run test:integration:emulator`: passed; 6 suites and 52 tests passed. Includes activity pagination/owner-isolation checks, role matrix, lifecycle, and death-report coverage. Node emitted the experimental VM Modules warning and Google Auth emitted a credentials deprecation warning.
 - Swagger role metadata is available on every guarded route via `x-required-roles`; `/api` and `/api-json` remain configured. No live HTTP docs smoke-check was performed because the development server was stopped after startup verification.
+
+## Activity query endpoint (2026-11-29)
+
+`GET /activity` requires a valid Firebase bearer token and owner profile role. Optional query parameters: `limit` (integer 1–100, default 20), `cursor` (nonempty activity ID up to 512 characters returned as `nextCursor`), and `action` (exact nonempty action name up to 100 characters). Unknown query keys and malformed values produce the existing normalized 400 validation envelope. An unknown cursor produces 400.
+
+Response: `{items:[{activityId,action,actorUid?,createdAt,details}],nextCursor:string|null}`. `createdAt` is ISO 8601 or null for a legacy event without a readable timestamp. `details` contains event-specific fields after standard metadata is removed. Both existing `createdAt` and legacy registration `at` values are normalized; events are ordered newest-first, then by activity ID descending. Pagination uses the activity ID returned by the previous page. The endpoint reads only `users/{request.uid}/activity`; it creates no collection and does not alter event writers or Firestore rules. `activity.service.test.ts` covers normalization, filtering and cursor handling; `profile-journals.integration.test.ts` covers HTTP response, owner scoping, wrong role, validation, and pagination. Swagger documents query parameters, response example, bearer auth, role extension, and 400/403/404 responses.
+
+Implementation note: the activity collection currently has mixed timestamp field names and no unified sort index. The service reads the authenticated owner's activity documents and sorts/paginates in memory. This preserves existing writers but means reads grow with that owner's activity log. If volume grows, a compatible timestamp/query strategy can be added while retaining this response contract.
+
+## Mood calendar endpoint (2026-11-29)
+
+`GET /entries/mood-calendar` is authenticated and owner-only. Optional strict query fields: inclusive `startDate`/`endDate` in real `YYYY-MM-DD` calendar format and exact `journal` (trimmed, 1-100 characters). Reversed date ranges and unknown query keys return the standard validation 400.
+
+Response: `{days:[{date,entries:[{entryId,mood,journal,entryTime,createdAt}]}],totalEntries}`. Days are ordered by date descending; entries within the same date preserve the query's `createdAt` descending order. `journal`, `entryTime`, and `createdAt` are nullable when missing from legacy entry documents. Only entries with `isHidden === false`, valid date strings, and integer mood 1-5 are represented. No titles, text, tags, or other users' entries are returned. Storage path is `users/{authenticatedUid}/entries`; no new collection or writer change was made. Unit coverage is in `mood-calendar.service.test.ts`; HTTP emulator coverage is in `profile-journals.integration.test.ts`.
+
+## Mood calendar verification (2026-11-29)
+
+- `npm run build`: passed.
+- `npm run start:dev`: passed; Nest started on port 3000 and mapped `GET /entries/mood-calendar`; stopped after verification. Google Auth emitted its existing credential deprecation warning.
+- `npm test -- --runInBand --verbose`: passed; 27 suites passed, 1 skipped; 139 tests passed, 5 skipped (144 total).
+- `npm run test:firestore`: passed; 1 suite, 5 tests. Expected permission-denied warnings occurred for negative rules assertions.
+- `npm run test:integration:emulator`: could not start a second Firestore emulator because port 8080 was already occupied by an existing Java emulator process. To avoid stopping another process, ran `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run test:integration` against that emulator; passed with 6 suites and 53 tests. Existing Node VM Modules and Google Auth deprecation warnings appeared.
+
+## On This Day endpoint (2026-11-29)
+
+`GET /entries/on-this-day` requires Firebase bearer authentication and owner role. Its optional strict query parameter is `date` (`YYYY-MM-DD`, real calendar date); if omitted, the server's UTC calendar date is used. Unknown query keys and invalid dates return the normalized HTTP 400 validation response; token failures return 401 and non-owner profiles return 403.
+
+HTTP 200 response: `{date,entries,totalEntries}`. Each entry has `{entryId,title,entryDate,entryTime,journal,mood,createdAt}`; title and metadata may be null when a legacy document lacks the field. Only documents in `users/{authenticatedUid}/entries` with `isHidden === false`, an entry date earlier than the reference date, and matching `MM-DD` are returned. Results are ordered by entry date descending (most recent year first). Entry body text is omitted. No collection or writer behavior changed. Unit coverage is in `mood-calendar.service.test.ts`; HTTP emulator coverage is in `profile-journals.integration.test.ts`.
+
+### On This Day verification (2026-11-29)
+
+- `npm run build`: passed (`tsc`).
+- `npm run start:dev`: passed; Nest initialized on port 3000 and mapped `GET /entries/on-this-day`; stopped after startup verification. Google Auth emitted its existing credentials deprecation warning.
+- `npm test -- --runInBand --verbose`: passed; 27 suites passed, 1 skipped; 140 tests passed, 5 skipped (145 total).
+- `npm run test:firestore`: passed; 1 suite and 5 tests. Expected permission-denied warnings occurred for rules assertions.
+- `npm run test:integration:emulator`: passed; 6 suites and 54 tests. Existing Node VM Modules and Google Auth credential deprecation warnings appeared.

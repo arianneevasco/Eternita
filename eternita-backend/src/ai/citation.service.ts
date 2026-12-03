@@ -4,10 +4,10 @@ import type { CandidateEntry, PermittedEntry } from "./access-context";
 export class CitationService {
   formatEntryCitation(entry: CandidateEntry, accessLevel: AccessLevel): string {
     if (accessLevel === "existence") {
-      return `[Entry ${entry.entryId}]`;
+      return `[Entry ${entry.entryId} — ${entry.entryDate ?? "date unavailable"}]`;
     }
 
-    return `[${entry.title ?? "Untitled Entry"} — ${entry.entryId}]`;
+    return `[${entry.title ?? "Untitled Entry"} — ${entry.entryId} — ${entry.entryDate ?? "date unavailable"}]`;
   }
 
   ensureCitations(answer: string, entries: PermittedEntry[]): string {

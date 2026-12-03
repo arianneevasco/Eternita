@@ -7,11 +7,12 @@ import { GeminiService } from "./gemini.service";
 import { CitationService } from "./citation.service";
 import { AiUseLogService } from "./ai-use-log.service";
 import type { CandidateEntry } from "./access-context";
-import { getAuthenticatedViewerUid } from "./access-context";
+import { AI_ENTRY_SCAN_LIMIT, getAuthenticatedViewerUid, isAboutAskerQuestion, matchesAskerIdentity } from "./access-context";
 import { hashPrompt, normalizePromptCategory } from "./ai-log";
 import { GEMINI_MODEL_ID } from "./gemini.config";
 import { GeminiServiceError } from "./gemini-runtime";
 import { LegacyService } from "../legacy/legacy.service";
+import { getLetterReleaseId } from "../policy/compiler";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
@@ -23,6 +24,8 @@ const aiAskSchema = z.object({
 }).strict();
 
 type AiAskBody = z.infer<typeof aiAskSchema>;
+
+const NEUTRAL_DENIAL = "I cannot answer because no permitted records are available.";
 
 @Controller("ai")
 @UseGuards(AuthGuard)
@@ -54,49 +57,77 @@ export class AiController {
     const modelName = GEMINI_MODEL_ID;
     let selectedEntries: Awaited<ReturnType<ContextFilterService["filterEntries"]>> = [];
     let legacyGrant = { active: true, released: false };
+    let scanSize = 0;
 
     try {
       if (requesterUid !== body.ownerUid) {
         legacyGrant = await this.legacyService.getLegacyGrantState(requesterUid, body.ownerUid);
         if (!legacyGrant.active) {
-          const answer = "I cannot answer because no permitted records are available.";
-          await this.writeLog(requesterUid, body, selectedEntries, modelName, "denied", startedAt);
-          return {
-            answer,
-            status: "denied",
-            error: { code: "NO_ACTIVE_LEGACY_GRANT", message: answer },
-            citations: [],
-            selectedEntryIds: [],
-            accessLevels: {},
-          };
+          return this.denied(requesterUid, body, selectedEntries, modelName, startedAt, scanSize);
         }
       }
 
-      const entries = await this.getEntries(body.ownerUid);
+      const { entries, size, exceeded } = await this.getEntries(body.ownerUid);
+      scanSize = size;
+      if (exceeded) throw new Error("AI_ENTRY_SCAN_LIMIT_EXCEEDED");
+
+      const requesterProfile = (await getDb().collection("users").doc(requesterUid).get()).data() ?? {};
+      const askerIdentity = [requesterProfile.name, requesterProfile.handle, ...(Array.isArray(requesterProfile.aliases) ? requesterProfile.aliases : [])]
+        .filter((value): value is string => typeof value === "string");
 
       selectedEntries = (await this.contextFilter.filterEntries(
         requesterUid,
         body.ownerUid,
         entries,
         legacyGrant.released === true,
-      )).slice(0, 20);
+      ));
+
+      if (isAboutAskerQuestion(body.question)) {
+        const matches = selectedEntries.filter((entry) => {
+          const source = entries.find((candidate) => candidate.entryId === entry.entryId);
+          return source !== undefined && matchesAskerIdentity(source, askerIdentity);
+        });
+        if (matches.length === 0) {
+          return this.denied(requesterUid, body, [], modelName, startedAt, scanSize);
+        }
+        const answer = `There ${matches.length === 1 ? "is" : "are"} ${matches.length} permitted ${matches.length === 1 ? "entry" : "entries"} about you.`;
+        await this.writeLog(requesterUid, body, matches, modelName, "success", startedAt, undefined, undefined, scanSize);
+        return { answer, status: "success", error: null, citations: [], selectedEntryIds: [], accessLevels: {} };
+      }
+
+      const preReleaseLetter = await this.findNamedPreReleaseLetter(body.question, body.ownerUid, requesterProfile, entries, legacyGrant.released);
+      if (preReleaseLetter) {
+        const answer = `This letter opens on ${preReleaseLetter.date}.`;
+        await this.writeLog(requesterUid, body, [], modelName, "denied", startedAt, undefined, undefined, scanSize);
+        return { answer, status: "denied", error: { code: "NO_PERMITTED_ENTRIES", message: answer }, citations: [], selectedEntryIds: [], accessLevels: {} };
+      }
+
+      const relevantEntries = selectedEntries.filter((entry) => {
+        const source = entries.find((candidate) => candidate.entryId === entry.entryId);
+        return source !== undefined && this.isRelevant(body.question, source);
+      });
+      selectedEntries = relevantEntries;
 
       if (selectedEntries.length === 0) {
-        const answer = "I cannot answer because no permitted records are available.";
-        await this.writeLog(requesterUid, body, selectedEntries, modelName, "denied", startedAt);
-        return {
-          answer,
-          status: "denied",
-          error: { code: "NO_PERMITTED_ENTRIES", message: answer },
-          citations: [],
-          selectedEntryIds: [],
-          accessLevels: {},
-        };
+        return this.denied(requesterUid, body, selectedEntries, modelName, startedAt, scanSize);
+      }
+
+      selectedEntries = selectedEntries.slice(0, 20);
+      const letter = selectedEntries.find((entry) => /\b(letter|message)\b/i.test(body.question)
+        && (entry.title ?? "").length > 0);
+      if (letter && /\b(verbatim|exact|exact words|quote|letter)\b/i.test(body.question)) {
+        const source = entries.find((candidate) => candidate.entryId === letter.entryId);
+        const stored = source?.finalText ?? source?.originalText;
+        if (typeof stored === "string") {
+          const answer = stored;
+          await this.writeLog(requesterUid, body, [letter], modelName, "success", startedAt, undefined, undefined, scanSize);
+          return { answer, status: "success", error: null, citations: [letter.citation], selectedEntryIds: [letter.entryId], accessLevels: { [letter.entryId]: letter.accessLevel } };
+        }
       }
 
       const result = await this.geminiService.answerQuestion(body.question, selectedEntries);
       const answer = this.citations.ensureCitations(result.answer, selectedEntries);
-      await this.writeLog(requesterUid, body, selectedEntries, result.modelName, "success", startedAt, undefined, result.tokenUsage);
+      await this.writeLog(requesterUid, body, selectedEntries, result.modelName, "success", startedAt, undefined, result.tokenUsage, scanSize);
 
       return {
         answer,
@@ -107,7 +138,7 @@ export class AiController {
         accessLevels: Object.fromEntries(selectedEntries.map((entry) => [entry.entryId, entry.accessLevel])),
       };
     } catch (error) {
-      await this.writeLog(requesterUid, body, selectedEntries, modelName, "error", startedAt, error);
+      await this.writeLog(requesterUid, body, selectedEntries, modelName, "error", startedAt, error, undefined, scanSize);
       const code = error instanceof GeminiServiceError
         ? error.code
         : "AI_BACKEND_ERROR";
@@ -125,18 +156,70 @@ export class AiController {
     }
   }
 
-  private async getEntries(ownerUid: string): Promise<CandidateEntry[]> {
+  private async getEntries(ownerUid: string): Promise<{ entries: CandidateEntry[]; size: number; exceeded: boolean }> {
     const snapshot = await getDb()
       .collection("users")
       .doc(ownerUid)
       .collection("entries")
-      .limit(50)
+      .where("isHidden", "==", false)
+      .limit(AI_ENTRY_SCAN_LIMIT + 1)
       .get();
 
-    return snapshot.docs.map((document) => ({
+    const entries = snapshot.docs.map((document) => ({
       entryId: document.id,
       ...(document.data() as Omit<CandidateEntry, "entryId">),
     }));
+    return { entries, size: snapshot.size, exceeded: snapshot.size > AI_ENTRY_SCAN_LIMIT };
+  }
+
+  private async findNamedPreReleaseLetter(
+    question: string,
+    ownerUid: string,
+    profile: Record<string, any>,
+    entries: CandidateEntry[],
+    released: boolean,
+  ): Promise<{ date: string } | undefined> {
+    if (released || !/\b(letter|message)\b/i.test(question)) return undefined;
+    const policyQuery = await getDb().collection("users").doc(ownerUid).collection("policies")
+      .where("status", "==", "active").orderBy("createdAt", "desc").limit(1).get();
+    const policy = policyQuery.docs[0]?.data() as { compiledPolicy?: { releases?: Array<{ id: string; to: string; date: string }> } } | undefined;
+    const identities = [profile.handle, ...(Array.isArray(profile.aliases) ? profile.aliases : [])]
+      .filter((value): value is string => typeof value === "string");
+    for (const entry of entries) {
+      if (!entry.title || !entry.releaseDate || new Date(entry.releaseDate).getTime() <= Date.now()) continue;
+      const id = getLetterReleaseId(entry.title);
+      const match = policy?.compiledPolicy?.releases?.find((release) => release.id === id && identities.includes(release.to) && release.date === entry.releaseDate);
+      if (match) return { date: match.date };
+    }
+    return undefined;
+  }
+
+  private isRelevant(question: string, entry: CandidateEntry): boolean {
+    const topic = question.match(/\b(?:about|regarding|on)\s+([a-z][a-z -]{1,40})/i)?.[1]?.trim().toLowerCase();
+    if (!topic) return true;
+    const fields = [entry.title, entry.summary, ...(entry.tags ?? []), ...(entry.people ?? []), (entry as CandidateEntry & { journal?: string }).journal]
+      .filter((value): value is string => typeof value === "string").map((value) => value.toLowerCase());
+    const terms = topic.split(/\s+/).filter((term) => term.length > 2);
+    return terms.some((term) => fields.some((field) => field.includes(term)));
+  }
+
+  private async denied(
+    requesterUid: string,
+    body: AiAskBody,
+    entries: Awaited<ReturnType<ContextFilterService["filterEntries"]>>,
+    modelName: string,
+    startedAt: number,
+    scanSize: number,
+  ) {
+    await this.writeLog(requesterUid, body, entries, modelName, "denied", startedAt, undefined, undefined, scanSize);
+    return {
+      answer: NEUTRAL_DENIAL,
+      status: "denied",
+      error: { code: "NO_PERMITTED_ENTRIES", message: NEUTRAL_DENIAL },
+      citations: [],
+      selectedEntryIds: [],
+      accessLevels: {},
+    };
   }
 
   private async writeLog(
@@ -148,6 +231,7 @@ export class AiController {
     startedAt: number,
     error?: unknown,
     tokenUsage?: unknown,
+    scanSize = 0,
   ): Promise<void> {
     try {
       await this.aiUseLog.writeLog({
@@ -162,6 +246,7 @@ export class AiController {
         modelName,
         responseStatus,
         latencyMs: Date.now() - startedAt,
+        scanSize,
         error: error instanceof Error ? error.name : error ? "Unknown AI error" : undefined,
       });
     } catch {

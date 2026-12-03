@@ -23,6 +23,8 @@ import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiO
 import { entryAccessSchema, EntryAccessDto, favoriteSchema, FavoriteDto } from "./access.dto";
 import { ListEntriesQueryDto } from "./list-entries-query.dto";
 import { RequireRoles } from "../auth/require-roles.decorator";
+import { moodCalendarQuerySchema, MoodCalendarQueryDto } from "./mood-calendar-query.dto";
+import { onThisDayQuerySchema, OnThisDayQueryDto } from "./on-this-day-query.dto";
 
 @Controller("entries")
 @UseGuards(AuthGuard)
@@ -68,6 +70,36 @@ export class DiaryController {
   @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })
   journals(@Req() request: any) {
     return this.diaryService.listJournals(request.uid);
+  }
+
+  @Get("mood-calendar")
+  @RequireRoles("owner")
+  @ApiOperation({ summary: "Get the authenticated owner's visible entry moods grouped by date" })
+  @ApiQuery({ name: "startDate", required: false, description: "Inclusive start date in YYYY-MM-DD format.", example: "2026-11-01" })
+  @ApiQuery({ name: "endDate", required: false, description: "Inclusive end date in YYYY-MM-DD format.", example: "2026-11-30" })
+  @ApiQuery({ name: "journal", required: false, description: "Exact journal name filter.", example: "Personal" })
+  @ApiResponse({ status: 200, schema: { example: { days: [{ date: "2026-11-29", entries: [{ entryId: "entry-123", mood: 4, journal: "Personal", entryTime: "20:30", createdAt: "2026-11-29T12:30:00.000Z" }] }], totalEntries: 1 } } })
+  @ApiBadRequestResponse({ description: "Invalid date range or journal query." })
+  @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })
+  moodCalendar(
+    @Req() request: any,
+    @Query(new ZodValidationPipe(moodCalendarQuerySchema)) query: MoodCalendarQueryDto,
+  ) {
+    return this.diaryService.listMoodCalendar(request.uid, query);
+  }
+
+  @Get("on-this-day")
+  @RequireRoles("owner")
+  @ApiOperation({ summary: "Get the authenticated owner's visible entries from this calendar day in previous years" })
+  @ApiQuery({ name: "date", required: false, description: "Reference date in YYYY-MM-DD format; defaults to the server's current date.", example: "2026-11-29" })
+  @ApiResponse({ status: 200, schema: { example: { date: "2026-11-29", entries: [{ entryId: "entry-123", title: "A family memory", entryDate: "2024-11-29", entryTime: "20:30", journal: "Personal", mood: 4, createdAt: "2024-11-29T12:30:00.000Z" }], totalEntries: 1 } } })
+  @ApiBadRequestResponse({ description: "Invalid reference date or unknown query field." })
+  @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })
+  onThisDay(
+    @Req() request: any,
+    @Query(new ZodValidationPipe(onThisDayQuerySchema)) query: OnThisDayQueryDto,
+  ) {
+    return this.diaryService.listOnThisDay(request.uid, query.date);
   }
 
   @Get(":entryId")

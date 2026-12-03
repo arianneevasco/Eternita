@@ -7,10 +7,10 @@ export function buildGeminiPrompt(question: string, permittedEntries: PermittedE
     }
 
     if (entry.accessLevel === "summary") {
-      return `${entry.citation}\nTitle: ${entry.title}\nSummary: ${entry.summary}`;
+      return `${entry.citation}\nDate: ${entry.entryDate ?? "date unavailable"}\nTitle: ${entry.title}\nSummary: ${entry.summary}`;
     }
 
-    return `${entry.citation}\nTitle: ${entry.title}\nSummary: ${entry.summary}\nContent: ${entry.content}`;
+    return `${entry.citation}\nDate: ${entry.entryDate ?? "date unavailable"}\nTitle: ${entry.title}\nSummary: ${entry.summary}\nContent: ${entry.content}`;
   }).join("\n");
 
   return `

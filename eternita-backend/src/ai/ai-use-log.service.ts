@@ -14,6 +14,7 @@ export interface AiUseLogInput {
   modelName: string;
   responseStatus: "success" | "denied" | "error";
   latencyMs: number;
+  scanSize?: number;
   error?: string;
 }
 

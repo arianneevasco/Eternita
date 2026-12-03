@@ -5,6 +5,7 @@ import { CreateEntryDto, EditEntryDto } from "./dto";
 import { isReleaseDateReached } from "./release-date";
 import { calculateEntryHash } from "./entry-hash";
 import { LegacyService } from "../legacy/legacy.service";
+import { MoodCalendarQueryDto } from "./mood-calendar-query.dto";
 
 @Injectable()
 export class DiaryService {
@@ -109,6 +110,82 @@ export class DiaryService {
       .map((entry) => entry.journal)
       .filter((journal): journal is string => typeof journal === "string" && journal.length > 0))];
     return { journals };
+  }
+
+  async listMoodCalendar(ownerUid: string, query: MoodCalendarQueryDto) {
+    const snapshot = await this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .where("isHidden", "==", false)
+      .orderBy("createdAt", "desc")
+      .get();
+
+    const visibleEntries: Array<Record<string, any>> = snapshot.docs
+      .map((document): Record<string, any> => ({ entryId: document.id, ...document.data() }))
+      .filter((entry) => entry.isHidden === false)
+      .filter((entry) => typeof entry.entryDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry.entryDate))
+      .filter((entry) => Number.isInteger(entry.mood) && entry.mood >= 1 && entry.mood <= 5)
+      .filter((entry) => query.startDate === undefined || entry.entryDate >= query.startDate)
+      .filter((entry) => query.endDate === undefined || entry.entryDate <= query.endDate)
+      .filter((entry) => query.journal === undefined || entry.journal === query.journal);
+
+    const groups = new Map<string, Array<{ entryId: string; mood: number; journal: string | null; entryTime: string | null; createdAt: string | null }>>();
+    for (const entry of visibleEntries) {
+      const date = entry.entryDate as string;
+      const entries = groups.get(date) ?? [];
+      const createdAt = entry.createdAt && typeof entry.createdAt.toDate === "function"
+        ? entry.createdAt.toDate().toISOString()
+        : entry.createdAt instanceof Date
+          ? entry.createdAt.toISOString()
+          : typeof entry.createdAt === "string"
+            ? entry.createdAt
+            : null;
+      entries.push({
+        entryId: entry.entryId,
+        mood: entry.mood as number,
+        journal: typeof entry.journal === "string" ? entry.journal : null,
+        entryTime: typeof entry.entryTime === "string" ? entry.entryTime : null,
+        createdAt,
+      });
+      groups.set(date, entries);
+    }
+
+    const days = [...groups.entries()]
+      .sort(([left], [right]) => right.localeCompare(left))
+      .map(([date, entries]) => ({ date, entries }));
+
+    return { days, totalEntries: visibleEntries.length };
+  }
+
+  async listOnThisDay(ownerUid: string, referenceDate = new Date().toISOString().slice(0, 10)) {
+    const snapshot = await this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .where("isHidden", "==", false)
+      .orderBy("createdAt", "desc")
+      .get();
+
+    const entries = snapshot.docs
+      .map((document): Record<string, any> => ({ entryId: document.id, ...document.data() }))
+      .filter((entry) => entry.isHidden === false)
+      .filter((entry) => typeof entry.entryDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry.entryDate))
+      .filter((entry) => entry.entryDate < referenceDate)
+      .filter((entry) => entry.entryDate.slice(5) === referenceDate.slice(5))
+      .sort((left, right) => right.entryDate.localeCompare(left.entryDate));
+
+    const items = entries.map((entry) => ({
+      entryId: entry.entryId as string,
+      title: typeof entry.title === "string" ? entry.title : null,
+      entryDate: entry.entryDate as string,
+      entryTime: typeof entry.entryTime === "string" ? entry.entryTime : null,
+      journal: typeof entry.journal === "string" ? entry.journal : null,
+      mood: Number.isInteger(entry.mood) && entry.mood >= 1 && entry.mood <= 5 ? entry.mood as number : null,
+      createdAt: serializeTimestamp(entry.createdAt),
+    }));
+
+    return { date: referenceDate, entries: items, totalEntries: items.length };
   }
 
   async getEntry(ownerUid: string, entryId: string): Promise<Record<string, any> | null> {
@@ -465,4 +542,12 @@ function asDate(value: unknown): Date | null {
   }
 
   return null;
+}
+
+function serializeTimestamp(value: unknown): string | null {
+  if (value instanceof Date) return value.toISOString();
+  if (value && typeof value === "object" && "toDate" in value && typeof value.toDate === "function") {
+    return (value.toDate() as Date).toISOString();
+  }
+  return typeof value === "string" ? value : null;
 }

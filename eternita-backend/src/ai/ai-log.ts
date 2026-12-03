@@ -56,6 +56,7 @@ export function buildAiUseLogDocument(input: AiUseLogInput): Omit<AiUseLogInput,
     modelName: input.modelName,
     responseStatus: input.responseStatus,
     latencyMs: input.latencyMs,
+    scanSize: input.scanSize,
     error: input.error ?? null,
   };
 }

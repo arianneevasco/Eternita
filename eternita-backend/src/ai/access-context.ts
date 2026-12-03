@@ -25,6 +25,18 @@ export interface PermittedEntry {
   content?: string;
 }
 
+/** Maximum visible candidate documents scanned by one AI request. */
+export const AI_ENTRY_SCAN_LIMIT = 500;
+
+export function isAboutAskerQuestion(question: string): boolean {
+  return /\b(?:did|has|have)\s+(?:he|she|they|the owner)\s+(?:ever\s+)?write\s+about\s+me\b/i.test(question.trim());
+}
+
+export function matchesAskerIdentity(entry: CandidateEntry, identities: string[]): boolean {
+  const normalized = new Set(identities.map((value) => value.trim().toLocaleLowerCase()).filter(Boolean));
+  return (entry.people ?? []).some((person) => normalized.has(person.trim().toLocaleLowerCase()));
+}
+
 type EvaluateAccess = (request: AccessRequest) => Promise<AccessDecision>;
 
 export function getAuthenticatedViewerUid(request: { uid?: unknown }): string {
