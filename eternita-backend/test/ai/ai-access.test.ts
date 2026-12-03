@@ -92,7 +92,7 @@ describe("AI access selection", () => {
       entryId: "existence",
       entryDate: "2026-11-26",
       accessLevel: "existence",
-      citation: "[Entry existence]",
+      citation: "[Entry existence — 2026-11-26]",
     });
   });
 
@@ -133,9 +133,9 @@ describe("AI citations, prompt privacy, and logging", () => {
   it("formats summary/full and existence citations", () => {
     const citations = new CitationService();
     expect(citations.formatEntryCitation(candidate("one"), "summary"))
-      .toBe("[Title one — one]");
+      .toBe("[Title one — one — 2026-11-26]");
     expect(citations.formatEntryCitation(candidate("one"), "existence"))
-      .toBe("[Entry one]");
+      .toBe("[Entry one — 2026-11-26]");
   });
 
   it("does not put unauthorized fields into the Gemini prompt", () => {
@@ -144,7 +144,7 @@ describe("AI citations, prompt privacy, and logging", () => {
         entryId: "summary-entry",
         entryDate: "2026-11-26",
         accessLevel: "summary",
-        citation: "[Summary — summary-entry]",
+        citation: "[Summary — summary-entry — 2026-11-26]",
         title: "Summary",
         summary: "Visible summary",
       },
@@ -178,6 +178,7 @@ describe("AI citations, prompt privacy, and logging", () => {
       modelName: GEMINI_MODEL_ID,
       responseStatus: "success",
       latencyMs: 50,
+      scanSize: 1,
     });
 
     expect(log).toMatchObject({
@@ -189,6 +190,7 @@ describe("AI citations, prompt privacy, and logging", () => {
       modelName: GEMINI_MODEL_ID,
       responseStatus: "success",
       latencyMs: 50,
+      scanSize: 1,
       error: null,
       promptHash: hashPrompt("private prompt"),
       tokenUsage: {

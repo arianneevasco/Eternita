@@ -11,6 +11,7 @@ jest.setTimeout(30_000);
 (emulatorAvailable ? describe : describe.skip)("people HTTP integration", () => {
   let app: INestApplication;
   let getDb: typeof import("../src/config/firebase").getDb;
+  const geminiCalls: Array<{ question: string; entries: Array<{ entryId: string; content?: string }> }> = [];
 
   const unique = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -126,11 +127,14 @@ protocol recipient:
       .useFactory({ factory: () => new LegacyService(getDb()) })
       .overrideProvider((await import("../src/ai/gemini.service")).GeminiService)
       .useValue({
-        answerQuestion: async () => ({
+        answerQuestion: async (question: string, entries: Array<{ entryId: string; content?: string }>) => {
+          geminiCalls.push({ question, entries });
+          return {
           answer: "The permitted entry says so. [Visible title — visible]",
           modelName: "test-model",
           tokenUsage: undefined,
-        }),
+          };
+        },
       })
       .compile();
 
@@ -376,7 +380,7 @@ protocol recipient:
       .send({ ownerUid, question: "What is in the diary?" })
       .expect(201);
     expect(withoutGrant.body.status).toBe("denied");
-    expect(withoutGrant.body.error.code).toBe("NO_ACTIVE_LEGACY_GRANT");
+    expect(withoutGrant.body.error.code).toBe("NO_PERMITTED_ENTRIES");
 
     await seedLegacyGrant(ownerUid, requesterUid, "active");
     const allowed = await request(app.getHttpServer())
@@ -476,7 +480,7 @@ protocol recipient:
       .send({ ownerUid, question: "question" })
       .expect(201);
     expect(response.body.status).toBe("denied");
-    expect(response.body.error.code).toBe("NO_ACTIVE_LEGACY_GRANT");
+    expect(response.body.error.code).toBe("NO_PERMITTED_ENTRIES");
   });
 
   it.each([
@@ -505,7 +509,7 @@ protocol recipient:
     if (forbiddenContent) expect(response.body.answer).not.toContain(forbiddenContent);
   });
 
-  it("keeps hidden and future entries out of AI context and preserves the 50-entry source limit", async () => {
+  it("keeps hidden and future entries out of AI context while scanning the full collection", async () => {
     const ownerUid = unique("owner");
     const requesterUid = "recipient";
     await seedLegacyGrant(ownerUid, requesterUid, "active");
@@ -529,21 +533,152 @@ protocol recipient:
     expect(response.body.selectedEntryIds).not.toContain("ai-1");
   });
 
-  it("loads no more than 50 raw entries from Firestore for an AI request", async () => {
+  it("fails closed without truncation when the 500-entry scan ceiling is exceeded", async () => {
     const ownerUid = unique("owner");
     const requesterUid = "recipient";
     await seedLegacyGrant(ownerUid, requesterUid, "active");
     await seedPolicy(ownerUid);
-    for (let index = 0; index < 75; index += 1) {
+    for (let index = 0; index < 501; index += 1) {
       await seedEntry(ownerUid, `raw-limit-${index}`);
     }
+    const beforeCalls = geminiCalls.length;
+    const response = await request(app.getHttpServer())
+      .post("/ai/ask")
+      .set("x-test-uid", requesterUid)
+      .send({ ownerUid, question: "What did he write?" })
+      .expect(201);
+    expect(response.body.status).toBe("error");
+    expect(response.body.error.code).toBe("AI_BACKEND_ERROR");
+    expect(geminiCalls).toHaveLength(beforeCalls);
+  });
 
-    const { AiController } = await import("../src/ai/ai.controller");
-    const controller = app.get(AiController) as AiController & {
-      getEntries(ownerUid: string): Promise<unknown[]>;
-    };
-    const rawEntries = await controller.getEntries(ownerUid);
+  it("processes all 500 candidates at the scan ceiling and records the scan size", async () => {
+    const ownerUid = unique("owner");
+    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner", name: "Owner", aliases: ["Owner"] });
+    const batch = getDb().batch();
+    const collection = getDb().collection("users").doc(ownerUid).collection("entries");
+    for (let index = 0; index < 500; index += 1) {
+      batch.set(collection.doc(`ceiling-${index}`), {
+        entryId: `ceiling-${index}`, ownerUid, entryDate: "2026-01-01", people: ["Owner"],
+        tags: [], isHidden: false, isDraft: true, createdAt: new Date(),
+      });
+    }
+    await batch.commit();
+    geminiCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", ownerUid)
+      .send({ ownerUid, question: "Did he ever write about me?" }).expect(201);
+    expect(response.body.answer).toContain("500 permitted entries");
+    expect(response.body.selectedEntryIds).toEqual([]);
+    expect(geminiCalls).toHaveLength(0);
+    const logs = await getDb().collection("users").doc(ownerUid).collection("aiUseLogs").get();
+    expect(logs.docs.some((doc) => doc.data().scanSize === 500)).toBe(true);
+  });
 
-    expect(rawEntries).toHaveLength(50);
+  it("returns count-only results for permitted entries matching the asker's profile identity", async () => {
+    const ownerUid = unique("owner");
+    const requesterUid = unique("recipient");
+    await getDb().collection("users").doc(requesterUid).set({ role: "recipient", name: "Maria Santos", handle: "maria", aliases: ["Mimi"] });
+    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedPolicy(ownerUid, "active", "protocol maria:\n  may read existence of entries tagged family");
+    await seedEntry(ownerUid, unique("about-maria"), { people: ["Mimi"], finalText: "secret diary words" });
+    geminiCalls.length = 0;
+
+    const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
+      .send({ ownerUid, question: "Did he ever write about me?" }).expect(201);
+    expect(response.body.answer).toMatch(/1 permitted entry/);
+    expect(JSON.stringify(response.body)).not.toContain("secret diary words");
+    expect(geminiCalls).toHaveLength(0);
+  });
+
+  it("returns identical neutral denials for an unpermitted topic and a person with no protocol", async () => {
+    const requesterUid = unique("recipient");
+    await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" });
+    const firstOwner = unique("owner");
+    await seedLegacyGrant(firstOwner, requesterUid, "active");
+    await seedPolicy(firstOwner, "active", "protocol reader:\n  may read full of entries tagged family");
+    await seedEntry(firstOwner, unique("unpermitted-topic"), { tags: ["health"], finalText: "private health content" });
+    const unpermitted = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
+      .send({ ownerUid: firstOwner, question: "What did he write about health?" }).expect(201);
+
+    const secondOwner = unique("owner");
+    await seedLegacyGrant(secondOwner, requesterUid, "active");
+    await seedEntry(secondOwner, unique("no-protocol"), { finalText: "private unrelated content" });
+    const noProtocol = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
+      .send({ ownerUid: secondOwner, question: "What did he write about family?" }).expect(201);
+    expect(unpermitted.status).toBe(noProtocol.status);
+    expect(JSON.stringify(unpermitted.body)).toBe(JSON.stringify(noProtocol.body));
+  });
+
+  it("refuses a pre-release letter neutrally unless policy names the asker, then gives only its opening date", async () => {
+    const ownerUid = unique("owner");
+    const requesterUid = unique("recipient");
+    await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" }, { merge: true });
+    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    const title = "Letter for reader";
+    await seedPolicy(ownerUid, "active", `protocol reader:\n  release letter "${title}" to reader when date 2999-01-01`);
+    await seedEntry(ownerUid, unique("future-letter"), { title, entryDate: "2026-11-26", releaseDate: "2999-01-01", finalText: "LETTER SECRET" });
+    geminiCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
+      .send({ ownerUid, question: "Show me the letter" }).expect(201);
+    expect(response.body.status).toBe("denied");
+    expect(response.body.answer).toBe("This letter opens on 2999-01-01.");
+    expect(response.body.answer).not.toContain("LETTER SECRET");
+    expect(geminiCalls).toHaveLength(0);
+
+    const unnamedOwner = unique("owner");
+    await seedLegacyGrant(unnamedOwner, requesterUid, "active");
+    await seedEntry(unnamedOwner, unique("unnamed-letter"), { title: "Unscheduled letter", releaseDate: "2999-01-01", finalText: "SECRET" });
+    const unnamed = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
+      .send({ ownerUid: unnamedOwner, question: "Show me the letter" }).expect(201);
+    expect(unnamed.body.answer).toBe("I cannot answer because no permitted records are available.");
+  });
+
+  it("returns an authorized released letter byte-for-byte without sending its text to Gemini", async () => {
+    const ownerUid = unique("owner");
+    const requesterUid = unique("recipient");
+    await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" }, { merge: true });
+    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    const title = "Letter for reader today";
+    const today = new Date().toISOString().slice(0, 10);
+    await seedPolicy(ownerUid, "active", `protocol reader:\n  release letter "${title}" to reader when date ${today}`);
+    const exact = "Dear reader,\r\nThis is the exact stored letter.  \r\n— Owner";
+    const entry = await seedEntry(ownerUid, unique("released-letter"), { title, entryDate: today, releaseDate: today, finalText: exact });
+    geminiCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
+      .send({ ownerUid, question: "Show me the letter verbatim" }).expect(201);
+    expect(response.body.status).toBe("success");
+    expect(response.body.answer).toBe(exact);
+    expect(response.body.citations[0]).toContain(today);
+    expect(response.body.selectedEntryIds).toContain(entry.entryId);
+    expect(geminiCalls).toHaveLength(0);
+  });
+
+  it("summarizes permitted family entries with dates and never passes denied entry text to Gemini", async () => {
+    const ownerUid = unique("owner");
+    const requesterUid = unique("recipient");
+    await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" }, { merge: true });
+    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedPolicy(ownerUid, "active", "protocol reader:\n  may read summary of entries tagged family\n  may not read existence of entries tagged private");
+    await seedEntry(ownerUid, unique("family-summary"), { entryDate: "2024-03-12", tags: ["family"], summary: "permitted family summary", finalText: "permitted family body" });
+    await seedEntry(ownerUid, unique("denied-family"), { tags: ["private", "family"], summary: "DENIED DIARY BODY", finalText: "DENIED DIARY BODY" });
+    geminiCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
+      .send({ ownerUid, question: "What did he write about family?" }).expect(201);
+    expect(response.body.status).toBe("success");
+    expect(response.body.citations.join(" ")).toContain("2024-03-12");
+    expect(geminiCalls.length).toBe(1);
+    expect(JSON.stringify(geminiCalls[0])).toContain("permitted family summary");
+    expect(JSON.stringify(geminiCalls[0])).not.toContain("DENIED DIARY BODY");
+  });
+
+  it("keeps a successful response when the aiUseLogs write fails", async () => {
+    const ownerUid = unique("owner");
+    await seedEntry(ownerUid, unique("log-failure"));
+    const { AiUseLogService } = await import("../src/ai/ai-use-log.service");
+    const writeLog = jest.spyOn(app.get(AiUseLogService), "writeLog").mockRejectedValue(new Error("emulator write failure"));
+    const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", ownerUid)
+      .send({ ownerUid, question: "What is in the diary?" }).expect(201);
+    expect(response.body.status).toBe("success");
+    writeLog.mockRestore();
   });
 });

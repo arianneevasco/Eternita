@@ -12,7 +12,7 @@ import { hashPrompt, normalizePromptCategory } from "./ai-log";
 import { GEMINI_MODEL_ID } from "./gemini.config";
 import { GeminiServiceError } from "./gemini-runtime";
 import { LegacyService } from "../legacy/legacy.service";
-import { getLetterReleaseId } from "../policy/compiler";
+import { compilePolicy, getLetterReleaseId } from "../policy/compiler";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
@@ -50,16 +50,16 @@ export class AiController {
   ) {
     const startedAt = Date.now();
     const requesterUid = getAuthenticatedViewerUid(request);
-    const ownerSnapshot = await getDb().collection("users").doc(body.ownerUid).get();
-    if (!ownerSnapshot.exists || ownerSnapshot.data()?.role !== "owner") {
-      throw new NotFoundException("Owner profile not found.");
-    }
     const modelName = GEMINI_MODEL_ID;
     let selectedEntries: Awaited<ReturnType<ContextFilterService["filterEntries"]>> = [];
     let legacyGrant = { active: true, released: false };
     let scanSize = 0;
 
     try {
+      const ownerSnapshot = await getDb().collection("users").doc(body.ownerUid).get();
+      if (!ownerSnapshot.exists || ownerSnapshot.data()?.role !== "owner") {
+        throw new NotFoundException("Owner profile not found.");
+      }
       if (requesterUid !== body.ownerUid) {
         legacyGrant = await this.legacyService.getLegacyGrantState(requesterUid, body.ownerUid);
         if (!legacyGrant.active) {
@@ -139,6 +139,7 @@ export class AiController {
       };
     } catch (error) {
       await this.writeLog(requesterUid, body, selectedEntries, modelName, "error", startedAt, error, undefined, scanSize);
+      if (error instanceof NotFoundException) throw error;
       const code = error instanceof GeminiServiceError
         ? error.code
         : "AI_BACKEND_ERROR";
@@ -179,19 +180,22 @@ export class AiController {
     entries: CandidateEntry[],
     released: boolean,
   ): Promise<{ date: string } | undefined> {
-    if (released || !/\b(letter|message)\b/i.test(question)) return undefined;
+    if (!/\b(letter|message)\b/i.test(question)) return undefined;
+    const policyStatus = released ? "frozen" : "active";
     const policyQuery = await getDb().collection("users").doc(ownerUid).collection("policies")
-      .where("status", "==", "active").orderBy("createdAt", "desc").limit(1).get();
-    const policy = policyQuery.docs[0]?.data() as { compiledPolicy?: { releases?: Array<{ id: string; to: string; date: string }> } } | undefined;
+      .where("status", "==", policyStatus).orderBy("createdAt", "desc").limit(1).get();
+    const policy = policyQuery.docs[0]?.data() as { policyText?: string; compiledPolicy?: { releases?: Array<{ id: string; to: string; date: string }> } } | undefined;
+    const compiledReleases = policy?.compiledPolicy?.releases ?? (policy?.policyText ? compilePolicy(policy.policyText).releases : []);
     const identities = [profile.handle, ...(Array.isArray(profile.aliases) ? profile.aliases : [])]
       .filter((value): value is string => typeof value === "string");
+    const matchingDates = new Set<string>();
     for (const entry of entries) {
-      if (!entry.title || !entry.releaseDate || new Date(entry.releaseDate).getTime() <= Date.now()) continue;
+      if (!entry.title) continue;
       const id = getLetterReleaseId(entry.title);
-      const match = policy?.compiledPolicy?.releases?.find((release) => release.id === id && identities.includes(release.to) && release.date === entry.releaseDate);
-      if (match) return { date: match.date };
+      const match = compiledReleases.find((release) => release.id === id && identities.includes(release.to) && new Date(release.date).getTime() > Date.now());
+      if (match) matchingDates.add(match.date);
     }
-    return undefined;
+    return matchingDates.size === 1 ? { date: [...matchingDates][0] } : undefined;
   }
 
   private isRelevant(question: string, entry: CandidateEntry): boolean {
