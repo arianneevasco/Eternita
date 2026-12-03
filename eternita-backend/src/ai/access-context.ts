@@ -1,5 +1,6 @@
 import type { AccessLevel, AccessRequest, AccessDecision } from "../policy/policy-evaluation.service";
 import { isReleaseDateReached } from "../diary/release-date";
+import { isLetterReleaseDateReached } from "../diary/letter-release-date";
 
 export interface CandidateEntry {
   entryId: string;
@@ -7,6 +8,9 @@ export interface CandidateEntry {
   entryDate?: string;
   releaseDate?: string;
   isHidden?: boolean;
+  isDraft?: boolean;
+  entryType?: "LETTERENTRY" | "LETTEROFWISHES";
+  recipientId?: string;
   title?: string;
   summary?: string;
   finalText?: string;
@@ -58,7 +62,10 @@ export async function selectPermittedEntries(
   const permitted: PermittedEntry[] = [];
 
   for (const entry of candidates) {
-    if (entry.isHidden || !isReleaseDateReached(entry.releaseDate)) {
+    const isLetter = entry.entryType === "LETTERENTRY" || entry.entryType === "LETTEROFWISHES";
+    if (entry.isHidden || (isLetter && entry.isDraft) ||
+      (entry.entryType === "LETTERENTRY" && requesterUid !== ownerUid && entry.recipientId !== requesterUid) ||
+      !(isLetter ? isLetterReleaseDateReached(entry.releaseDate) : isReleaseDateReached(entry.releaseDate))) {
       continue;
     }
 
@@ -76,6 +83,7 @@ export async function selectPermittedEntries(
             entryId: entry.entryId,
             requestedAccess,
             releaseDate: entry.releaseDate,
+            ...(isLetter ? { entryType: entry.entryType } : {}),
             entry: {
               entryId: entry.entryId,
               title: entry.title,

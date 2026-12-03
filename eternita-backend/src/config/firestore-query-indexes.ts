@@ -54,7 +54,57 @@ const inviteIndex: FirestoreIndexDefinition = {
   ],
 };
 
+const futureMessageDuplicateIndex = entryIndex([
+  { fieldPath: "entryType", order: "ASCENDING" },
+  { fieldPath: "recipientId", order: "ASCENDING" },
+  { fieldPath: "title", order: "ASCENDING" },
+]);
+const futureMessageListIndex = entryIndex([
+  { fieldPath: "entryType", order: "ASCENDING" },
+  { fieldPath: "createdAt", order: "DESCENDING" },
+]);
+const futureMessageTitleIndex = entryIndex([
+  { fieldPath: "entryType", order: "ASCENDING" },
+  { fieldPath: "title", order: "ASCENDING" },
+]);
+const legacyItemTypeTitleIndex: FirestoreIndexDefinition = {
+  collectionGroup: "legacyItems", queryScope: "COLLECTION",
+  fields: [ { fieldPath: "itemType", order: "ASCENDING" }, { fieldPath: "title", order: "ASCENDING" } ],
+};
+const legacyItemListIndex: FirestoreIndexDefinition = {
+  collectionGroup: "legacyItems", queryScope: "COLLECTION",
+  fields: [ { fieldPath: "itemType", order: "ASCENDING" }, { fieldPath: "createdAt", order: "DESCENDING" } ],
+};
+
 export const firestoreQueryInventory: FirestoreQueryInventoryItem[] = [
+  {
+    id: "diary.createFutureMessage.duplicateCheck", sourceFile: "src/diary/diary.service.ts", functionName: "createFutureMessage",
+    collection: "users/{ownerUid}/entries", queryScope: "COLLECTION", filters: ["entryType == LETTERENTRY", "recipientId == recipientId", "title == title"], orderBy: [], requiredCompositeIndex: futureMessageDuplicateIndex,
+  },
+  {
+    id: "diary.listFutureMessages", sourceFile: "src/diary/diary.service.ts", functionName: "listFutureMessages",
+    collection: "users/{ownerUid}/entries", queryScope: "COLLECTION", filters: ["entryType == LETTERENTRY"], orderBy: ["createdAt DESC"], requiredCompositeIndex: futureMessageListIndex,
+  },
+  {
+    id: "diary.editFutureMessage.duplicateCheck", sourceFile: "src/diary/diary.service.ts", functionName: "editFutureMessage",
+    collection: "users/{ownerUid}/entries", queryScope: "COLLECTION", filters: ["entryType == LETTERENTRY", "recipientId == recipientId", "title == title"], orderBy: [], requiredCompositeIndex: futureMessageDuplicateIndex,
+  },
+  {
+    id: "legacyItem.listOwnerLetters", sourceFile: "src/legacy/legacy-item.service.ts", functionName: "listOwnerLetters",
+    collection: "users/{ownerUid}/legacyItems", queryScope: "COLLECTION", filters: ["itemType == LETTEROFWISHES"], orderBy: ["createdAt DESC"], requiredCompositeIndex: legacyItemListIndex,
+  },
+  {
+    id: "legacyItem.assertNoDuplicatePairs.entries", sourceFile: "src/legacy/legacy-item.service.ts", functionName: "assertNoDuplicatePairs",
+    collection: "users/{ownerUid}/entries", queryScope: "COLLECTION", filters: ["entryType == LETTERENTRY", "title == title"], orderBy: [], requiredCompositeIndex: futureMessageTitleIndex,
+  },
+  {
+    id: "legacyItem.assertNoDuplicatePairs", sourceFile: "src/legacy/legacy-item.service.ts", functionName: "assertNoDuplicatePairs",
+    collection: "users/{ownerUid}/legacyItems", queryScope: "COLLECTION", filters: ["itemType == LETTEROFWISHES", "title == title"], orderBy: [], requiredCompositeIndex: legacyItemTypeTitleIndex,
+  },
+  {
+    id: "legacyItem.listRecipientLetters", sourceFile: "src/legacy/legacy-item.service.ts", functionName: "listRecipientLetters",
+    collection: "recipients", queryScope: "COLLECTION_GROUP", filters: ["recipientId == requesterUid"], orderBy: [], requiredCompositeIndex: null,
+  },
   {
     id: "diary.createEntry.latestPublished",
     sourceFile: "src/diary/diary.service.ts",

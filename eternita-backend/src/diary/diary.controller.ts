@@ -15,6 +15,10 @@ import { AuthGuard } from "../auth/auth.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import {
   createEntrySchema,
+  futureMessageSchema,
+  FutureMessageDto,
+  editFutureMessageSchema,
+  EditFutureMessageDto,
   editEntrySchema,
   CreateEntryDto,
   EditEntryDto,
@@ -50,6 +54,30 @@ export class DiaryController {
       request.uid,
       body
     );
+  }
+
+  @Post("future-messages")
+  @RequireRoles("owner")
+  createFutureMessage(@Req() request: any, @Body(new ZodValidationPipe(futureMessageSchema)) body: FutureMessageDto) {
+    return this.diaryService.createFutureMessage(request.uid, body);
+  }
+
+  @Get("future-messages")
+  @RequireRoles("owner")
+  listFutureMessages(@Req() request: any) {
+    return this.diaryService.listFutureMessages(request.uid);
+  }
+
+  @Patch("future-messages/:entryId")
+  @RequireRoles("owner")
+  editFutureMessage(@Req() request: any, @Param("entryId") entryId: string, @Body(new ZodValidationPipe(editFutureMessageSchema)) body: EditFutureMessageDto) {
+    return this.diaryService.editFutureMessage(request.uid, entryId, body);
+  }
+
+  @Post("future-messages/:entryId/publish")
+  @RequireRoles("owner")
+  publishFutureMessage(@Req() request: any, @Param("entryId") entryId: string) {
+    return this.diaryService.publishFutureMessage(request.uid, entryId);
   }
 
   @Get()

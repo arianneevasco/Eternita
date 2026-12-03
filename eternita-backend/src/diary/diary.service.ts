@@ -1,8 +1,10 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { getDb } from "../config/firebase";
 import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
-import { CreateEntryDto, EditEntryDto } from "./dto";
+import { CreateEntryDto, EditEntryDto, FutureMessageDto, EditFutureMessageDto } from "./dto";
 import { isReleaseDateReached } from "./release-date";
+import { isLetterReleaseDateReached, LETTER_RELEASE_CLOCK } from "./letter-release-date";
+import { Inject, Optional } from "@nestjs/common";
 import { calculateEntryHash } from "./entry-hash";
 import { LegacyService } from "../legacy/legacy.service";
 import { MoodCalendarQueryDto } from "./mood-calendar-query.dto";
@@ -12,10 +14,39 @@ export class DiaryService {
   constructor(
     private readonly policyEvaluation: PolicyEvaluationService,
     private readonly legacyService: LegacyService,
+    @Optional() @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
   ) {}
 
   private get db() {
     return getDb();
+  }
+
+  async createFutureMessage(ownerUid: string, dto: FutureMessageDto) {
+    const data = await this.createEntry(ownerUid, {
+      ...dto,
+      isDraft: true,
+      entryType: "LETTERENTRY",
+      isReleased: false,
+    } as CreateEntryDto);
+    return data;
+  }
+
+  async listFutureMessages(ownerUid: string) {
+    const snapshot = await this.db.collection("users").doc(ownerUid).collection("entries")
+      .where("entryType", "==", "LETTERENTRY").orderBy("createdAt", "desc").get();
+    return snapshot.docs.map((document) => ({ entryId: document.id, ...document.data() }));
+  }
+
+  async editFutureMessage(ownerUid: string, entryId: string, dto: EditFutureMessageDto) {
+    const entry = await this.getEntry(ownerUid, entryId);
+    if (!entry || entry.entryType !== "LETTERENTRY") throw new NotFoundException("Future message not found.");
+    return this.editEntry(ownerUid, ownerUid, entryId, dto as EditEntryDto);
+  }
+
+  async publishFutureMessage(ownerUid: string, entryId: string) {
+    const entry = await this.getEntry(ownerUid, entryId);
+    if (!entry || entry.entryType !== "LETTERENTRY") throw new NotFoundException("Future message not found.");
+    return this.publishDraft(ownerUid, ownerUid, entryId);
   }
 
   async createEntry(ownerUid: string, dto: CreateEntryDto) {
@@ -78,7 +109,29 @@ export class DiaryService {
         ...(publishedAt ? { publishedAt, sequence } : {}),
       };
 
+      if ((entryData as any).entryType === "LETTERENTRY") {
+        const duplicates = await transaction.get(entryReference.parent
+          .where("entryType", "==", "LETTERENTRY")
+          .where("recipientId", "==", (entryData as any).recipientId)
+          .where("title", "==", entryData.title));
+        if (duplicates.docs.length) throw new ConflictException("A future message with this title already exists for this recipient.");
+        const legacyItems = await transaction.get(this.db.collection("users").doc(ownerUid).collection("legacyItems")
+          .where("itemType", "==", "LETTEROFWISHES").where("title", "==", entryData.title));
+        for (const item of legacyItems.docs) {
+          const link = await transaction.get(item.ref.collection("recipients").doc((entryData as any).recipientId));
+          if (link.exists && link.data()?.active === true) throw new ConflictException("A letter with this title already exists for this recipient.");
+        }
+      }
+
       transaction.create(entryReference, entryData);
+      if ((entryData as any).entryType === "LETTERENTRY") {
+        const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
+        transaction.create(activityReference, {
+          activityId: activityReference.id, ownerUid, actorUid: ownerUid,
+          action: "futureMessageCreated", createdAt: now,
+          entryId: entryReference.id, recipientId: (entryData as any).recipientId,
+        });
+      }
       if (!isDraft && sequence !== undefined) {
         transaction.set(ownerReference, { lastSeq: sequence, lastHash: entryHash }, { merge: true });
       }
@@ -234,6 +287,20 @@ export class DiaryService {
 
       const nextVersion = (currentEntry.currentVersion ?? 1) + 1;
       const now = new Date();
+      if (currentEntry.entryType === "LETTERENTRY") {
+        const nextTitle = (dto as any).title ?? currentEntry.title;
+        const nextRecipientId = (dto as any).recipientId ?? currentEntry.recipientId;
+        const duplicates = await transaction.get(entryReference.parent
+          .where("entryType", "==", "LETTERENTRY")
+          .where("recipientId", "==", nextRecipientId)
+          .where("title", "==", nextTitle));
+        if (duplicates.docs.some((document) => document.id !== entryId)) {
+          throw new ConflictException("A future message with this title already exists for this recipient.");
+        }
+      }
+      const activityReference = currentEntry.entryType === "LETTERENTRY"
+        ? this.db.collection("users").doc(ownerUid).collection("activity").doc()
+        : undefined;
       transaction.create(versionReference, {
         entryId,
         version: currentEntry.currentVersion ?? 1,
@@ -247,6 +314,11 @@ export class DiaryService {
         finalText: dto.originalText ?? currentEntry.finalText ?? currentEntry.originalText,
         currentVersion: nextVersion,
         updatedAt: now,
+      });
+      if (activityReference) transaction.create(activityReference, {
+        activityId: activityReference.id, ownerUid, actorUid: requesterUid, action: "futureMessageUpdated",
+        createdAt: now,
+        ...(currentEntry.recipientId !== (dto as any).recipientId && (dto as any).recipientId ? { recipientId: (dto as any).recipientId } : {}),
       });
 
       return { entryId, currentVersion: nextVersion, updatedAt: now };
@@ -287,7 +359,17 @@ export class DiaryService {
       throw new NotFoundException("Entry not found.");
     }
 
-    await entryReference.update({ isHidden: true, updatedAt: new Date() });
+    const entry = entrySnapshot.data() as Record<string, any>;
+    if (entry.entryType === "LETTERENTRY") {
+      await this.db.runTransaction(async (transaction) => {
+        const now = new Date();
+        transaction.update(entryReference, { isHidden: true, updatedAt: now });
+        const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
+        transaction.create(activityReference, { activityId: activityReference.id, ownerUid, actorUid: requesterUid, action: "futureMessageHidden", createdAt: now, entryId });
+      });
+    } else {
+      await entryReference.update({ isHidden: true, updatedAt: new Date() });
+    }
     return { entryId, isHidden: true };
   }
 
@@ -364,6 +446,13 @@ export class DiaryService {
         entryHash,
         updatedAt: publishedAt,
       });
+      if (entry.entryType === "LETTERENTRY") {
+        const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
+        transaction.create(activityReference, {
+          activityId: activityReference.id, ownerUid, actorUid: requesterUid,
+          action: "futureMessagePublished", createdAt: publishedAt, entryId,
+        });
+      }
       transaction.set(ownerReference, {
         lastSeq: sequence,
         lastHash: entryHash,
@@ -459,6 +548,12 @@ export class DiaryService {
       return safeRefusal("Entry not available.");
     }
 
+    const isLetterEntry = entry.entryType === "LETTERENTRY";
+    if (isLetterEntry && requesterUid !== ownerUid &&
+      (entry.recipientId !== requesterUid || entry.isDraft === true || entry.isHidden === true)) {
+      return safeRefusal("Entry not available.");
+    }
+
     let legacyGrant = { active: true, released: false };
     if (requesterUid !== ownerUid) {
       const service = this.legacyService as LegacyService & {
@@ -472,7 +567,10 @@ export class DiaryService {
       }
     }
 
-    if (!isReleaseDateReached(entry.releaseDate)) {
+    const releaseReached = isLetterEntry
+      ? isLetterReleaseDateReached(entry.releaseDate, undefined, this.clock)
+      : isReleaseDateReached(entry.releaseDate);
+    if (requesterUid !== ownerUid && !releaseReached) {
       return safeRefusal("Entry is not available yet.");
     }
 
@@ -484,6 +582,7 @@ export class DiaryService {
           entryId,
           requestedAccess,
           releaseDate: entry.releaseDate,
+          ...(isLetterEntry ? { entryType: "LETTERENTRY" as const } : {}),
           entry: {
             entryId,
             title: entry.title,

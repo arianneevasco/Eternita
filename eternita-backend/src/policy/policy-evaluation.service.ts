@@ -1,9 +1,10 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import { PolicyStorageService } from "./policy-storage.service";
 import { evaluatePolicy } from "./prolog-evaluator";
 import { compilePolicy } from "./compiler";
-import { evaluateLetterRelease } from "./letter-release";
+import { evaluateLetterRelease, getScheduledLetterRelease } from "./letter-release";
 import { isReleaseDateReached } from "../diary/release-date";
+import { isLetterReleaseDateReached, LETTER_RELEASE_CLOCK } from "../diary/letter-release-date";
 
 export type AccessLevel = "existence" | "summary" | "full";
 
@@ -13,6 +14,7 @@ export interface AccessRequest {
   entryId: string;
   requestedAccess: AccessLevel;
   releaseDate?: string;
+  entryType?: "LETTERENTRY" | "LETTEROFWISHES";
   entry?: {
     entryId: string;
     title?: string;
@@ -31,12 +33,14 @@ export interface AccessDecision {
 export class PolicyEvaluationService {
   constructor(
     private readonly policyStorage: PolicyStorageService,
+    @Optional() @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
   ) {}
 
   async evaluateAccess(
     request: AccessRequest,
   ): Promise<AccessDecision> {
-    if (!isReleaseDateReached(request.releaseDate)) {
+    const isLetter = request.entryType === "LETTERENTRY" || request.entryType === "LETTEROFWISHES";
+    if (!isLetter && !isReleaseDateReached(request.releaseDate)) {
       return {
         allowed: false,
         reason: "Entry is not available yet.",
@@ -75,10 +79,27 @@ export class PolicyEvaluationService {
           ? value
           : `'${value.replace(/'/g, "''")}'`;
 
-      // A scheduled letter is private to its declared recipient until its
-      // release date. On/after that UTC calendar date, the release acts as a
-      // full-level grant; ordinary policy denies still override that grant.
-      if (compiled) {
+      if (isLetter) {
+        const scheduled = compiled
+          ? getScheduledLetterRelease(
+            compiled.releases,
+            request.entry?.title,
+            request.requesterUid,
+            identityMap,
+          )
+          : { kind: "not-scheduled" as const };
+        if (scheduled.kind === "wrong-recipient") {
+          return { allowed: false, reason: "Letter is not available to this person." };
+        }
+        if (!isLetterReleaseDateReached(
+          request.releaseDate,
+          scheduled.kind === "scheduled" ? scheduled.date : undefined,
+          this.clock,
+        )) {
+          return { allowed: false, reason: "Letter is not available yet." };
+        }
+      } else if (compiled) {
+        // Existing regular-entry scheduled release semantics remain unchanged.
         const releaseDecision = evaluateLetterRelease(
           compiled.releases,
           request.entry?.title,

@@ -5,6 +5,7 @@ import { DiaryService } from "./diary.service";
 import { HashChainService } from "./hash-chain.service";
 import { PolicyModule } from "../policy/policy.module";
 import { LegacyModule } from "../legacy/legacy.module";
+import { LETTER_RELEASE_CLOCK } from "./letter-release-date";
 
 @Module({
   imports: [AuthModule, PolicyModule, LegacyModule],
@@ -12,6 +13,7 @@ import { LegacyModule } from "../legacy/legacy.module";
   providers: [
     DiaryService,
     HashChainService,
+    { provide: LETTER_RELEASE_CLOCK, useValue: () => new Date() },
   ],
 })
 export class DiaryModule {}
