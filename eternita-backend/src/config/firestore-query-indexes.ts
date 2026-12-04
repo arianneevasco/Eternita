@@ -75,6 +75,17 @@ const legacyItemListIndex: FirestoreIndexDefinition = {
   collectionGroup: "legacyItems", queryScope: "COLLECTION",
   fields: [ { fieldPath: "itemType", order: "ASCENDING" }, { fieldPath: "createdAt", order: "DESCENDING" } ],
 };
+const memorySummaryPeriodIndex = entryIndex([
+  { fieldPath: "isHidden", order: "ASCENDING" },
+  { fieldPath: "isDraft", order: "ASCENDING" },
+  { fieldPath: "entryDate", order: "ASCENDING" },
+]);
+const memorySummaryFavoritesIndex = entryIndex([
+  { fieldPath: "isHidden", order: "ASCENDING" },
+  { fieldPath: "isDraft", order: "ASCENDING" },
+  { fieldPath: "isFavorite", order: "ASCENDING" },
+  { fieldPath: "entryDate", order: "ASCENDING" },
+]);
 
 export const firestoreQueryInventory: FirestoreQueryInventoryItem[] = [
   {
@@ -176,6 +187,28 @@ export const firestoreQueryInventory: FirestoreQueryInventoryItem[] = [
     orderBy: [],
     limit: 501,
     requiredCompositeIndex: null,
+  },
+  {
+    id: "ai.memorySummary.periodEntries",
+    sourceFile: "src/ai/memory-summary.service.ts",
+    functionName: "getCandidates",
+    collection: "users/{ownerUid}/entries",
+    queryScope: "COLLECTION",
+    filters: ["isHidden == false", "isDraft == false", "entryDate >= startDate", "entryDate <= endDate"],
+    orderBy: ["entryDate ASC"],
+    limit: 501,
+    requiredCompositeIndex: memorySummaryPeriodIndex,
+  },
+  {
+    id: "ai.memorySummary.favoriteEntries",
+    sourceFile: "src/ai/memory-summary.service.ts",
+    functionName: "getCandidates",
+    collection: "users/{ownerUid}/entries",
+    queryScope: "COLLECTION",
+    filters: ["isHidden == false", "isDraft == false", "isFavorite == true"],
+    orderBy: [],
+    limit: 501,
+    requiredCompositeIndex: memorySummaryFavoritesIndex,
   },
   {
     id: "ai.findNamedPreReleaseLetter.policy",

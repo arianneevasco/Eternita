@@ -9,6 +9,8 @@ export interface CandidateEntry {
   releaseDate?: string;
   isHidden?: boolean;
   isDraft?: boolean;
+  mood?: number;
+  isFavorite?: boolean;
   entryType?: "LETTERENTRY" | "LETTEROFWISHES";
   recipientId?: string;
   title?: string;
@@ -27,6 +29,8 @@ export interface PermittedEntry {
   title?: string;
   summary?: string;
   content?: string;
+  moodRating?: number;
+  isFavorite?: boolean;
 }
 
 /** Maximum visible candidate documents scanned by one AI request. */
@@ -63,7 +67,7 @@ export async function selectPermittedEntries(
 
   for (const entry of candidates) {
     const isLetter = entry.entryType === "LETTERENTRY" || entry.entryType === "LETTEROFWISHES";
-    if (entry.isHidden || (isLetter && entry.isDraft) ||
+    if (entry.isHidden || entry.isDraft !== false ||
       (entry.entryType === "LETTERENTRY" && requesterUid !== ownerUid && entry.recipientId !== requesterUid) ||
       !(isLetter ? isLetterReleaseDateReached(entry.releaseDate) : isReleaseDateReached(entry.releaseDate))) {
       continue;
@@ -134,6 +138,8 @@ export async function selectPermittedEntries(
         title: entry.title,
         summary: entry.summary,
         content: entry.finalText ?? entry.originalText,
+        ...(typeof entry.mood === "number" ? { moodRating: entry.mood } : {}),
+        ...(typeof entry.isFavorite === "boolean" ? { isFavorite: entry.isFavorite } : {}),
       });
     }
   }

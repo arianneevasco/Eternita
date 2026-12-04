@@ -16,6 +16,8 @@ export interface AiUseLogInput {
   latencyMs: number;
   scanSize?: number;
   error?: string;
+  operation?: "ask" | "weekly_summary" | "monthly_summary" | "life_story_summary";
+  period?: { startDate: string; endDate: string } | null;
 }
 
 @Injectable()

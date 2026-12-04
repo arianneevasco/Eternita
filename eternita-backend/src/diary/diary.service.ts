@@ -407,58 +407,83 @@ export class DiaryService {
       .orderBy("publishedAt", "desc")
       .limit(1);
 
-    return this.db.runTransaction(async (transaction) => {
-      const entrySnapshot = await transaction.get(entryReference);
-      const ownerSnapshot = await transaction.get(ownerReference);
-      const lastEntriesSnapshot = await transaction.get(publishedEntries);
+    try {
+      return await this.db.runTransaction(async (transaction) => {
+        const entrySnapshot = await transaction.get(entryReference);
+        const ownerSnapshot = await transaction.get(ownerReference);
+        const lastEntriesSnapshot = await transaction.get(publishedEntries);
 
-      if (!entrySnapshot.exists) {
-        throw new NotFoundException("Draft not found.");
-      }
+        if (!entrySnapshot.exists) {
+          throw new NotFoundException("Draft not found.");
+        }
 
-      const entry = entrySnapshot.data() as Record<string, any>;
+        const entry = entrySnapshot.data() as Record<string, any>;
 
-      if (entry.ownerUid !== ownerUid || !entry.isDraft) {
-        throw new NotFoundException("Draft not found.");
-      }
+        if (entry.ownerUid !== ownerUid) {
+          throw new NotFoundException("Draft not found.");
+        }
+        if (entry.isDraft !== true) {
+          throw this.alreadyPublishedConflict();
+        }
 
-      const lastEntry = lastEntriesSnapshot.empty
-        ? undefined
-        : lastEntriesSnapshot.docs[0].data() as Record<string, any>;
-      const previousHash = lastEntry?.entryHash ?? "GENESIS";
-      const sequence = (lastEntry?.sequence ?? ownerSnapshot.data()?.lastSeq ?? 0) + 1;
-      const publishedAt = new Date();
-      const content = entry.finalText ?? entry.originalText;
-      const entryHash = calculateEntryHash({
-        previousHash,
-        ownerUid,
-        entryId,
-        title: entry.title,
-        content,
-        publishedAt,
-      });
-
-      transaction.update(entryReference, {
-        isDraft: false,
-        publishedAt,
-        sequence,
-        previousHash,
-        entryHash,
-        updatedAt: publishedAt,
-      });
-      if (entry.entryType === "LETTERENTRY") {
-        const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
-        transaction.create(activityReference, {
-          activityId: activityReference.id, ownerUid, actorUid: requesterUid,
-          action: "futureMessagePublished", createdAt: publishedAt, entryId,
+        const lastEntry = lastEntriesSnapshot.empty
+          ? undefined
+          : lastEntriesSnapshot.docs[0].data() as Record<string, any>;
+        const previousHash = lastEntry?.entryHash ?? "GENESIS";
+        const sequence = (lastEntry?.sequence ?? ownerSnapshot.data()?.lastSeq ?? 0) + 1;
+        const publishedAt = new Date();
+        const content = entry.finalText ?? entry.originalText;
+        const entryHash = calculateEntryHash({
+          previousHash,
+          ownerUid,
+          entryId,
+          title: entry.title,
+          content,
+          publishedAt,
         });
-      }
-      transaction.set(ownerReference, {
-        lastSeq: sequence,
-        lastHash: entryHash,
-      }, { merge: true });
 
-      return { entryId, previousHash, entryHash, sequence, publishedAt };
+        transaction.update(entryReference, {
+          isDraft: false,
+          publishedAt,
+          sequence,
+          previousHash,
+          entryHash,
+          updatedAt: publishedAt,
+        });
+        if (entry.entryType === "LETTERENTRY") {
+          const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
+          transaction.create(activityReference, {
+            activityId: activityReference.id, ownerUid, actorUid: requesterUid,
+            action: "futureMessagePublished", createdAt: publishedAt, entryId,
+          });
+        }
+        transaction.set(ownerReference, {
+          lastSeq: sequence,
+          lastHash: entryHash,
+        }, { merge: true });
+
+        return { entryId, previousHash, entryHash, sequence, publishedAt };
+      });
+    } catch (error) {
+      // A competing publisher can commit after this transaction's initial reads. If Firestore
+      // then rejects the stale transaction, distinguish that race from unrelated failures.
+      try {
+        const latestEntry = await entryReference.get();
+        const latestData = latestEntry.data();
+        if (latestEntry.exists && latestData?.ownerUid === ownerUid && latestData.isDraft === false) {
+          throw this.alreadyPublishedConflict();
+        }
+      } catch (verificationError) {
+        if (verificationError instanceof ConflictException) throw verificationError;
+      }
+      throw error;
+    }
+  }
+
+  private alreadyPublishedConflict(): ConflictException {
+    return new ConflictException({
+      code: "ENTRY_ALREADY_PUBLISHED",
+      message: "This entry has already been published.",
     });
   }
 

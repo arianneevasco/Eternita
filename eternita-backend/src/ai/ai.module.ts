@@ -7,15 +7,18 @@ import { CitationService } from "./citation.service";
 import { ContextFilterService } from "./context-filter.service";
 import { GeminiService } from "./gemini.service";
 import { LegacyModule } from "../legacy/legacy.module";
+import { MemorySummaryController } from "./memory-summary.controller";
+import { MemorySummaryService } from "./memory-summary.service";
 
 @Module({
   imports: [AuthModule, PolicyModule, LegacyModule],
-  controllers: [AiController],
+  controllers: [AiController, MemorySummaryController],
   providers: [
     AiUseLogService,
     CitationService,
     ContextFilterService,
     GeminiService,
+    MemorySummaryService,
   ],
 })
 export class AiModule {}

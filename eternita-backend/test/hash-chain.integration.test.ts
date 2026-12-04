@@ -52,6 +52,7 @@ jest.setTimeout(30_000);
     const death = await import("../src/legacy/death-verification.service");
     const gemini = await import("../src/ai/gemini.service");
     const diary = await import("../src/diary/diary.service");
+    const exceptions = await import("../src/common/http-exception.filter");
     getDb = config.getDb;
     DiaryService = diary.DiaryService;
 
@@ -63,6 +64,7 @@ jest.setTimeout(30_000);
 
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalFilters(new exceptions.HttpExceptionFilter());
     await app.init();
   });
 
@@ -146,7 +148,19 @@ jest.setTimeout(30_000);
       request(app.getHttpServer()).post(`/entries/${second.body.entryId}/publish`).set("x-test-uid", ownerUid),
       request(app.getHttpServer()).post(`/entries/${second.body.entryId}/publish`).set("x-test-uid", ownerUid),
     ]);
-    expect([publishedFirst.status, publishedSecond.status].some((status) => status === 201)).toBe(true);
+    expect([publishedFirst.status, publishedSecond.status].sort()).toEqual([201, 409]);
+    const conflict = publishedFirst.status === 409 ? publishedFirst : publishedSecond;
+    expect(conflict.body).toMatchObject({
+      code: "ENTRY_ALREADY_PUBLISHED",
+      message: "This entry has already been published.",
+    });
+
+    const publishedEntries = await getDb().collection("users").doc(ownerUid).collection("entries")
+      .where("isDraft", "==", false).get();
+    expect(publishedEntries.size).toBe(2); // First entry plus exactly one publication of the raced draft.
+    expect(publishedEntries.docs.filter((document) => document.id === first.body.entryId)).toHaveLength(1);
+    expect(publishedEntries.docs.filter((document) => document.id === second.body.entryId)).toHaveLength(1);
+    expect(new Set(publishedEntries.docs.map((document) => document.data().sequence)).size).toBe(2);
     expect((await app.get(DiaryService).verifyChain(ownerUid)).isValid).toBe(true);
   });
 

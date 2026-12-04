@@ -23,6 +23,8 @@ describe("Firestore security configuration", () => {
     }));
 
     expect(indexes).toEqual([
+      { collectionGroup: "entries", fields: ["isHidden:ASCENDING", "isDraft:ASCENDING", "entryDate:ASCENDING"] },
+      { collectionGroup: "entries", fields: ["isHidden:ASCENDING", "isDraft:ASCENDING", "isFavorite:ASCENDING", "entryDate:ASCENDING"] },
       { collectionGroup: "entries", fields: ["isHidden:ASCENDING", "createdAt:DESCENDING"] },
       { collectionGroup: "entries", fields: ["isDraft:ASCENDING", "publishedAt:DESCENDING"] },
       { collectionGroup: "policies", fields: ["status:ASCENDING", "createdAt:DESCENDING"] },

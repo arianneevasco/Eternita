@@ -12,6 +12,7 @@ jest.setTimeout(30_000);
   let app: INestApplication;
   let getDb: typeof import("../src/config/firebase").getDb;
   const geminiCalls: Array<{ question: string; entries: Array<{ entryId: string; content?: string }> }> = [];
+  const summaryCalls: Array<{ kind: string; entries: Array<{ entryId: string; accessLevel: string; content?: string }> }> = [];
 
   const unique = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -35,6 +36,7 @@ jest.setTimeout(30_000);
       people: [],
       tags: ["family"],
       isHidden: false,
+      isDraft: false,
       createdAt: new Date(),
       updatedAt: new Date(),
       ...overrides,
@@ -133,6 +135,14 @@ protocol recipient:
           answer: "The permitted entry says so. [Visible title — visible]",
           modelName: "test-model",
           tokenUsage: undefined,
+          };
+        },
+        summarizeEntries: async (kind: string, entries: Array<{ entryId: string; accessLevel: string; content?: string }>) => {
+          summaryCalls.push({ kind, entries });
+          return {
+            answer: entries.map((entry) => `Memory for ${entry.entryId} [${entry.entryId} â€” ${entry.entryId} â€” 2024-03-12]`).join("; "),
+            modelName: "test-model",
+            tokenUsage: undefined,
           };
         },
       })
@@ -560,7 +570,7 @@ protocol recipient:
     for (let index = 0; index < 500; index += 1) {
       batch.set(collection.doc(`ceiling-${index}`), {
         entryId: `ceiling-${index}`, ownerUid, entryDate: "2026-01-01", people: ["Owner"],
-        tags: [], isHidden: false, isDraft: true, createdAt: new Date(),
+        tags: [], isHidden: false, isDraft: false, createdAt: new Date(),
       });
     }
     await batch.commit();
@@ -588,6 +598,7 @@ protocol recipient:
     expect(response.body.answer).toMatch(/1 permitted entry/);
     expect(JSON.stringify(response.body)).not.toContain("secret diary words");
     expect(geminiCalls).toHaveLength(0);
+    expect(summaryCalls).toHaveLength(0);
   });
 
   it("returns identical neutral denials for an unpermitted topic and a person with no protocol", async () => {
@@ -732,6 +743,186 @@ protocol recipient:
     expect(geminiCalls.length).toBe(1);
     expect(JSON.stringify(geminiCalls[0])).toContain("permitted family summary");
     expect(JSON.stringify(geminiCalls[0])).not.toContain("DENIED DIARY BODY");
+  });
+
+  it("keeps regular drafts out of /ai/ask context", async () => {
+    const ownerUid = unique("owner");
+    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner", name: "Owner" });
+    await seedEntry(ownerUid, unique("regular-draft"), {
+      isDraft: true, people: ["Owner"], finalText: "DRAFT MUST NOT LEAK", originalText: "DRAFT MUST NOT LEAK",
+    });
+    geminiCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", ownerUid)
+      .send({ ownerUid, question: "What did I write?" }).expect(201);
+    expect(response.body.status).toBe("denied");
+    expect(JSON.stringify(response.body)).not.toContain("DRAFT MUST NOT LEAK");
+    expect(geminiCalls).toHaveLength(0);
+  });
+
+  it("summarizes only full-access published and visible entries, never summary/existence-only content", async () => {
+    const ownerUid = unique("owner");
+    const requesterUid = unique("recipient");
+    await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" });
+    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedPolicy(ownerUid, "active", `protocol reader:
+  may read full of entries tagged family
+  may read summary of entries tagged work
+  may read existence of entries tagged health`);
+    const full = await seedEntry(ownerUid, unique("summary-full"), { entryDate: "2024-03-11", tags: ["family"], finalText: "FULL PERMITTED CONTENT" });
+    await seedEntry(ownerUid, unique("summary-tier"), { entryDate: "2024-03-12", tags: ["work"], finalText: "SUMMARY-ONLY SECRET" });
+    await seedEntry(ownerUid, unique("existence-tier"), { entryDate: "2024-03-13", tags: ["health"], finalText: "EXISTENCE-ONLY SECRET" });
+    await seedEntry(ownerUid, unique("summary-draft"), { entryDate: "2024-03-12", tags: ["family"], isDraft: true, finalText: "DRAFT SECRET" });
+    await seedEntry(ownerUid, unique("summary-hidden"), { entryDate: "2024-03-12", tags: ["family"], isHidden: true, finalText: "HIDDEN SECRET" });
+
+    summaryCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/entries/summaries/weekly").set("x-test-uid", requesterUid)
+      .send({ ownerUid, weekOf: "2024-03-13" }).expect(201);
+    expect(response.body.status).toBe("success");
+    expect(response.body.period).toEqual({ startDate: "2024-03-11", endDate: "2024-03-17" });
+    expect(response.body.citations.join(" ")).toContain("2024-03-11");
+    expect(summaryCalls).toHaveLength(1);
+    expect(summaryCalls[0].entries.map((entry) => entry.entryId)).toEqual([full.entryId]);
+    expect(JSON.stringify(summaryCalls[0])).not.toMatch(/SUMMARY-ONLY SECRET|EXISTENCE-ONLY SECRET|DRAFT SECRET|HIDDEN SECRET/);
+    const logs = await getDb().collection("users").doc(requesterUid).collection("aiUseLogs").get();
+    const summaryLog = logs.docs.map((doc) => doc.data()).find((log) => log.operation === "weekly_summary");
+    expect(summaryLog).toMatchObject({ operation: "weekly_summary", period: { startDate: "2024-03-11", endDate: "2024-03-17" }, scanSize: 3 });
+    expect(summaryLog).not.toHaveProperty("prompt");
+    expect(summaryLog).not.toHaveProperty("response");
+    expect(JSON.stringify(summaryLog)).not.toMatch(/FULL PERMITTED CONTENT|SUMMARY-ONLY SECRET|EXISTENCE-ONLY SECRET/);
+  });
+
+  it("returns the same fixed summary result for recipient no-access, unknown owner, and no-content", async () => {
+    const requesterUid = unique("recipient");
+    await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" });
+    const ownerWithoutGrant = unique("owner");
+    await seedEntry(ownerWithoutGrant, unique("no-grant-entry"));
+    const unknownOwner = unique("unknown-owner");
+    const ownerWithEmptyRange = unique("owner");
+    await seedLegacyGrant(ownerWithEmptyRange, requesterUid, "active");
+    await seedPolicy(ownerWithEmptyRange);
+    const noAccess = await request(app.getHttpServer()).post("/entries/summaries/weekly").set("x-test-uid", requesterUid)
+      .send({ ownerUid: ownerWithoutGrant, weekOf: "2024-03-13" }).expect(201);
+    const unknown = await request(app.getHttpServer()).post("/entries/summaries/weekly").set("x-test-uid", requesterUid)
+      .send({ ownerUid: unknownOwner, weekOf: "2024-03-13" }).expect(201);
+    const noContent = await request(app.getHttpServer()).post("/entries/summaries/weekly").set("x-test-uid", requesterUid)
+      .send({ ownerUid: ownerWithEmptyRange, weekOf: "2024-03-13" }).expect(201);
+    expect(noAccess.status).toBe(unknown.status);
+    expect(JSON.stringify(noAccess.body)).toBe(JSON.stringify(unknown.body));
+    expect(JSON.stringify(noAccess.body)).toBe(JSON.stringify(noContent.body));
+    expect(noAccess.body).toMatchObject({ summary: "Nothing to summarize.", status: "nothing_to_summarize", citations: [] });
+  });
+
+  it("does not summarize an entry before its release date or outside the recipient policy", async () => {
+    const ownerUid = unique("owner");
+    const requesterUid = unique("recipient");
+    await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" });
+    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedPolicy(ownerUid, "active", "protocol reader:\n  may read full of entries tagged health");
+    await seedEntry(ownerUid, unique("summary-future"), {
+      entryDate: "2024-03-12", tags: ["health"], releaseDate: "2999-01-01", finalText: "FUTURE MEMORY SECRET",
+    });
+    await seedEntry(ownerUid, unique("summary-outside-policy"), {
+      entryDate: "2024-03-12", tags: ["family"], finalText: "POLICY-DENIED MEMORY SECRET",
+    });
+    summaryCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/entries/summaries/weekly").set("x-test-uid", requesterUid)
+      .send({ ownerUid, weekOf: "2024-03-13" }).expect(201);
+    expect(response.body).toMatchObject({ summary: "Nothing to summarize.", status: "nothing_to_summarize" });
+    expect(summaryCalls).toHaveLength(0);
+  });
+
+  it("serves a monthly summary from favorites first, with the Manila month in the response", async () => {
+    const ownerUid = unique("owner");
+    const favorite = await seedEntry(ownerUid, unique("monthly-favorite"), {
+      entryDate: "2024-02-29", isFavorite: true, finalText: "FAVORITE FEBRUARY MEMORY",
+    });
+    await seedEntry(ownerUid, unique("monthly-other"), {
+      entryDate: "2024-02-12", isFavorite: false, finalText: "OTHER FEBRUARY MEMORY",
+    });
+    await seedEntry(ownerUid, unique("other-month"), {
+      entryDate: "2024-03-01", isFavorite: true, finalText: "OUTSIDE MONTH",
+    });
+    summaryCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/entries/summaries/monthly").set("x-test-uid", ownerUid)
+      .send({ month: "2024-02" }).expect(201);
+    expect(response.body.status).toBe("success");
+    expect(response.body.period).toEqual({ startDate: "2024-02-01", endDate: "2024-02-29" });
+    expect(summaryCalls[0].entries.map((entry) => entry.entryId)).toEqual([favorite.entryId, expect.any(String)]);
+    expect(JSON.stringify(summaryCalls[0])).not.toContain("OUTSIDE MONTH");
+  });
+
+  it.each([
+    ["/entries/summaries/weekly", { weekOf: "2024-02-30" }],
+    ["/entries/summaries/monthly", { month: "2024-13" }],
+  ])("rejects an invalid memory-summary date", async (route, body) => {
+    await request(app.getHttpServer()).post(route).set("x-test-uid", "recipient").send(body).expect(400);
+  });
+
+  it("does not call Gemini for life stories without permitted favorites", async () => {
+    const ownerUid = unique("owner");
+    await seedEntry(ownerUid, unique("not-favorite"), { isFavorite: false, finalText: "NOT A KEY MEMORY" });
+    summaryCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/entries/summaries/life-story").set("x-test-uid", ownerUid)
+      .send({}).expect(201);
+    expect(response.body).toMatchObject({ summary: "Nothing to summarize.", status: "nothing_to_summarize", period: null });
+    expect(summaryCalls).toHaveLength(0);
+  });
+
+  it("uses only favorites for a life story", async () => {
+    const ownerUid = unique("owner");
+    const favorite = await seedEntry(ownerUid, unique("favorite-memory"), { isFavorite: true, entryDate: "1999-01-02", finalText: "FAVORITE MEMORY" });
+    await seedEntry(ownerUid, unique("nonfavorite-memory"), { isFavorite: false, entryDate: "2000-01-02", finalText: "NONFAVORITE MEMORY" });
+    summaryCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/entries/summaries/life-story").set("x-test-uid", ownerUid)
+      .send({}).expect(201);
+    expect(response.body.status).toBe("success");
+    expect(summaryCalls[0].entries.map((entry) => entry.entryId)).toEqual([favorite.entryId]);
+    expect(JSON.stringify(summaryCalls[0])).not.toContain("NONFAVORITE MEMORY");
+  });
+
+  it("fails closed when the life-story favorite scan exceeds 500", async () => {
+    const ownerUid = unique("owner");
+    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner" });
+    const collection = getDb().collection("users").doc(ownerUid).collection("entries");
+    for (let base = 0; base < 501; base += 500) {
+      const batch = getDb().batch();
+      for (let index = base; index < Math.min(base + 500, 501); index += 1) {
+        batch.set(collection.doc(`favorite-over-limit-${index}`), {
+          entryId: `favorite-over-limit-${index}`, ownerUid, entryDate: `2024-01-${String((index % 28) + 1).padStart(2, "0")}`,
+          title: "Favorite memory", finalText: "content", isFavorite: true, isHidden: false, isDraft: false,
+          tags: [], createdAt: new Date(),
+        });
+      }
+      await batch.commit();
+    }
+    summaryCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/entries/summaries/life-story").set("x-test-uid", ownerUid)
+      .send({}).expect(201);
+    expect(response.body.status).toBe("error");
+    expect(response.body.error.code).toBe("AI_BACKEND_ERROR");
+    expect(summaryCalls).toHaveLength(0);
+  });
+
+  it("fails closed above 500 summary candidates without calling Gemini", async () => {
+    const ownerUid = unique("owner");
+    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner" });
+    const collection = getDb().collection("users").doc(ownerUid).collection("entries");
+    for (let base = 0; base < 501; base += 500) {
+      const batch = getDb().batch();
+      for (let index = base; index < Math.min(base + 500, 501); index += 1) {
+        batch.set(collection.doc(`weekly-over-limit-${index}`), {
+          entryId: `weekly-over-limit-${index}`, ownerUid, entryDate: "2024-03-13", title: "A memory",
+          finalText: "content", isFavorite: true, isHidden: false, isDraft: false, tags: [], createdAt: new Date(),
+        });
+      }
+      await batch.commit();
+    }
+    summaryCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/entries/summaries/weekly").set("x-test-uid", ownerUid)
+      .send({ weekOf: "2024-03-13" }).expect(201);
+    expect(response.body.status).toBe("error");
+    expect(response.body.error.code).toBe("AI_BACKEND_ERROR");
+    expect(summaryCalls).toHaveLength(0);
   });
 
   it("keeps a successful response when the aiUseLogs write fails", async () => {

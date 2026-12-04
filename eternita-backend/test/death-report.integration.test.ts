@@ -45,7 +45,7 @@ jest.setTimeout(30_000);
   async function seedEntry(ownerUid: string, entryId: string, overrides: Record<string, unknown> = {}) {
     await getDb().collection("users").doc(ownerUid).collection("entries").doc(entryId).set({
       entryId, ownerUid, title: "Family entry", summary: "Family summary", originalText: "Private text",
-      finalText: "Private text", people: [], tags: ["family"], isHidden: false,
+      finalText: "Private text", people: [], tags: ["family"], isHidden: false, isDraft: false,
       createdAt: new Date(), updatedAt: new Date(), ...overrides,
     });
   }
