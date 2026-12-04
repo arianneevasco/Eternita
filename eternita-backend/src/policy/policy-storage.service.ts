@@ -1,0 +1,180 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { getDb } from "../config/firebase";
+import { compilePolicy } from "./compiler";
+import { parsePolicy } from "./parser";
+
+@Injectable()
+export class PolicyStorageService {
+  async savePolicy(ownerUid: string, policyText: string) {
+    const db = getDb();
+    const identityMap = await this.getPolicyIdentityMap(ownerUid, policyText);
+    const entriesSnapshot = await db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .get();
+    const compiled = compilePolicy(policyText, entriesSnapshot.docs.map((document) => ({
+      entryId: document.id,
+      people: (document.data().people as string[] | undefined) ?? [],
+      tags: (document.data().tags as string[] | undefined) ?? [],
+    })), identityMap, { knownPeople: new Set(Object.keys(identityMap)) });
+
+    const policyReference = db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("policies")
+      .doc();
+
+    const now = new Date();
+
+    const policyData = {
+      policyId: policyReference.id,
+      ownerUid,
+      policyText,
+      compiledFacts: compiled.facts,
+      compiledPolicy: compiled,
+      version: 1,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    // The death-trigger transaction updates this same owner document. Reading
+    // it here makes policy creation conflict/retry against death confirmation.
+    await db.runTransaction(async (transaction) => {
+      const ownerReference = db.collection("users").doc(ownerUid);
+      const ownerSnapshot = await transaction.get(ownerReference);
+      if (ownerSnapshot.data()?.deceased === true) {
+        throw new ConflictException("Policies cannot be changed after the death trigger.");
+      }
+
+      const activePolicies = await transaction.get(
+        policyReference.parent.where("status", "==", "active"),
+      );
+      for (const document of activePolicies.docs) {
+        transaction.update(document.ref, { status: "superseded", updatedAt: now });
+      }
+      transaction.create(policyReference, policyData);
+    });
+
+    return {
+      policyId: policyReference.id,
+      ownerUid,
+      policyText,
+      compiledFacts: compiled.facts,
+      version: 1,
+      status: "active"
+    };
+  }
+
+  async getPolicyIdentityMap(ownerUid: string, policyText: string): Promise<Record<string, string>> {
+    // Resolve references against this owner's registered relationships first;
+    // handles are not globally unique. A globally unique registered handle is
+    // also usable before that person has submitted a legacy request.
+    const program = parsePolicy(policyText);
+    const references = new Set<string>();
+    for (const protocol of program.protocols) {
+      references.add(protocol.name);
+      for (const statement of protocol.statements) {
+        if (statement.type === "custody") references.add(statement.to);
+      }
+    }
+
+    const db = getDb();
+    const requestSnapshot = await db.collection("users").doc(ownerUid)
+      .collection("legacyRequests").get();
+    const requesterUids = [...new Set(requestSnapshot.docs
+      .map((document) => document.data().requesterUid)
+      .filter((uid): uid is string => typeof uid === "string" && uid.length > 0))];
+    const relatedProfiles = await Promise.all(requesterUids.map(async (uid) => {
+      const profile = await db.collection("users").doc(uid).get();
+      return { uid, handle: profile.data()?.handle };
+    }));
+
+    const resolved = await Promise.all([...references].map(async (reference) => {
+      const relatedMatches = relatedProfiles.filter((profile) => profile.handle === reference);
+      if (relatedMatches.length > 1) {
+        throw new BadRequestException(`Person handle "${reference}" is ambiguous for this owner.`);
+      }
+      if (relatedMatches.length === 1) return [reference, relatedMatches[0].uid] as const;
+
+      // A registered UID used directly as a symbolic protocol name takes
+      // precedence over an unrelated profile that happens to share the text
+      // as its handle.
+      const directProfile = await db.collection("users").doc(reference).get();
+      if (directProfile.exists) return [reference, reference] as const;
+
+      const matches = await db.collection("users")
+        .where("handle", "==", reference)
+        .limit(2)
+        .get();
+      if (matches.size > 1) {
+        throw new BadRequestException(`Person handle "${reference}" is ambiguous; the person must be registered with this owner.`);
+      }
+      if (matches.size === 1) return [reference, matches.docs[0].id] as const;
+      throw new BadRequestException(`Unknown person "${reference}" referenced by policy.`);
+    }));
+
+    return Object.fromEntries(resolved);
+  }
+
+  async getActivePolicy(ownerUid: string) {
+    const snapshot = await getDb()
+      .collection("users")
+      .doc(ownerUid)
+      .collection("policies")
+      .where("status", "==", "active")
+      .orderBy("createdAt", "desc")
+      .limit(1)
+      .get();
+
+    if (snapshot.empty) {
+      return null;
+    }
+
+    const document = snapshot.docs[0];
+
+    return {
+      policyId: document.id,
+      ...document.data()
+    };
+  }
+
+  async getLatestFrozenPolicy(ownerUid: string) {
+    const snapshot = await getDb()
+      .collection("users")
+      .doc(ownerUid)
+      .collection("policies")
+      .where("status", "==", "frozen")
+      .orderBy("createdAt", "desc")
+      .limit(1)
+      .get();
+
+    if (snapshot.empty) {
+      return null;
+    }
+
+    const document = snapshot.docs[0];
+    return { policyId: document.id, ...document.data() };
+  }
+
+  async freezePolicy(ownerUid: string, policyId: string) {
+    const policyReference = getDb()
+      .collection("users")
+      .doc(ownerUid)
+      .collection("policies")
+      .doc(policyId);
+    const snapshot = await policyReference.get();
+
+    if (!snapshot.exists) {
+      throw new NotFoundException("Policy not found");
+    }
+
+    await policyReference.update({
+        status: "frozen",
+        frozenAt: new Date()
+      });
+
+    return { policyId, status: "frozen" };
+  }
+}

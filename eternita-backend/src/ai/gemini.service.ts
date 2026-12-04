@@ -1,0 +1,100 @@
+import { GoogleGenAI } from "@google/genai";
+import { Injectable } from "@nestjs/common";
+import type { PermittedEntry } from "./access-context";
+import { GEMINI_MODEL_ID } from "./gemini.config";
+import { buildGeminiPrompt } from "./gemini-prompt";
+import {
+  classifyGeminiError,
+  extractGeminiResponse,
+  GeminiServiceError,
+  withTimeout,
+} from "./gemini-runtime";
+
+export interface GeminiAnswer {
+  answer: string;
+  modelName: string;
+  tokenUsage?: unknown;
+}
+
+export type MemorySummaryKind = "weekly" | "monthly" | "life-story";
+
+@Injectable()
+export class GeminiService {
+  private ai?: GoogleGenAI;
+
+  private getClient(): GoogleGenAI {
+    if (!process.env.GEMINI_API_KEY) {
+      throw new GeminiServiceError("GEMINI_CONFIGURATION_MISSING");
+    }
+
+    this.ai ??= new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+    });
+
+    return this.ai;
+  }
+
+  async answerQuestion(
+    question: string,
+    permittedEntries: PermittedEntry[],
+  ): Promise<GeminiAnswer> {
+    const prompt = buildGeminiPrompt(question, permittedEntries);
+
+    return this.generate(prompt);
+  }
+
+  async summarizeEntries(
+    kind: MemorySummaryKind,
+    permittedEntries: PermittedEntry[],
+  ): Promise<GeminiAnswer> {
+    const entries = permittedEntries
+      .filter((entry) => entry.accessLevel === "full")
+      .map((entry) => `${entry.citation}\nDate: ${entry.entryDate ?? "date unavailable"}\nTitle: ${entry.title ?? "Untitled"}\nMood rating: ${entry.moodRating ?? "not recorded"}\nEntry: ${entry.content ?? ""}`)
+      .join("\n\n");
+    const purpose = kind === "weekly"
+      ? "Summarize the events and recorded mood ratings for this week. Refer to numeric values only as mood ratings; do not infer or name emotions from them."
+      : kind === "monthly"
+        ? "Summarize important memories for this month, emphasizing the selected favorites and representing their dates accurately."
+        : "Write a concise life-story summary from the selected favorite entries, preserving their chronology and not inventing facts.";
+    const prompt = [
+      "You are Eternita's grounded memory summarizer.",
+      purpose,
+      "Use only facts stated in the provided entries. Do not infer missing events or feelings.",
+      "Cite every factual memory with its exact supplied entry citation and date.",
+      "Never mention records that are not in the supplied context.",
+      "<permitted_entries>",
+      entries,
+      "</permitted_entries>",
+    ].join("\n\n");
+
+    return this.generate(prompt);
+  }
+
+  private async generate(prompt: string): Promise<GeminiAnswer> {
+
+    let requestPhase: "before_network" | "after_network" = "before_network";
+    try {
+      const request = this.getClient().models.generateContent({
+        model: GEMINI_MODEL_ID,
+        contents: prompt,
+      });
+      requestPhase = "after_network";
+      const response = await withTimeout(
+        request,
+        15_000,
+      );
+      const extracted = extractGeminiResponse(response);
+
+      return {
+        answer: extracted.answer,
+        modelName: GEMINI_MODEL_ID,
+        tokenUsage: extracted.tokenUsage,
+      };
+    } catch (error) {
+      throw classifyGeminiError(error, {
+        modelId: GEMINI_MODEL_ID,
+        requestPhase,
+      });
+    }
+  }
+}

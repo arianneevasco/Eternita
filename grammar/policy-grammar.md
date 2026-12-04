@@ -12,7 +12,7 @@ permission = "may" , [ "not" ] , access_verb , information_type ,
 
 access_verb = "see" | "read" ;
 
-information_type = "existence" | "summary" ;
+information_type = "existence" | "summary" | "full" ;
 
 topic_condition = "mentioning" , identifier
 | "tagged" , identifier ;
@@ -58,7 +58,7 @@ day = digit , digit ;
 
 A policy must contain at least one protocol. Each protocol must contain at least one statement. Protocol names must be unique.
 
-A permission statement starts with `may` or `may not`. The Owner can choose `see` or `read`, followed by `existence` or `summary`. Therefore, the parser accepts four permission combinations: `see existence`, `see summary`, `read existence`, and `read summary`.
+A permission statement starts with `may` or `may not`. The Owner can choose `see` or `read`, followed by `existence`, `summary`, or `full`. Therefore, the parser accepts six permission combinations: `see existence`, `see summary`, `see full`, `read existence`, `read summary`, and `read full`.
 
 A permission can select entries by a person mentioned in the entry or by a tag. For example, `mentioning maria` selects entries that mention Maria. `tagged family` selects entries tagged `family`.
 
@@ -69,6 +69,12 @@ A custody transfer records the intended custody recipient. It does not include a
 A default writing mode records the Owner’s preferred writing mode. The supported modes are `verbatim`, `lightfix`, and `review`. The default is used only when the Owner does not choose a writing mode for a specific entry.
 
 The parser rejects an empty policy, an empty protocol, duplicate protocol names, invalid identifiers, unsupported statements, invalid dates, and unsupported writing modes.
+
+## Interpreter facts and statement meanings
+
+The interpreter emits facts in source/entry order. `protocol(Person)` records a declared policy principal; by itself it does not grant access. Each matching permission creates `grant(Person, Entry, Level)` or `deny(Person, Entry, Level)`, where `Level` is `existence`, `summary`, or `full`. A denied permission remains a deny fact and is not discarded when an allow also matches.
+
+`letter_release(LetterId, Recipient, Date)` records the SHA-256 identifier of the trimmed letter title, the resolved recipient, and the ISO date. The evaluator uses this declaration as a release gate; it is not itself a general entry-access grant. `custody_transfer(Recipient)` records the designated custodian only and does not grant entry access. `default_writing_mode(Mode)` records the policy-wide mode; when omitted, the interpreter emits `default_writing_mode(verbatim)`. Repeated identical mode declarations collapse to one fact; conflicting modes are rejected.
 
 ## Handout sample policy
 

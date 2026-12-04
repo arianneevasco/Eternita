@@ -20,6 +20,17 @@ export interface CompiledPolicy {
   defaultMode: WritingMode;
 }
 
+export interface PolicyEntry {
+  entryId: string;
+  people?: string[];
+  tags?: string[];
+}
+
+export interface CompilePolicyOptions {
+  /** When provided, symbolic people must resolve to a registered identity. */
+  knownPeople?: ReadonlySet<string>;
+}
+
 const NAME =
   /^[a-z][a-z0-9_]{0,30}$/;
 
@@ -36,7 +47,7 @@ function checkedName(
   return value;
 }
 
-function letterId(title: string): string {
+export function getLetterReleaseId(title: string): string {
   const normalized = title.trim();
 
   if (!normalized) {
@@ -50,8 +61,19 @@ function letterId(title: string): string {
     .digest("hex");
 }
 
+function prologAtom(value: string): string {
+  if (/^[a-z][a-zA-Z0-9_]*$/.test(value)) {
+    return value;
+  }
+
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
 export function compilePolicy(
-  source: string
+  source: string,
+  entries: PolicyEntry[] = [],
+  identityMap: Record<string, string> = {},
+  options: CompilePolicyOptions = {},
 ): CompiledPolicy {
   const program: PolicyProgram =
     parsePolicy(source);
@@ -70,27 +92,38 @@ export function compilePolicy(
       protocol.name,
       protocol.line
     );
+    if (options.knownPeople && !options.knownPeople.has(viewer)) {
+      throw new Error(`Line ${protocol.line}: unknown person "${viewer}" in protocol`);
+    }
+
+    const protocolIdentity = identityMap[viewer] ?? viewer;
+    // protocol/1 declares a principal only; permissions below carry access.
+    facts.push(`protocol(${prologAtom(protocolIdentity)}).`);
 
     for (const statement of protocol.statements) {
       if (statement.type === "see") {
         const action = statement.kind;
 
-        const topic =
-          statement.by === "mentions"
-            ? `mentions_${statement.value}`
-            : `tag_${statement.value}`;
+        for (const entry of entries) {
+          const values = statement.by === "mentions"
+            ? entry.people ?? []
+            : entry.tags ?? [];
 
-        const predicate = statement.allow
-          ? "allow"
-          : "deny";
+          if (!values.includes(statement.value)) {
+            continue;
+          }
 
-        facts.push(
-          `${predicate}(${viewer},${action},${topic}).`
-        );
+          const predicate = statement.allow ? "grant" : "deny";
+          const fact = `${predicate}(${prologAtom(protocolIdentity)},${prologAtom(entry.entryId)},${action}).`;
+
+          if (!facts.includes(fact)) {
+            facts.push(fact);
+          }
+        }
       }
 
       if (statement.type === "release") {
-        const id = letterId(statement.title);
+        const id = getLetterReleaseId(statement.title);
         const key = `${id}:${statement.to}`;
 
         if (releaseKeys.has(key)) {
@@ -101,9 +134,8 @@ export function compilePolicy(
 
         releaseKeys.add(key);
 
-        facts.push(
-          `release(${id},${statement.to},date(${statement.on})).`
-        );
+        // Release dates are quoted atoms so ISO hyphens remain a single value.
+        facts.push(`letter_release(${prologAtom(id)},${prologAtom(identityMap[statement.to] ?? statement.to)},${prologAtom(statement.on)}).`);
 
         releases.push({
           id,
@@ -118,8 +150,12 @@ export function compilePolicy(
           statement.to,
           statement.line
         );
+        if (options.knownPeople && !options.knownPeople.has(recipient)) {
+          throw new Error(`Line ${statement.line}: unknown person "${recipient}" in custody transfer`);
+        }
 
-        facts.push(`custody(${recipient}).`);
+        // Custody is a declaration, not an implicit permission grant.
+        facts.push(`custody_transfer(${prologAtom(identityMap[recipient] ?? recipient)}).`);
 
         custodyDeclarations.push({
           to: recipient,
@@ -140,6 +176,10 @@ export function compilePolicy(
       }
     }
   }
+
+  // The writing mode is policy-wide; identical declarations collapse to one
+  // fact, while conflicting declarations above are rejected.
+  facts.push(`default_writing_mode(${defaultMode ?? "verbatim"}).`);
 
   return {
     schemaVersion: 1,
