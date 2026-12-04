@@ -85,6 +85,7 @@ export class MemorySummaryService {
       };
     } catch (error) {
       await this.writeLog(requesterUid, operation, selected, GEMINI_MODEL_ID, "error", period, startedAt, scanSize, undefined, error);
+      console.error("GEMINI SUMMARY ERROR:", error);
       return {
         summary: SUMMARY_ERROR,
         status: "error" as const,
