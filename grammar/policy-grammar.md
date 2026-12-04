@@ -12,7 +12,7 @@ permission = "may" , [ "not" ] , access_verb , information_type ,
 
 access_verb = "see" | "read" ;
 
-information_type = "existence" | "summary" ;
+information_type = "existence" | "summary" | "full" ;
 
 topic_condition = "mentioning" , identifier
 | "tagged" , identifier ;
@@ -58,7 +58,7 @@ day = digit , digit ;
 
 A policy must contain at least one protocol. Each protocol must contain at least one statement. Protocol names must be unique.
 
-A permission statement starts with `may` or `may not`. The Owner can choose `see` or `read`, followed by `existence` or `summary`. Therefore, the parser accepts four permission combinations: `see existence`, `see summary`, `read existence`, and `read summary`.
+A permission statement starts with `may` or `may not`. The Owner can choose `see` or `read`, followed by `existence`, `summary`, or `full`. Therefore, the parser accepts six permission combinations: `see existence`, `see summary`, `see full`, `read existence`, `read summary`, and `read full`.
 
 A permission can select entries by a person mentioned in the entry or by a tag. For example, `mentioning maria` selects entries that mention Maria. `tagged family` selects entries tagged `family`.
 

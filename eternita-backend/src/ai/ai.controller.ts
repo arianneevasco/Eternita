@@ -124,7 +124,7 @@ export class AiController {
       selectedEntries = selectedEntries.slice(0, 20);
       const letter = selectedEntries.find((entry) => /\b(letter|message)\b/i.test(body.question)
         && (entry.title ?? "").length > 0);
-      if (letter && /\b(verbatim|exact|exact words|quote|letter)\b/i.test(body.question)) {
+      if (letter?.accessLevel === "full" && /\b(verbatim|exact|exact words|quote|letter)\b/i.test(body.question)) {
         const source = entries.find((candidate) => candidate.entryId === letter.entryId);
         const stored = source?.finalText ?? source?.originalText;
         if (typeof stored === "string") {

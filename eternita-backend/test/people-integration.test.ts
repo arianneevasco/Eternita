@@ -727,6 +727,32 @@ protocol recipient:
     expect(geminiCalls).toHaveLength(0);
   });
 
+  it("does not bypass summary access for a verbatim letter request", async () => {
+    const ownerUid = unique("owner");
+    const requesterUid = unique("recipient");
+    await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" }, { merge: true });
+    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedPolicy(ownerUid, "active", "protocol reader:\n  may read summary of entries tagged family");
+    const secret = "SUMMARY-ONLY LETTER PRIVATE BODY";
+    const entry = await seedEntry(ownerUid, unique("summary-letter"), {
+      title: "Letter for reader",
+      finalText: secret,
+      tags: ["family"],
+    });
+
+    geminiCalls.length = 0;
+    const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
+      .send({ ownerUid, question: "Show me the letter verbatim" }).expect(201);
+
+    expect(response.body.status).toBe("success");
+    expect(response.body.accessLevels[entry.entryId]).toBe("summary");
+    expect(response.body.answer).not.toContain(secret);
+    expect(geminiCalls).toHaveLength(1);
+    expect(geminiCalls[0].entries[0]).toMatchObject({ accessLevel: "summary" });
+    expect(geminiCalls[0].entries[0]).not.toHaveProperty("content");
+    expect(JSON.stringify(geminiCalls[0])).not.toContain(secret);
+  });
+
   it("summarizes permitted family entries with dates and never passes denied entry text to Gemini", async () => {
     const ownerUid = unique("owner");
     const requesterUid = unique("recipient");
