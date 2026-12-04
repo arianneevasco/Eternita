@@ -3,6 +3,7 @@ import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
+import { getLetterReleaseId } from "../src/policy/compiler";
 
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 
@@ -326,6 +327,30 @@ protocol recipient:
 
     const response = await readEntry(requesterUid, ownerUid, entry.entryId, "full");
     expect(response.body.accessGranted).toBe(false);
+  });
+
+  it("compiles all policy statements for registered people and rejects unknown references", async () => {
+    const ownerUid = unique("owner");
+    const recipientUid = unique("recipient");
+    const handle = `reader${Math.random().toString(36).slice(2, 8)}`;
+    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner", deceased: false });
+    await getDb().collection("users").doc(recipientUid).set({ uid: recipientUid, role: "recipient", handle });
+
+    const compiled = await request(app.getHttpServer()).post("/policies").set("x-test-uid", ownerUid)
+      .send({ policyText: `protocol ${handle}:\n  may read full of entries tagged family\n  release letter A letter to ${handle} when date 2040-05-01\n  transfer custody to ${handle}\n  default writing mode review` })
+      .expect(201);
+    expect(compiled.body.compiledFacts).toEqual([
+      `protocol('${recipientUid}').`,
+      `letter_release('${getLetterReleaseId("A letter")}','${recipientUid}','2040-05-01').`,
+      `custody_transfer('${recipientUid}').`,
+      "default_writing_mode(review).",
+    ]);
+
+    const unknown = await request(app.getHttpServer()).post("/policies").set("x-test-uid", ownerUid)
+      .send({ policyText: `protocol missing_person:
+  may read full of entries tagged family` })
+      .expect(400);
+    expect(unknown.body.message).toContain('Unknown person "missing_person" referenced by policy.');
   });
 
   it("denies access when the policy is frozen and restricts the freeze route to the owner", async () => {

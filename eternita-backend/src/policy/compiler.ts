@@ -26,6 +26,11 @@ export interface PolicyEntry {
   tags?: string[];
 }
 
+export interface CompilePolicyOptions {
+  /** When provided, symbolic people must resolve to a registered identity. */
+  knownPeople?: ReadonlySet<string>;
+}
+
 const NAME =
   /^[a-z][a-z0-9_]{0,30}$/;
 
@@ -68,6 +73,7 @@ export function compilePolicy(
   source: string,
   entries: PolicyEntry[] = [],
   identityMap: Record<string, string> = {},
+  options: CompilePolicyOptions = {},
 ): CompiledPolicy {
   const program: PolicyProgram =
     parsePolicy(source);
@@ -86,6 +92,13 @@ export function compilePolicy(
       protocol.name,
       protocol.line
     );
+    if (options.knownPeople && !options.knownPeople.has(viewer)) {
+      throw new Error(`Line ${protocol.line}: unknown person "${viewer}" in protocol`);
+    }
+
+    const protocolIdentity = identityMap[viewer] ?? viewer;
+    // protocol/1 declares a principal only; permissions below carry access.
+    facts.push(`protocol(${prologAtom(protocolIdentity)}).`);
 
     for (const statement of protocol.statements) {
       if (statement.type === "see") {
@@ -101,7 +114,7 @@ export function compilePolicy(
           }
 
           const predicate = statement.allow ? "grant" : "deny";
-          const fact = `${predicate}(${prologAtom(identityMap[viewer] ?? viewer)},${prologAtom(entry.entryId)},${action}).`;
+          const fact = `${predicate}(${prologAtom(protocolIdentity)},${prologAtom(entry.entryId)},${action}).`;
 
           if (!facts.includes(fact)) {
             facts.push(fact);
@@ -121,6 +134,9 @@ export function compilePolicy(
 
         releaseKeys.add(key);
 
+        // Release dates are quoted atoms so ISO hyphens remain a single value.
+        facts.push(`letter_release(${prologAtom(id)},${prologAtom(identityMap[statement.to] ?? statement.to)},${prologAtom(statement.on)}).`);
+
         releases.push({
           id,
           to: statement.to,
@@ -134,6 +150,12 @@ export function compilePolicy(
           statement.to,
           statement.line
         );
+        if (options.knownPeople && !options.knownPeople.has(recipient)) {
+          throw new Error(`Line ${statement.line}: unknown person "${recipient}" in custody transfer`);
+        }
+
+        // Custody is a declaration, not an implicit permission grant.
+        facts.push(`custody_transfer(${prologAtom(identityMap[recipient] ?? recipient)}).`);
 
         custodyDeclarations.push({
           to: recipient,
@@ -154,6 +176,10 @@ export function compilePolicy(
       }
     }
   }
+
+  // The writing mode is policy-wide; identical declarations collapse to one
+  // fact, while conflicting declarations above are rejected.
+  facts.push(`default_writing_mode(${defaultMode ?? "verbatim"}).`);
 
   return {
     schemaVersion: 1,

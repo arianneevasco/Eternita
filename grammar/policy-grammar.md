@@ -70,6 +70,12 @@ A default writing mode records the Owner’s preferred writing mode. The support
 
 The parser rejects an empty policy, an empty protocol, duplicate protocol names, invalid identifiers, unsupported statements, invalid dates, and unsupported writing modes.
 
+## Interpreter facts and statement meanings
+
+The interpreter emits facts in source/entry order. `protocol(Person)` records a declared policy principal; by itself it does not grant access. Each matching permission creates `grant(Person, Entry, Level)` or `deny(Person, Entry, Level)`, where `Level` is `existence`, `summary`, or `full`. A denied permission remains a deny fact and is not discarded when an allow also matches.
+
+`letter_release(LetterId, Recipient, Date)` records the SHA-256 identifier of the trimmed letter title, the resolved recipient, and the ISO date. The evaluator uses this declaration as a release gate; it is not itself a general entry-access grant. `custody_transfer(Recipient)` records the designated custodian only and does not grant entry access. `default_writing_mode(Mode)` records the policy-wide mode; when omitted, the interpreter emits `default_writing_mode(verbatim)`. Repeated identical mode declarations collapse to one fact; conflicting modes are rejected.
+
 ## Handout sample policy
 
 protocol maria:

@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { getDb } from "../config/firebase";
 import { compilePolicy } from "./compiler";
 import { parsePolicy } from "./parser";
@@ -7,17 +7,17 @@ import { parsePolicy } from "./parser";
 export class PolicyStorageService {
   async savePolicy(ownerUid: string, policyText: string) {
     const db = getDb();
+    const identityMap = await this.getPolicyIdentityMap(ownerUid, policyText);
     const entriesSnapshot = await db
       .collection("users")
       .doc(ownerUid)
       .collection("entries")
       .get();
-    const identityMap = await this.getPolicyIdentityMap(ownerUid, policyText);
     const compiled = compilePolicy(policyText, entriesSnapshot.docs.map((document) => ({
       entryId: document.id,
       people: (document.data().people as string[] | undefined) ?? [],
       tags: (document.data().tags as string[] | undefined) ?? [],
-    })), identityMap);
+    })), identityMap, { knownPeople: new Set(Object.keys(identityMap)) });
 
     const policyReference = db
       .collection("users")
@@ -68,30 +68,54 @@ export class PolicyStorageService {
   }
 
   async getPolicyIdentityMap(ownerUid: string, policyText: string): Promise<Record<string, string>> {
-    const protocolNames = parsePolicy(policyText).protocols.map((protocol) => protocol.name);
-    const requestSnapshot = await getDb()
-      .collection("users")
-      .doc(ownerUid)
-      .collection("legacyRequests")
-      .get();
+    // Resolve references against this owner's registered relationships first;
+    // handles are not globally unique. A globally unique registered handle is
+    // also usable before that person has submitted a legacy request.
+    const program = parsePolicy(policyText);
+    const references = new Set<string>();
+    for (const protocol of program.protocols) {
+      references.add(protocol.name);
+      for (const statement of protocol.statements) {
+        if (statement.type === "custody") references.add(statement.to);
+      }
+    }
 
+    const db = getDb();
+    const requestSnapshot = await db.collection("users").doc(ownerUid)
+      .collection("legacyRequests").get();
     const requesterUids = [...new Set(requestSnapshot.docs
       .map((document) => document.data().requesterUid)
       .filter((uid): uid is string => typeof uid === "string" && uid.length > 0))];
-    const profiles = await Promise.all(requesterUids.map(async (requesterUid) => {
-      const snapshot = await getDb().collection("users").doc(requesterUid).get();
-      return { uid: requesterUid, data: snapshot.data() as { handle?: unknown } | undefined };
+    const relatedProfiles = await Promise.all(requesterUids.map(async (uid) => {
+      const profile = await db.collection("users").doc(uid).get();
+      return { uid, handle: profile.data()?.handle };
     }));
 
-    return Object.fromEntries(protocolNames.flatMap((protocolName) => {
-      const match = profiles.find((profile) => profile.data?.handle === protocolName);
-      if (match) return [[protocolName, match.uid]];
+    const resolved = await Promise.all([...references].map(async (reference) => {
+      const relatedMatches = relatedProfiles.filter((profile) => profile.handle === reference);
+      if (relatedMatches.length > 1) {
+        throw new BadRequestException(`Person handle "${reference}" is ambiguous for this owner.`);
+      }
+      if (relatedMatches.length === 1) return [reference, relatedMatches[0].uid] as const;
 
-      // Preserve compatibility with existing symbolic policies whose protocol
-      // identity is already the requester UID.
-      const directMatch = requesterUids.find((requesterUid) => requesterUid === protocolName);
-      return directMatch ? [[protocolName, directMatch]] : [];
+      // A registered UID used directly as a symbolic protocol name takes
+      // precedence over an unrelated profile that happens to share the text
+      // as its handle.
+      const directProfile = await db.collection("users").doc(reference).get();
+      if (directProfile.exists) return [reference, reference] as const;
+
+      const matches = await db.collection("users")
+        .where("handle", "==", reference)
+        .limit(2)
+        .get();
+      if (matches.size > 1) {
+        throw new BadRequestException(`Person handle "${reference}" is ambiguous; the person must be registered with this owner.`);
+      }
+      if (matches.size === 1) return [reference, matches.docs[0].id] as const;
+      throw new BadRequestException(`Unknown person "${reference}" referenced by policy.`);
     }));
+
+    return Object.fromEntries(resolved);
   }
 
   async getActivePolicy(ownerUid: string) {
