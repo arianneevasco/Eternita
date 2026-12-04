@@ -29,6 +29,19 @@ export interface AccessDecision {
   reason: string;
 }
 
+export interface PreReleaseLetterRequest {
+  requesterUid: string;
+  ownerUid: string;
+  entry: {
+    entryId: string;
+    title: string;
+    releaseDate: string;
+    people?: string[];
+    tags?: string[];
+  };
+  allowFrozenPolicy?: boolean;
+}
+
 @Injectable()
 export class PolicyEvaluationService {
   constructor(
@@ -140,6 +153,53 @@ export class PolicyEvaluationService {
         allowed: false,
         reason: "Access could not be evaluated.",
       };
+    }
+  }
+
+  /**
+   * Checks only whether the current policy explicitly permits existence access
+   * to a scheduled letter. This is used to decide whether its opening date may
+   * be disclosed; it never returns letter content or treats the schedule as an
+   * access grant.
+   */
+  async evaluatePreReleaseLetter(
+    request: PreReleaseLetterRequest,
+  ): Promise<{ allowed: boolean; releaseDate?: string }> {
+    try {
+      const policy = await this.policyStorage.getActivePolicy(request.ownerUid);
+      const effectivePolicy = policy ?? (request.allowFrozenPolicy
+        ? await this.policyStorage.getLatestFrozenPolicy(request.ownerUid)
+        : null);
+      const policyText = (effectivePolicy as { policyText?: string } | null)?.policyText;
+      if (typeof policyText !== "string") return { allowed: false };
+
+      const identityMap = await this.getIdentityMap(request.ownerUid, policyText);
+      const compiled = compilePolicy(policyText, [request.entry], identityMap);
+      const scheduled = getScheduledLetterRelease(
+        compiled.releases,
+        request.entry.title,
+        request.requesterUid,
+        identityMap,
+      );
+      if (scheduled.kind !== "scheduled") return { allowed: false };
+
+      const atom = (value: string) => /^[a-z][a-zA-Z0-9_]*$/.test(value)
+        ? value
+        : `'${value.replace(/'/g, "''")}'`;
+      const decision = await evaluatePolicy({
+        facts: compiled.facts.join("\n"),
+        query: `access_allowed(${atom(request.requesterUid)}, ${atom(request.entry.entryId)}, existence).`,
+      });
+      if (decision.error || !decision.allowed) return { allowed: false };
+
+      const itemDate = request.entry.releaseDate;
+      const effectiveReleaseDate = itemDate > scheduled.date ? itemDate : scheduled.date;
+      if (isLetterReleaseDateReached(itemDate, scheduled.date, this.clock)) {
+        return { allowed: false };
+      }
+      return { allowed: true, releaseDate: effectiveReleaseDate };
+    } catch {
+      return { allowed: false };
     }
   }
 

@@ -12,7 +12,7 @@ import { hashPrompt, normalizePromptCategory } from "./ai-log";
 import { GEMINI_MODEL_ID } from "./gemini.config";
 import { GeminiServiceError } from "./gemini-runtime";
 import { LegacyService } from "../legacy/legacy.service";
-import { compilePolicy, getLetterReleaseId } from "../policy/compiler";
+import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
@@ -38,6 +38,7 @@ export class AiController {
     private readonly citations: CitationService,
     private readonly aiUseLog: AiUseLogService,
     private readonly legacyService: LegacyService,
+    private readonly policyEvaluation: PolicyEvaluationService,
   ) {}
 
   @Post("ask")
@@ -95,7 +96,15 @@ export class AiController {
         return { answer, status: "success", error: null, citations: [], selectedEntryIds: [], accessLevels: {} };
       }
 
-      const preReleaseLetter = await this.findNamedPreReleaseLetter(body.question, body.ownerUid, requesterProfile, entries, legacyGrant.released);
+      const preReleaseLetter = requesterUid !== body.ownerUid && legacyGrant.active
+        ? await this.findNamedPreReleaseLetter(
+          body.question,
+          requesterUid,
+          body.ownerUid,
+          entries,
+          legacyGrant.released,
+        )
+        : undefined;
       if (preReleaseLetter) {
         const answer = `This letter opens on ${preReleaseLetter.date}.`;
         await this.writeLog(requesterUid, body, [], modelName, "denied", startedAt, undefined, undefined, scanSize);
@@ -175,25 +184,36 @@ export class AiController {
 
   private async findNamedPreReleaseLetter(
     question: string,
+    requesterUid: string,
     ownerUid: string,
-    profile: Record<string, any>,
     entries: CandidateEntry[],
     released: boolean,
   ): Promise<{ date: string } | undefined> {
     if (!/\b(letter|message)\b/i.test(question)) return undefined;
-    const policyStatus = released ? "frozen" : "active";
-    const policyQuery = await getDb().collection("users").doc(ownerUid).collection("policies")
-      .where("status", "==", policyStatus).orderBy("createdAt", "desc").limit(1).get();
-    const policy = policyQuery.docs[0]?.data() as { policyText?: string; compiledPolicy?: { releases?: Array<{ id: string; to: string; date: string }> } } | undefined;
-    const compiledReleases = policy?.compiledPolicy?.releases ?? (policy?.policyText ? compilePolicy(policy.policyText).releases : []);
-    const identities = [profile.handle, ...(Array.isArray(profile.aliases) ? profile.aliases : [])]
-      .filter((value): value is string => typeof value === "string");
     const matchingDates = new Set<string>();
     for (const entry of entries) {
-      if (!entry.title) continue;
-      const id = getLetterReleaseId(entry.title);
-      const match = compiledReleases.find((release) => release.id === id && identities.includes(release.to) && new Date(release.date).getTime() > Date.now());
-      if (match) matchingDates.add(match.date);
+      if (
+        entry.entryType !== "LETTERENTRY"
+        || entry.isDraft === true
+        || entry.isHidden !== false
+        || entry.recipientId !== requesterUid
+        || !entry.title
+        || !entry.releaseDate
+      ) continue;
+
+      const decision = await this.policyEvaluation.evaluatePreReleaseLetter({
+        requesterUid,
+        ownerUid,
+        entry: {
+          entryId: entry.entryId,
+          title: entry.title,
+          releaseDate: entry.releaseDate,
+          people: entry.people,
+          tags: entry.tags,
+        },
+        allowFrozenPolicy: released,
+      });
+      if (decision.allowed && decision.releaseDate) matchingDates.add(decision.releaseDate);
     }
     return matchingDates.size === 1 ? { date: [...matchingDates][0] } : undefined;
   }

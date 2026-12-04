@@ -615,8 +615,11 @@ protocol recipient:
     await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" }, { merge: true });
     await seedLegacyGrant(ownerUid, requesterUid, "active");
     const title = "Letter for reader";
-    await seedPolicy(ownerUid, "active", `protocol reader:\n  release letter "${title}" to reader when date 2999-01-01`);
-    await seedEntry(ownerUid, unique("future-letter"), { title, entryDate: "2026-11-26", releaseDate: "2999-01-01", finalText: "LETTER SECRET" });
+    await seedPolicy(ownerUid, "active", `protocol reader:\n  release letter "${title}" to reader when date 2999-01-01\n  may read full of entries tagged family`);
+    await seedEntry(ownerUid, unique("future-letter"), {
+      entryType: "LETTERENTRY", recipientId: requesterUid, isDraft: false,
+      title, entryDate: "2026-11-26", releaseDate: "2999-01-01", finalText: "LETTER SECRET",
+    });
     geminiCalls.length = 0;
     const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
       .send({ ownerUid, question: "Show me the letter" }).expect(201);
@@ -631,6 +634,66 @@ protocol recipient:
     const unnamed = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
       .send({ ownerUid: unnamedOwner, question: "Show me the letter" }).expect(201);
     expect(unnamed.body.answer).toBe("I cannot answer because no permitted records are available.");
+  });
+
+  it("returns the exact neutral denial without a date for draft, other-recipient, no-grant, or out-of-policy letters", async () => {
+    const requesterUid = unique("recipient");
+    await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" });
+    const expectedNeutralBody = {
+      answer: "I cannot answer because no permitted records are available.",
+      status: "denied",
+      error: {
+        code: "NO_PERMITTED_ENTRIES",
+        message: "I cannot answer because no permitted records are available.",
+      },
+      citations: [],
+      selectedEntryIds: [],
+      accessLevels: {},
+    };
+    const expectNeutralDenial = async (ownerUid: string) => {
+      const response = await request(app.getHttpServer()).post("/ai/ask")
+        .set("x-test-uid", requesterUid)
+        .send({ ownerUid, question: "Show me the letter" })
+        .expect(201);
+      expect(response.status).toBe(201);
+      expect(JSON.stringify(response.body)).toBe(JSON.stringify(expectedNeutralBody));
+      expect(JSON.stringify(response.body)).not.toContain("2999-01-01");
+    };
+
+    const draftOwner = unique("owner");
+    await seedLegacyGrant(draftOwner, requesterUid, "active");
+    await seedPolicy(draftOwner, "active", `protocol reader:\n  release letter "Draft letter" to reader when date 2999-01-01\n  may read full of entries tagged family`);
+    await seedEntry(draftOwner, unique("draft-letter"), {
+      entryType: "LETTERENTRY", recipientId: requesterUid, isDraft: true,
+      title: "Draft letter", releaseDate: "2999-01-01", tags: ["family"],
+    });
+    await expectNeutralDenial(draftOwner);
+
+    const otherRecipientOwner = unique("owner");
+    await seedLegacyGrant(otherRecipientOwner, requesterUid, "active");
+    await seedPolicy(otherRecipientOwner, "active", `protocol reader:\n  release letter "Other person's letter" to reader when date 2999-01-01\n  may read full of entries tagged family`);
+    await seedEntry(otherRecipientOwner, unique("other-recipient-letter"), {
+      entryType: "LETTERENTRY", recipientId: unique("different-recipient"), isDraft: false,
+      title: "Other person's letter", releaseDate: "2999-01-01", tags: ["family"],
+    });
+    await expectNeutralDenial(otherRecipientOwner);
+
+    const noGrantOwner = unique("owner");
+    await seedPolicy(noGrantOwner, "active", `protocol reader:\n  release letter "No-grant letter" to reader when date 2999-01-01\n  may read full of entries tagged family`);
+    await seedEntry(noGrantOwner, unique("no-grant-letter"), {
+      entryType: "LETTERENTRY", recipientId: requesterUid, isDraft: false,
+      title: "No-grant letter", releaseDate: "2999-01-01", tags: ["family"],
+    });
+    await expectNeutralDenial(noGrantOwner);
+
+    const outsidePolicyOwner = unique("owner");
+    await seedLegacyGrant(outsidePolicyOwner, requesterUid, "active");
+    await seedPolicy(outsidePolicyOwner, "active", `protocol reader:\n  release letter "Outside-policy letter" to reader when date 2999-01-01\n  may read full of entries tagged health`);
+    await seedEntry(outsidePolicyOwner, unique("outside-policy-letter"), {
+      entryType: "LETTERENTRY", recipientId: requesterUid, isDraft: false,
+      title: "Outside-policy letter", releaseDate: "2999-01-01", tags: ["family"],
+    });
+    await expectNeutralDenial(outsidePolicyOwner);
   });
 
   it("returns an authorized released letter byte-for-byte without sending its text to Gemini", async () => {
