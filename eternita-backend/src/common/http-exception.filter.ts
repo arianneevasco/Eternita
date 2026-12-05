@@ -5,15 +5,29 @@ import {
   HttpException,
   HttpStatus,
 } from "@nestjs/common";
+import { AccessDenied } from "./access-denied";
+import { AmbiguousName } from "./ambiguous-name";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
+import { PolicySyntaxError } from "../policy/policy-syntax-error";
+import { TamperDetected } from "../storage/types";
+
 interface HttpResponse {
-  status(code: number): { json(body: ErrorBody): void };
+  status(code: number): { json(body: ErrorBody | AccessDeniedBody): void };
 }
+
+type AccessDeniedBody = {
+  accessGranted: false;
+  message: string;
+};
 
 type ErrorBody = {
   statusCode: number;
   code: string;
   message: string;
   errors?: Record<string, string[]>;
+  line?: number;
+  column?: number;
+  expected?: string;
 };
 
 @Catch()
@@ -21,6 +35,42 @@ export class HttpExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
     const http = host.switchToHttp();
     const response = http.getResponse<HttpResponse>();
+
+    if (exception instanceof AccessDenied || exception instanceof TamperDetected) {
+      response.status(HttpStatus.OK).json({
+        accessGranted: false,
+        message: CLIENT_MESSAGES.ACCESS_DENIED,
+      });
+      return;
+    }
+
+    if (exception instanceof AmbiguousName) {
+      response.status(HttpStatus.BAD_REQUEST).json({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "AMBIGUOUS_NAME",
+        message: CLIENT_MESSAGES.AMBIGUOUS_NAME_OWNER,
+      });
+      return;
+    }
+
+    if (exception instanceof PolicySyntaxError) {
+      const details = exception as unknown as {
+        line?: number;
+        column?: number;
+        expected?: string;
+      };
+
+      response.status(HttpStatus.BAD_REQUEST).json({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "POLICY_SYNTAX_ERROR",
+        message: CLIENT_MESSAGES.POLICY_SYNTAX_OWNER,
+        ...(typeof details.line === "number" ? { line: details.line } : {}),
+        ...(typeof details.column === "number" ? { column: details.column } : {}),
+        ...(typeof details.expected === "string" ? { expected: details.expected } : {}),
+      });
+      return;
+    }
+
     const status = exception instanceof HttpException
       ? exception.getStatus()
       : HttpStatus.INTERNAL_SERVER_ERROR;
@@ -70,6 +120,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message: "The request conflicts with the current resource state.",
       },
     };
+
     if (status === HttpStatus.CONFLICT && body && typeof body === "object") {
       const payload = body as Record<string, unknown>;
       if (
@@ -79,6 +130,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         return { statusCode: status, code: payload.code, message: payload.message } as ErrorBody;
       }
     }
+
     const normalized = responseByStatus[status];
     if (normalized) return { statusCode: status, ...normalized };
 

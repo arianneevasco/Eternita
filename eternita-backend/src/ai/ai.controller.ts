@@ -16,6 +16,7 @@ import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
+import { assertFirestoreChainValid } from "../diary/chain-integrity";
 
 const aiAskSchema = z.object({
   ownerUid: z.string().trim().min(1, "ownerUid is required"),
@@ -61,6 +62,7 @@ export class AiController {
       if (!ownerSnapshot.exists || ownerSnapshot.data()?.role !== "owner") {
         throw new NotFoundException("Owner profile not found.");
       }
+      await assertFirestoreChainValid(body.ownerUid);
       if (requesterUid !== body.ownerUid) {
         legacyGrant = await this.legacyService.getLegacyGrantState(requesterUid, body.ownerUid);
         if (!legacyGrant.active) {
