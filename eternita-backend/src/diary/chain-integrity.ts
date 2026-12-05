@@ -9,6 +9,16 @@ export interface ChainVerification {
   reason: string | null;
 }
 
+export interface ChainIntegrityVerifier {
+  assertFirestoreChainValid(ownerUid: string): Promise<void>;
+}
+
+export const CHAIN_INTEGRITY = Symbol("CHAIN_INTEGRITY");
+export const chainIntegrityProvider = {
+  provide: CHAIN_INTEGRITY,
+  useValue: { assertFirestoreChainValid },
+};
+
 export async function verifyFirestoreChain(ownerUid: string): Promise<ChainVerification> {
   const db = getDb();
   const ownerSnapshot = await db.collection("users").doc(ownerUid).get();
@@ -76,7 +86,10 @@ export async function verifyFirestoreChain(ownerUid: string): Promise<ChainVerif
 
 export async function assertFirestoreChainValid(ownerUid: string): Promise<void> {
   try {
-    if (!(await hasFirestoreChainMetadata(ownerUid))) return;
+    const hasMetadata = await hasFirestoreChainMetadata(ownerUid);
+    if (!hasMetadata) {
+      throw new TamperDetected();
+    }
     const result = await verifyFirestoreChain(ownerUid);
     if (result.isValid) return;
     // Details remain internal; the HTTP boundary returns a neutral denial.

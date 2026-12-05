@@ -4,6 +4,7 @@ import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { getLetterReleaseId } from "../src/policy/compiler";
+import { calculateEntryHash } from "../src/diary/entry-hash";
 
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 
@@ -22,17 +23,18 @@ jest.setTimeout(30_000);
     entryId: string,
     overrides: Record<string, unknown> = {},
   ) {
-    await getDb().collection("users").doc(ownerUid).set({
+    const ownerReference = getDb().collection("users").doc(ownerUid);
+    await ownerReference.set({
       uid: ownerUid,
       role: "owner",
       deceased: false,
     }, { merge: true });
-    const entry = {
+    const entry: Record<string, any> = {
       entryId,
       ownerUid,
       title: "Visible title",
       summary: "Visible summary",
-      originalText: "Private original text",
+      originalText: "Private final text",
       finalText: "Private final text",
       people: [],
       tags: ["family"],
@@ -42,7 +44,27 @@ jest.setTimeout(30_000);
       updatedAt: new Date(),
       ...overrides,
     };
-    await getDb().collection("users").doc(ownerUid).collection("entries").doc(entryId).set(entry);
+    entry.originalText = (overrides.originalText as string | undefined) ?? entry.finalText;
+    entry.finalText = entry.finalText ?? entry.originalText;
+    let owner = (await ownerReference.get()).data() ?? {};
+    if (typeof owner.lastSeq !== "number" && typeof owner.lastHash !== "string") {
+      await ownerReference.set({ lastSeq: 0, lastHash: "GENESIS" }, { merge: true });
+      owner = { ...owner, lastSeq: 0, lastHash: "GENESIS" };
+    }
+    const publishedAt = new Date();
+    if (entry.isDraft === true) {
+      await ownerReference.collection("entries").doc(entryId).set(entry);
+      return entry;
+    }
+    const sequence = (typeof owner.lastSeq === "number" ? owner.lastSeq : 0) + 1;
+    const previousHash = typeof owner.lastHash === "string" ? owner.lastHash : "GENESIS";
+    const entryHash = calculateEntryHash({
+      previousHash, ownerUid, entryId, title: entry.title,
+      content: entry.originalText, publishedAt,
+    });
+    Object.assign(entry, { sequence, previousHash, publishedAt, entryHash });
+    await ownerReference.collection("entries").doc(entryId).set(entry);
+    await ownerReference.set({ lastSeq: sequence, lastHash: entryHash }, { merge: true });
     return entry;
   }
 
@@ -109,7 +131,7 @@ protocol recipient:
           if (req.path !== "/auth/join") {
             const { getDb } = await import("../src/config/firebase");
             const ref = getDb().collection("users").doc(uid);
-            if (!(await ref.get()).exists) await ref.set({ uid, role: uid.startsWith("owner") || uid.startsWith("other-owner") ? "owner" : "recipient" });
+            if (!(await ref.get()).exists) await ref.set({ uid, role: uid.startsWith("owner") || uid.startsWith("other-owner") ? "owner" : "recipient", ...(uid.startsWith("owner") || uid.startsWith("other-owner") ? { lastSeq: 0, lastHash: "GENESIS" } : {}) });
           }
           req.uid = uid;
           return true;
@@ -589,16 +611,24 @@ protocol recipient:
 
   it("processes all 500 candidates at the scan ceiling and records the scan size", async () => {
     const ownerUid = unique("owner");
-    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner", name: "Owner", aliases: ["Owner"] });
+    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner", name: "Owner", aliases: ["Owner"], lastSeq: 0, lastHash: "GENESIS" });
     const batch = getDb().batch();
     const collection = getDb().collection("users").doc(ownerUid).collection("entries");
+    let previousHash = "GENESIS";
+    const publishedAt = new Date();
     for (let index = 0; index < 500; index += 1) {
+      const entryId = `ceiling-${index}`;
+      const sequence = index + 1;
+      const entryHash = calculateEntryHash({ previousHash, ownerUid, entryId, title: "", content: "", publishedAt });
       batch.set(collection.doc(`ceiling-${index}`), {
-        entryId: `ceiling-${index}`, ownerUid, entryDate: "2026-01-01", people: ["Owner"],
-        tags: [], isHidden: false, isDraft: false, createdAt: new Date(),
+        entryId, ownerUid, title: "", originalText: "", finalText: "", writingMode: "verbatim",
+        entryDate: "2026-01-01", people: ["Owner"], tags: [], isHidden: false, isDraft: false,
+        createdAt: publishedAt, publishedAt, sequence, previousHash, entryHash,
       });
+      previousHash = entryHash;
     }
     await batch.commit();
+    await getDb().collection("users").doc(ownerUid).set({ lastSeq: 500, lastHash: previousHash }, { merge: true });
     geminiCalls.length = 0;
     const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", ownerUid)
       .send({ ownerUid, question: "Did he ever write about me?" }).expect(201);

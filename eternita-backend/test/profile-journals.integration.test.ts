@@ -21,7 +21,7 @@ jest.setTimeout(30_000);
           if (typeof uid !== "string" || !uid) throw new UnauthorizedException();
           const { getDb } = await import("../src/config/firebase");
           const ref = getDb().collection("users").doc(uid);
-          if (!(await ref.get()).exists) await ref.set({ uid, role: uid.startsWith("owner") ? "owner" : "recipient" });
+          if (!(await ref.get()).exists) await ref.set({ uid, role: uid.startsWith("owner") ? "owner" : "recipient", ...(uid.startsWith("owner") ? { lastSeq: 0, lastHash: "GENESIS" } : {}) });
           req.uid = uid;
           return true;
         }
@@ -55,6 +55,8 @@ jest.setTimeout(30_000);
     const uid = unique("owner");
     await getDb().collection("users").doc(uid).set({
       role: "owner",
+      lastSeq: 0,
+      lastHash: "GENESIS",
       name: "Old Name",
       handle: "owner_handle",
       email: "private@example.com",
@@ -83,7 +85,7 @@ jest.setTimeout(30_000);
   it("validates profile updates and prevents immutable or recipient profile changes", async () => {
     const ownerUid = unique("owner");
     const recipientUid = unique("recipient");
-    await getDb().collection("users").doc(ownerUid).set({ role: "owner", name: "Owner", handle: "owner" });
+    await getDb().collection("users").doc(ownerUid).set({ role: "owner", name: "Owner", handle: "owner", lastSeq: 0, lastHash: "GENESIS" });
     await getDb().collection("users").doc(recipientUid).set({ role: "recipient", name: "Recipient", handle: "recipient" });
 
     await request(app.getHttpServer())

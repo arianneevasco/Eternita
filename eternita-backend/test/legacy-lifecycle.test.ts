@@ -229,7 +229,7 @@ describe("legacy diary access gate", () => {
   it("allows owners without a grant and blocks recipients before policy evaluation", async () => {
     const policyEvaluation = { evaluateAccess: jest.fn(async () => ({ allowed: true, reason: "allowed" })) };
     const legacyService = { getActiveLegacyGrant: jest.fn(async () => ({ active: false })) };
-    const diary = new DiaryService(policyEvaluation as any, legacyService as any);
+    const diary = new DiaryService(policyEvaluation as any, legacyService as any, { assertFirestoreChainValid: async () => undefined });
     jest.spyOn(diary, "getEntry").mockResolvedValue({
       entryId: "entry-1",
       ownerUid: "owner",
@@ -253,7 +253,7 @@ describe("legacy diary access gate", () => {
   it("allows a recipient with an active grant to reach policy evaluation", async () => {
     const policyEvaluation = { evaluateAccess: jest.fn(async () => ({ allowed: true, reason: "allowed" })) };
     const legacyService = { getActiveLegacyGrant: jest.fn(async () => ({ active: true })) };
-    const diary = new DiaryService(policyEvaluation as any, legacyService as any);
+    const diary = new DiaryService(policyEvaluation as any, legacyService as any, { assertFirestoreChainValid: async () => undefined });
     jest.spyOn(diary, "getEntry").mockResolvedValue({ entryId: "entry-1", isHidden: false, people: [], tags: [], finalText: "Content" });
 
     expect((await diary.getEntryForViewer("requester", "owner", "entry-1", "full")).accessGranted).toBe(true);

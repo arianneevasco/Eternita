@@ -1,4 +1,4 @@
-import { Body, Controller, NotFoundException, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Inject, NotFoundException, Post, Req, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import { AuthGuard } from "../auth/auth.guard";
 import { getDb } from "../config/firebase";
@@ -16,7 +16,7 @@ import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
-import { assertFirestoreChainValid } from "../diary/chain-integrity";
+import { CHAIN_INTEGRITY, type ChainIntegrityVerifier } from "../diary/chain-integrity";
 
 const aiAskSchema = z.object({
   ownerUid: z.string().trim().min(1, "ownerUid is required"),
@@ -40,6 +40,7 @@ export class AiController {
     private readonly aiUseLog: AiUseLogService,
     private readonly legacyService: LegacyService,
     private readonly policyEvaluation: PolicyEvaluationService,
+    @Inject(CHAIN_INTEGRITY) private readonly chainIntegrity: ChainIntegrityVerifier,
   ) {}
 
   @Post("ask")
@@ -62,7 +63,7 @@ export class AiController {
       if (!ownerSnapshot.exists || ownerSnapshot.data()?.role !== "owner") {
         throw new NotFoundException("Owner profile not found.");
       }
-      await assertFirestoreChainValid(body.ownerUid);
+      await this.chainIntegrity.assertFirestoreChainValid(body.ownerUid);
       if (requesterUid !== body.ownerUid) {
         legacyGrant = await this.legacyService.getLegacyGrantState(requesterUid, body.ownerUid);
         if (!legacyGrant.active) {

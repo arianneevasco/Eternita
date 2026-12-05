@@ -32,7 +32,7 @@ describe("policy-controlled entry text disclosure", () => {
     } as any);
     const diary = new DiaryService(policyEvaluation, {
       getLegacyGrantState: async () => ({ active: true, released: false }),
-    } as any);
+    } as any, { assertFirestoreChainValid: async () => undefined });
     diary.getEntry = async () => ({
       entryId: "entry_1",
       title: "Family entry",

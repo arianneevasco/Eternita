@@ -11,13 +11,14 @@ import { calculateEntryHash } from "./entry-hash";
 import { LegacyService } from "../legacy/legacy.service";
 import { MoodCalendarQueryDto } from "./mood-calendar-query.dto";
 import { getWritingModeStrategy, isWritingMode, resolveWritingMode } from "../pipeline/writing-modes";
-import { assertFirestoreChainValid, verifyFirestoreChain } from "./chain-integrity";
+import { CHAIN_INTEGRITY, type ChainIntegrityVerifier, verifyFirestoreChain } from "./chain-integrity";
 
 @Injectable()
 export class DiaryService {
   constructor(
     private readonly policyEvaluation: PolicyEvaluationService,
     private readonly legacyService: LegacyService,
+    @Inject(CHAIN_INTEGRITY) private readonly chainIntegrity: ChainIntegrityVerifier,
     @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
     @Inject(PolicyStorageService) private readonly policyStorage?: PolicyStorageService,
   ) {}
@@ -517,7 +518,7 @@ export class DiaryService {
     entryId: string,
     requestedAccess: "existence" | "summary" | "full",
   ) {
-    await assertFirestoreChainValid(ownerUid);
+    await this.chainIntegrity.assertFirestoreChainValid(ownerUid);
     const entry = await this.getEntry(ownerUid, entryId);
 
     if (!entry) {

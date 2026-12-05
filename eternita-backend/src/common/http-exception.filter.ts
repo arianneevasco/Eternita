@@ -22,7 +22,7 @@ type AccessDeniedBody = {
 
 type ErrorBody = {
   statusCode: number;
-  code: string;
+  code?: string;
   message: string;
   errors?: Record<string, string[]>;
   line?: number;
@@ -54,19 +54,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
 
     if (exception instanceof PolicySyntaxError) {
-      const details = exception as unknown as {
-        line?: number;
-        column?: number;
-        expected?: string;
-      };
-
       response.status(HttpStatus.BAD_REQUEST).json({
         statusCode: HttpStatus.BAD_REQUEST,
-        code: "POLICY_SYNTAX_ERROR",
         message: CLIENT_MESSAGES.POLICY_SYNTAX_OWNER,
-        ...(typeof details.line === "number" ? { line: details.line } : {}),
-        ...(typeof details.column === "number" ? { column: details.column } : {}),
-        ...(typeof details.expected === "string" ? { expected: details.expected } : {}),
       });
       return;
     }
