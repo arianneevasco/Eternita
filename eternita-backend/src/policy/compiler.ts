@@ -102,6 +102,16 @@ export function compilePolicy(
 
     for (const statement of protocol.statements) {
       if (statement.type === "see") {
+        if (
+          statement.by === "mentions" &&
+          options.knownPeople &&
+          !options.knownPeople.has(statement.value)
+        ) {
+          throw new Error(
+            `Line ${statement.line}: unknown person "${statement.value}" in mention condition`
+          );
+        }
+
         const action = statement.kind;
 
         for (const entry of entries) {

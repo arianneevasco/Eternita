@@ -77,6 +77,9 @@ export class PolicyStorageService {
       references.add(protocol.name);
       for (const statement of protocol.statements) {
         if (statement.type === "custody") references.add(statement.to);
+        if (statement.type === "see" && statement.by === "mentions") {
+          references.add(statement.value);
+        }
       }
     }
 

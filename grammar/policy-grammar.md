@@ -68,7 +68,7 @@ A custody transfer records the intended custody recipient. It does not include a
 
 A default writing mode records the Owner’s preferred writing mode. The supported modes are `verbatim`, `lightfix`, and `review`. The default is used only when the Owner does not choose a writing mode for a specific entry.
 
-The parser rejects an empty policy, an empty protocol, duplicate protocol names, invalid identifiers, unsupported statements, invalid dates, and unsupported writing modes.
+The parser rejects an empty policy, an empty protocol, duplicate protocol names, invalid identifiers, unsupported statements, invalid dates, and unsupported writing modes. When the policy is saved, protocol principals, custody recipients, and people named by `mentioning` conditions are resolved against registered people; unknown people are rejected with a line-specific error. A letter recipient must match its surrounding protocol.
 
 ## Interpreter facts and statement meanings
 
@@ -81,6 +81,7 @@ The interpreter emits facts in source/entry order. `protocol(Person)` records a 
 protocol maria:
 may see existence of entries mentioning maria
 may read summary of entries tagged family
+may read full of entries tagged travel
 may not read summary of entries tagged health
 release letter To my daughter to maria when date 2040-05-01
 transfer custody to juan
@@ -104,16 +105,20 @@ statement 2
 
 statement 3
 → permission
-→ may not read summary of entries tagged health
+→ may read full of entries tagged travel
 
 statement 4
+→ permission
+→ may not read summary of entries tagged health
+
+statement 5
 → letter_release
 → release letter To my daughter to maria when date 2040-05-01
 
-statement 5
+statement 6
 → custody_transfer
 → transfer custody to juan
 
-statement 6
+statement 7
 → default_writing_mode
 → default writing mode verbatim

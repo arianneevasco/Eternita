@@ -1,17 +1,13 @@
 import { compilePolicy, getLetterReleaseId } from "../src/policy/compiler";
 import { evaluatePolicy } from "../src/policy/prolog-evaluator";
 import { expect, test } from "@jest/globals";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
-const policy = `
-protocol maria:
-  may see existence of entries mentioning maria
-  may read summary of entries tagged family
-  may read full of entries tagged travel
-  may not read summary of entries tagged health
-  release letter To my daughter to maria when date 2040-05-01
-  transfer custody to juan
-  default writing mode verbatim
-`;
+const policy = readFileSync(
+  path.join(__dirname, "policy", "sample-policy.txt"),
+  "utf8",
+);
 
 test("compiles permissions and preserves deny rules", () => {
   const result = compilePolicy(policy, [
@@ -94,6 +90,13 @@ test("rejects unknown protocol and custody people when registry validation is en
     {},
     { knownPeople },
   )).toThrow('Line 2: unknown person "stranger" in custody transfer');
+
+  expect(() => compilePolicy(
+    `protocol maria:\n  may see existence of entries mentioning stranger`,
+    [],
+    {},
+    { knownPeople },
+  )).toThrow('Line 2: unknown person "stranger" in mention condition');
 });
 
 test("rejects letter recipients that do not match the protocol", () => {
