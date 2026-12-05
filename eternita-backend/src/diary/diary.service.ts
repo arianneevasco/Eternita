@@ -1,4 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { AccessDenied } from "../common/access-denied";
 import { getDb } from "../config/firebase";
 import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
 import { PolicyStorageService } from "../policy/policy-storage.service";
@@ -595,17 +596,17 @@ export class DiaryService {
     const entry = await this.getEntry(ownerUid, entryId);
 
     if (!entry) {
-      return safeRefusal("Entry not available.");
+      throw new AccessDenied("Entry not available.");
     }
 
     if (requesterUid !== ownerUid && entry.isHidden) {
-      return safeRefusal("Entry not available.");
+      throw new AccessDenied("Entry not available.");
     }
 
     const isLetterEntry = entry.entryType === "LETTERENTRY";
     if (isLetterEntry && requesterUid !== ownerUid &&
       (entry.recipientId !== requesterUid || entry.isDraft === true || entry.isHidden === true)) {
-      return safeRefusal("Entry not available.");
+      throw new AccessDenied("Entry not available.");
     }
 
     let legacyGrant = { active: true, released: false };
@@ -617,7 +618,7 @@ export class DiaryService {
         ? await service.getLegacyGrantState(requesterUid, ownerUid) as { active: boolean; released: boolean }
         : { active: (await this.legacyService.getActiveLegacyGrant(requesterUid, ownerUid)).active, released: false };
       if (!legacyGrant.active) {
-        return safeRefusal("Entry not available.");
+        throw new AccessDenied("Entry not available.");
       }
     }
 
@@ -625,7 +626,7 @@ export class DiaryService {
       ? isLetterReleaseDateReached(entry.releaseDate, undefined, this.clock)
       : isReleaseDateReached(entry.releaseDate);
     if (requesterUid !== ownerUid && !releaseReached) {
-      return safeRefusal("Entry is not available yet.");
+      throw new AccessDenied("Entry is not available yet.");
     }
 
     const decision = requesterUid === ownerUid
@@ -647,7 +648,7 @@ export class DiaryService {
         });
 
     if (!decision.allowed) {
-      return safeRefusal(decision.reason);
+      throw new AccessDenied(decision.reason);
     }
 
     if (requestedAccess === "existence") {
@@ -673,12 +674,6 @@ export class DiaryService {
   }
 }
 
-function safeRefusal(message: string) {
-  return {
-    accessGranted: false,
-    message,
-  };
-}
 
 function asDate(value: unknown): Date | null {
   if (value instanceof Date) {

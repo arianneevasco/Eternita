@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { Timestamp } from "firebase-admin/firestore";
+import { AccessDenied } from "../src/common/access-denied";
 
 jest.mock("@nestjs/common", () => {
   const decorator = () => () => undefined;
@@ -243,8 +244,9 @@ describe("legacy diary access gate", () => {
     expect(ownerResult.accessGranted).toBe(true);
     expect(legacyService.getActiveLegacyGrant).not.toHaveBeenCalled();
 
-    const recipientResult = await diary.getEntryForViewer("requester", "owner", "entry-1", "full");
-    expect(recipientResult.accessGranted).toBe(false);
+    await expect(
+      diary.getEntryForViewer("requester", "owner", "entry-1", "full"),
+    ).rejects.toBeInstanceOf(AccessDenied);
     expect(policyEvaluation.evaluateAccess).not.toHaveBeenCalled();
   });
 
