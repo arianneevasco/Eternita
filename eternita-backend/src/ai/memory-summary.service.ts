@@ -10,6 +10,7 @@ import { GeminiService, type MemorySummaryKind } from "./gemini.service";
 import { GEMINI_MODEL_ID } from "./gemini.config";
 import { selectMonthlyEntries } from "./memory-summary-selection";
 import { getManilaMonthPeriod, getManilaWeekPeriod, type SummaryPeriod } from "./memory-summary-period";
+import { assertFirestoreChainValid } from "../diary/chain-integrity";
 
 export { getManilaMonthPeriod, getManilaWeekPeriod } from "./memory-summary-period";
 export { selectMonthlyEntries } from "./memory-summary-selection";
@@ -55,6 +56,7 @@ export class MemorySummaryService {
       if (!ownerSnapshot.exists || ownerSnapshot.data()?.role !== "owner") {
         return this.nothing(requesterUid, operation, period, startedAt, scanSize);
       }
+      await assertFirestoreChainValid(ownerUid);
 
       let released = false;
       if (requesterUid !== ownerUid) {
@@ -85,7 +87,6 @@ export class MemorySummaryService {
       };
     } catch (error) {
       await this.writeLog(requesterUid, operation, selected, GEMINI_MODEL_ID, "error", period, startedAt, scanSize, undefined, error);
-      console.error("GEMINI SUMMARY ERROR:", error);
       return {
         summary: SUMMARY_ERROR,
         status: "error" as const,

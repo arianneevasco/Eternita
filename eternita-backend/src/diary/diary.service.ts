@@ -11,6 +11,7 @@ import { calculateEntryHash } from "./entry-hash";
 import { LegacyService } from "../legacy/legacy.service";
 import { MoodCalendarQueryDto } from "./mood-calendar-query.dto";
 import { getWritingModeStrategy, isWritingMode, resolveWritingMode } from "../pipeline/writing-modes";
+import { assertFirestoreChainValid, verifyFirestoreChain } from "./chain-integrity";
 
 @Injectable()
 export class DiaryService {
@@ -507,84 +508,7 @@ export class DiaryService {
   }
 
   async verifyChain(ownerUid: string) {
-    const snapshot = await this.db
-      .collection("users")
-      .doc(ownerUid)
-      .collection("entries")
-      .where("isDraft", "==", false)
-      .get();
-    const entries: Array<Record<string, any>> = snapshot.docs
-      .map((document) => ({
-        entryId: document.id,
-        ...(document.data() as Record<string, any>),
-      }))
-      .sort((left: Record<string, any>, right: Record<string, any>) =>
-        (left.sequence ?? 0) - (right.sequence ?? 0),
-      );
-
-    let previousHash = "GENESIS";
-
-    for (let index = 0; index < entries.length; index += 1) {
-      const entry = entries[index];
-      const expectedSequence = index + 1;
-
-      if (entry.sequence !== expectedSequence) {
-        return {
-          isValid: false,
-          brokenAtEntryId: entry.entryId,
-          reason: "Published entry sequence is broken.",
-        };
-      }
-
-      if (entry.previousHash !== previousHash) {
-        return {
-          isValid: false,
-          brokenAtEntryId: entry.entryId,
-          reason: "Published entry previous hash is broken.",
-        };
-      }
-
-      const publishedAt = asDate(entry.publishedAt);
-      if (!publishedAt) {
-        return {
-          isValid: false,
-          brokenAtEntryId: entry.entryId,
-          reason: "Published entry has no valid publication date.",
-        };
-      }
-
-      const expectedFinalText = isWritingMode(entry.writingMode)
-        ? getWritingModeStrategy(entry.writingMode).apply(entry.originalText).finalText
-        : entry.originalText;
-      if ((entry.finalText ?? entry.originalText) !== expectedFinalText) {
-        return {
-          isValid: false,
-          brokenAtEntryId: entry.entryId,
-          reason: "Published entry mode output does not match its original text.",
-        };
-      }
-
-      const expectedHash = calculateEntryHash({
-        previousHash,
-        ownerUid,
-        entryId: entry.entryId,
-        title: entry.title,
-        content: entry.originalText ?? entry.finalText,
-        publishedAt,
-      });
-
-      if (entry.entryHash !== expectedHash) {
-        return {
-          isValid: false,
-          brokenAtEntryId: entry.entryId,
-          reason: "Published entry hash does not match its content.",
-        };
-      }
-
-      previousHash = entry.entryHash;
-    }
-
-    return { isValid: true, brokenAtEntryId: null, reason: null };
+    return verifyFirestoreChain(ownerUid);
   }
 
   async getEntryForViewer(
@@ -593,6 +517,7 @@ export class DiaryService {
     entryId: string,
     requestedAccess: "existence" | "summary" | "full",
   ) {
+    await assertFirestoreChainValid(ownerUid);
     const entry = await this.getEntry(ownerUid, entryId);
 
     if (!entry) {
@@ -674,23 +599,6 @@ export class DiaryService {
   }
 }
 
-
-function asDate(value: unknown): Date | null {
-  if (value instanceof Date) {
-    return value;
-  }
-
-  if (
-    value &&
-    typeof value === "object" &&
-    "toDate" in value &&
-    typeof value.toDate === "function"
-  ) {
-    return value.toDate();
-  }
-
-  return null;
-}
 
 function serializeTimestamp(value: unknown): string | null {
   if (value instanceof Date) return value.toISOString();
