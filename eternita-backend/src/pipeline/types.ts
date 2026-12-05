@@ -12,10 +12,13 @@ export interface DiffChange {
 
 export interface ProcessedEntry {
     id: string;
+    writingMode: import("../policy/ast").WritingMode;
     originalText: string;
     normalizedText: string;
     names: readonly string[];
     topics: readonly string[];
     correctedText: string;
+    finalText: string;
+    suggestedText?: string;
     diff: readonly DiffChange[];
 }

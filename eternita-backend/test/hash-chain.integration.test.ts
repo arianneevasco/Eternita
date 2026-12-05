@@ -84,6 +84,76 @@ jest.setTimeout(30_000);
     expect((await app.get(DiaryService).verifyChain(ownerUid)).isValid).toBe(true);
   });
 
+  it("applies each writing mode while storing and hashing original text", async () => {
+    const { calculateEntryHash } = await import("../src/diary/entry-hash");
+    const originalText = "  maria   visited  baguio .  ";
+    const cases = [
+      { mode: "verbatim", finalText: originalText },
+      { mode: "lightfix", finalText: "Maria visited baguio." },
+      { mode: "review", finalText: originalText },
+    ] as const;
+
+    for (const { mode, finalText } of cases) {
+      const ownerUid = unique(`owner-${mode}`);
+      const created = await request(app.getHttpServer()).post("/entries")
+        .set("x-test-uid", ownerUid)
+        .send({ ...entryBody(), originalText, writingMode: mode })
+        .expect(201);
+
+      expect(created.body.originalText).toBe(originalText);
+      expect(created.body.finalText).toBe(finalText);
+      expect(created.body).not.toHaveProperty("suggestedText");
+
+      await request(app.getHttpServer()).post(`/entries/${created.body.entryId}/publish`)
+        .set("x-test-uid", ownerUid).expect(201);
+
+      const stored = await getDb().collection("users").doc(ownerUid)
+        .collection("entries").doc(created.body.entryId).get();
+      const data = stored.data()!;
+      expect(data.originalText).toBe(originalText);
+      expect(data.finalText).toBe(finalText);
+      expect(data.entryHash).toBe(calculateEntryHash({
+        previousHash: "GENESIS",
+        ownerUid,
+        entryId: created.body.entryId,
+        title: data.title,
+        content: originalText,
+        publishedAt: data.publishedAt.toDate(),
+      }));
+      expect((await app.get(DiaryService).verifyChain(ownerUid)).isValid).toBe(true);
+    }
+  });
+
+  it("uses the owner policy default, honors a request override, and falls back without a policy", async () => {
+    const policyOwner = unique("owner-policy-mode");
+    await getDb().collection("users").doc(policyOwner).collection("policies").doc("active")
+      .set({ status: "active", createdAt: new Date(), compiledPolicy: { defaultMode: "lightfix" } });
+
+    const originalText = "  maria visited baguio  ";
+    const { writingMode: _defaultMode, ...requestWithoutMode } = entryBody();
+    const policyDefault = await request(app.getHttpServer()).post("/entries")
+      .set("x-test-uid", policyOwner)
+      .send({ ...requestWithoutMode, originalText })
+      .expect(201);
+    expect(policyDefault.body.writingMode).toBe("lightfix");
+    expect(policyDefault.body.finalText).toBe("Maria visited baguio.");
+
+    const override = await request(app.getHttpServer()).post("/entries")
+      .set("x-test-uid", policyOwner)
+      .send({ ...entryBody(), originalText, writingMode: "review" })
+      .expect(201);
+    expect(override.body.writingMode).toBe("review");
+    expect(override.body.finalText).toBe(originalText);
+
+    const noPolicyOwner = unique("owner-no-policy");
+    const fallback = await request(app.getHttpServer()).post("/entries")
+      .set("x-test-uid", noPolicyOwner)
+      .send({ ...requestWithoutMode, originalText })
+      .expect(201);
+    expect(fallback.body.writingMode).toBe("verbatim");
+    expect(fallback.body.finalText).toBe(originalText);
+  });
+
   it("detects tampering, missing links, and reordered entries", async () => {
     const ownerUid = unique("owner");
     const first = await request(app.getHttpServer()).post("/entries").set("x-test-uid", ownerUid).send(entryBody()).expect(201);
@@ -96,7 +166,10 @@ jest.setTimeout(30_000);
     await entries.doc(first.body.entryId).update({ finalText: "tampered" });
     expect((await app.get(DiaryService).verifyChain(ownerUid)).isValid).toBe(false);
 
-    await entries.doc(first.body.entryId).update({ finalText: "Chain content", previousHash: "broken" });
+    await entries.doc(first.body.entryId).update({ finalText: "Chain content", originalText: "tampered" });
+    expect((await app.get(DiaryService).verifyChain(ownerUid)).isValid).toBe(false);
+
+    await entries.doc(first.body.entryId).update({ originalText: "Chain content", previousHash: "broken" });
     expect((await app.get(DiaryService).verifyChain(ownerUid)).isValid).toBe(false);
 
     const secondSnapshot = await entries.doc(second.body.entryId).get();

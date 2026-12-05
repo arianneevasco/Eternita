@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { WRITING_MODES } from "../policy/ast";
 
 export const entryContentSchema = z.object({
   title: z.string().min(1).max(200),
@@ -12,7 +13,7 @@ export const entryContentSchema = z.object({
   tags: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,30}$/)).default([]),
   isFavorite: z.boolean().default(false),
   isDraft: z.boolean().default(true),
-  writingMode: z.enum(["verbatim", "lightfix", "review"]).default("verbatim"),
+  writingMode: z.enum(WRITING_MODES).optional(),
 });
 
 export type EntryContent = z.infer<typeof entryContentSchema>;

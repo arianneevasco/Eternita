@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { getDb } from "../config/firebase";
 import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
+import { PolicyStorageService } from "../policy/policy-storage.service";
 import { CreateEntryDto, EditEntryDto, FutureMessageDto, EditFutureMessageDto } from "./dto";
 import { isReleaseDateReached } from "./release-date";
 import { isLetterReleaseDateReached, LETTER_RELEASE_CLOCK } from "./letter-release-date";
@@ -8,6 +9,7 @@ import { Inject } from "@nestjs/common";
 import { calculateEntryHash } from "./entry-hash";
 import { LegacyService } from "../legacy/legacy.service";
 import { MoodCalendarQueryDto } from "./mood-calendar-query.dto";
+import { getWritingModeStrategy, isWritingMode, resolveWritingMode } from "../pipeline/writing-modes";
 
 @Injectable()
 export class DiaryService {
@@ -15,6 +17,7 @@ export class DiaryService {
     private readonly policyEvaluation: PolicyEvaluationService,
     private readonly legacyService: LegacyService,
     @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
+    @Inject(PolicyStorageService) private readonly policyStorage?: PolicyStorageService,
   ) {}
 
   private get db() {
@@ -50,6 +53,11 @@ export class DiaryService {
   }
 
   async createEntry(ownerUid: string, dto: CreateEntryDto) {
+    const writingMode = await resolveWritingMode(dto.writingMode, async () => {
+      const policy = await this.policyStorage?.getActivePolicy(ownerUid);
+      return (policy as { compiledPolicy?: { defaultMode?: unknown } } | null)?.compiledPolicy?.defaultMode;
+    });
+    const modeResult = getWritingModeStrategy(writingMode).apply(dto.originalText);
     const entryReference = this.db
       .collection("users")
       .doc(ownerUid)
@@ -95,11 +103,12 @@ export class DiaryService {
         entryId: entryReference.id,
         ownerUid,
         ...dto,
+        writingMode,
         isFavorite: false,
         people: dto.people ?? [],
         tags: dto.tags ?? [],
         isDraft,
-        finalText: dto.originalText,
+        finalText: modeResult.finalText,
         isHidden: false,
         currentVersion: 1,
         previousHash,
@@ -285,6 +294,12 @@ export class DiaryService {
         throw new ConflictException("Published entries cannot be edited because that would invalidate the hash chain.");
       }
 
+      const originalText = dto.originalText ?? currentEntry.originalText;
+      const writingMode = dto.writingMode ?? (isWritingMode(currentEntry.writingMode)
+        ? currentEntry.writingMode
+        : "verbatim");
+      const modeResult = getWritingModeStrategy(writingMode).apply(originalText);
+
       const nextVersion = (currentEntry.currentVersion ?? 1) + 1;
       const now = new Date();
       if (currentEntry.entryType === "LETTERENTRY") {
@@ -311,7 +326,8 @@ export class DiaryService {
       });
       transaction.update(entryReference, {
         ...dto,
-        finalText: dto.originalText ?? currentEntry.finalText ?? currentEntry.originalText,
+        writingMode,
+        finalText: modeResult.finalText,
         currentVersion: nextVersion,
         updatedAt: now,
       });
@@ -432,7 +448,9 @@ export class DiaryService {
         const previousHash = lastEntry?.entryHash ?? "GENESIS";
         const sequence = (lastEntry?.sequence ?? ownerSnapshot.data()?.lastSeq ?? 0) + 1;
         const publishedAt = new Date();
-        const content = entry.finalText ?? entry.originalText;
+        // The chain commits to the owner's original text; processed mode output
+        // remains separately stored in finalText and never replaces that input.
+        const content = entry.originalText ?? entry.finalText;
         const entryHash = calculateEntryHash({
           previousHash,
           ownerUid,
@@ -534,12 +552,23 @@ export class DiaryService {
         };
       }
 
+      const expectedFinalText = isWritingMode(entry.writingMode)
+        ? getWritingModeStrategy(entry.writingMode).apply(entry.originalText).finalText
+        : entry.originalText;
+      if ((entry.finalText ?? entry.originalText) !== expectedFinalText) {
+        return {
+          isValid: false,
+          brokenAtEntryId: entry.entryId,
+          reason: "Published entry mode output does not match its original text.",
+        };
+      }
+
       const expectedHash = calculateEntryHash({
         previousHash,
         ownerUid,
         entryId: entry.entryId,
         title: entry.title,
-        content: entry.finalText ?? entry.originalText,
+        content: entry.originalText ?? entry.finalText,
         publishedAt,
       });
 
