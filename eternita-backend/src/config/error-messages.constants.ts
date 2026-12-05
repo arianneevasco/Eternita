@@ -1,5 +1,5 @@
 export const CLIENT_MESSAGES = {
-  ACCESS_DENIED: 'TODO_APPROVED_TEXT',
-  AMBIGUOUS_NAME_OWNER: 'TODO_APPROVED_TEXT',
-  POLICY_SYNTAX_OWNER: 'TODO_APPROVED_TEXT',
+  ACCESS_DENIED: 'This entry is not available.',
+  AMBIGUOUS_NAME_OWNER: 'This name matches more than one person. Please clarify.',
+  POLICY_SYNTAX_OWNER: 'The policy could not be processed. Please check its format.',
 } as const;
