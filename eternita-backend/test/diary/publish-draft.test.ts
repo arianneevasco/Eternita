@@ -22,6 +22,7 @@ const mockTx: any = { get: jest.fn(), update: jest.fn(), create: jest.fn(), set:
 const mockQ: any = {};
 for (const m of ["doc", "collection", "where", "orderBy", "limit"]) mockQ[m] = jest.fn(() => mockQ);
 mockQ.parent = mockQ;
+mockQ.update = jest.fn();
 mockQ.get = jest.fn();
 mockQ.id = "activity1";
 
@@ -289,6 +290,61 @@ describe("createEntry", () => {
     expect(activityCall).toBeTruthy();
     expect(activityCall[1]).toMatchObject({ ownerUid: "alice", actorUid: "alice", recipientId: "r1" });
     expect(JSON.stringify(activityCall[1])).not.toMatch(/private letter text/);
+  });
+});
+
+describe("setFavorite and hideEntry", () => {
+  it("setFavorite throws Forbidden for a non-owner", async () => {
+    await expect(service().setFavorite("bob", "alice", "e1", true))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("setFavorite throws NotFound when the entry does not exist", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
+    await expect(service().setFavorite("alice", "alice", "e1", true))
+      .rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("setFavorite updates the entry and returns the new value", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: true, data: () => ({}) });
+
+    const result = await service().setFavorite("alice", "alice", "e1", true);
+
+    expect(result).toEqual({ entryId: "e1", isFavorite: true });
+    expect(mockQ.update).toHaveBeenCalledWith(expect.objectContaining({ isFavorite: true }));
+  });
+
+  it("hideEntry throws Forbidden for a non-owner", async () => {
+    await expect(service().hideEntry("bob", "alice", "e1"))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("hideEntry throws NotFound when the entry does not exist", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
+    await expect(service().hideEntry("alice", "alice", "e1"))
+      .rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("hideEntry updates a diary entry directly", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: true, data: () => ({ entryType: "DIARYENTRY" }) });
+
+    const result = await service().hideEntry("alice", "alice", "e1");
+
+    expect(result).toEqual({ entryId: "e1", isHidden: true });
+    expect(mockQ.update).toHaveBeenCalledWith(expect.objectContaining({ isHidden: true }));
+    expect(mockTx.create).not.toHaveBeenCalled();
+  });
+
+  it("hideEntry uses a transaction and writes an activity record for a letter", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: true, data: () => ({ entryType: "LETTERENTRY" }) });
+
+    const result = await service().hideEntry("alice", "alice", "e1");
+
+    expect(result).toEqual({ entryId: "e1", isHidden: true });
+    expect(mockTx.update).toHaveBeenCalledWith(mockQ, expect.objectContaining({ isHidden: true }));
+    const activityCall = mockTx.create.mock.calls.find(([, data]: any[]) => data?.action === "futureMessageHidden");
+    expect(activityCall).toBeTruthy();
+    expect(activityCall[1]).toMatchObject({ ownerUid: "alice", actorUid: "alice", entryId: "e1" });
   });
 });
 
