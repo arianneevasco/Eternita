@@ -220,3 +220,75 @@ describe("editEntry", () => {
   });
 });
 
+describe("createEntry", () => {
+  it("creates a draft with GENESIS hash and no sequence", async () => {
+    const result = await service().createEntry("alice", {
+      title: "t",
+      originalText: "hello",
+    } as any);
+
+    expect(result).toMatchObject({
+      ownerUid: "alice",
+      isDraft: true,
+      previousHash: "GENESIS",
+      entryHash: "GENESIS",
+      currentVersion: 1,
+    });
+    expect(result.sequence).toBeUndefined();
+    expect(result.publishedAt).toBeUndefined();
+    expect(mockTx.create).toHaveBeenCalledTimes(1);
+    expect(mockTx.set).not.toHaveBeenCalled();
+  });
+
+  it("creates a published entry linked to the previous chain entry", async () => {
+    mockTx.get
+      .mockResolvedValueOnce({ exists: true, data: () => ({ lastSeq: 5 }) })
+      .mockResolvedValueOnce({ empty: false, docs: [{ data: () => ({ entryHash: "PREV", sequence: 5 }) }] });
+
+    const result = await service().createEntry("alice", {
+      title: "t",
+      originalText: "hello",
+      isDraft: false,
+    } as any);
+
+    expect(result).toMatchObject({
+      isDraft: false,
+      previousHash: "PREV",
+      entryHash: "HASH",
+      sequence: 6,
+    });
+    expect(result.publishedAt).toBeDefined();
+    expect(mockTx.set).toHaveBeenCalledWith(mockQ, { lastSeq: 6, lastHash: "HASH" }, { merge: true });
+  });
+
+  it("throws Conflict for a duplicate letter title and recipient", async () => {
+    mockTx.get
+      .mockResolvedValueOnce({ docs: [{ id: "other" }] });
+
+    await expect(service().createEntry("alice", {
+      title: "Letter",
+      originalText: "hello",
+      entryType: "LETTERENTRY",
+      recipientId: "r1",
+    } as any)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("creates an activity record for a letter without storing entry content", async () => {
+    mockTx.get
+      .mockResolvedValueOnce({ docs: [] })
+      .mockResolvedValueOnce({ docs: [] });
+
+    const result = await service().createEntry("alice", {
+      title: "Letter",
+      originalText: "private letter text",
+      entryType: "LETTERENTRY",
+      recipientId: "r1",
+    } as any);
+
+    const activityCall = mockTx.create.mock.calls.find(([, data]: [any, any]) => data?.action === "futureMessageCreated");
+    expect(activityCall).toBeTruthy();
+    expect(activityCall[1]).toMatchObject({ ownerUid: "alice", actorUid: "alice", recipientId: "r1" });
+    expect(JSON.stringify(activityCall[1])).not.toMatch(/private letter text/);
+  });
+});
+
