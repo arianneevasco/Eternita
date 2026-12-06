@@ -8,6 +8,11 @@ jest.mock("@nestjs/common", () => ({
   NotFoundException: class extends Error {},
 }));
 
+jest.mock("../../src/diary/chain-integrity", () => ({
+  CHAIN_INTEGRITY: "CHAIN_INTEGRITY",
+  verifyFirestoreChain: jest.fn(),
+}));
+
 jest.mock("../../src/config/firebase", () => ({
   getDb: () => ({}),
 }));
@@ -27,6 +32,7 @@ jest.mock("../../src/legacy/legacy.service", () => ({
 import { DiaryService } from "../../src/diary/diary.service";
 import { AccessDenied } from "../../src/common/access-denied";
 import { ForbiddenException } from "@nestjs/common";
+import { verifyFirestoreChain } from "../../src/diary/chain-integrity";
 
 const policyEvaluation: any = { evaluateAccess: jest.fn() };
 const legacyService: any = {
@@ -111,6 +117,30 @@ describe("getEntryForViewer denials", () => {
     });
     await (service as any).getEntryForViewer("recipient", "owner", "e1", "full");
     expect(policyEvaluation.evaluateAccess).toHaveBeenCalled();
+  });
+
+  it("returns existence-only access without entry content", async () => {
+    const service = makeService();
+    (service as any).getEntry = jest.fn(async () => entry({ title: "Private", finalText: "secret" }));
+
+    await expect((service as any).getEntryForViewer("owner", "owner", "e1", "existence"))
+      .resolves.toEqual({ accessGranted: true, exists: true });
+  });
+
+  it("returns only the summary at summary access level", async () => {
+    const service = makeService();
+    (service as any).getEntry = jest.fn(async () => entry({ summary: "A short summary", finalText: "secret" }));
+
+    await expect((service as any).getEntryForViewer("owner", "owner", "e1", "summary"))
+      .resolves.toEqual({ accessGranted: true, summary: "A short summary" });
+  });
+});
+
+describe("verifyChain", () => {
+  it("delegates chain verification for the owner", async () => {
+    (verifyFirestoreChain as any).mockResolvedValue({ isValid: true });
+    await expect(makeService().verifyChain("alice")).resolves.toEqual({ isValid: true });
+    expect(verifyFirestoreChain).toHaveBeenCalledWith("alice");
   });
 });
 
