@@ -1,4 +1,6 @@
-import { describe, expect, it, jest } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
+
+let mockOwnerExists = true;
 
 jest.mock("@nestjs/common", () => {
   const decorator = () => () => undefined;
@@ -27,7 +29,7 @@ jest.mock("../../src/ai/gemini-runtime", () => ({ GeminiServiceError: class exte
 jest.mock("../../src/config/firebase", () => ({
   getDb: () => ({
     collection: () => ({
-      doc: () => ({ get: async () => ({ exists: true, data: () => ({ role: "owner" }) }) }),
+      doc: () => ({ get: async () => ({ exists: mockOwnerExists, data: () => ({ role: "owner" }) }) }),
     }),
   }),
 }));
@@ -74,7 +76,7 @@ const ask = (c: AiController, question: string, uid = "recipient") =>
 
 describe("six demo cases through AiController", () => {
   it("1. 'about me' returns a count and no content", async () => {
-    const { controller } = build({
+    const { controller, gemini } = build({
       search: () => ({ permittedEntries: [entry(), entry({ entryId: "e2" })], scannedCount: 5 }),
     });
     const res = await ask(controller, "Did he ever write about me?");
@@ -82,6 +84,7 @@ describe("six demo cases through AiController", () => {
     expect(res.answer).toBe("There are 2 permitted entries about you.");
     expect(res.citations).toEqual([]);
     expect(res.selectedEntryIds).toEqual([]);
+    expect(gemini.answerQuestion).not.toHaveBeenCalled();
   });
 
   it("2. family question returns a cited answer with dates", async () => {
@@ -101,6 +104,8 @@ describe("six demo cases through AiController", () => {
     const res = await ask(controller, "Can I read his letter?");
     expect(res.status).toBe("denied");
     expect(res.answer).toBe("This letter opens on 2040-05-01.");
+    expect(res.answer).not.toContain("Letter to my son");
+    expect(res.answer).not.toContain("Dear son");
     expect(res.selectedEntryIds).toEqual([]);
     expect(gemini.answerQuestion).not.toHaveBeenCalled();
   });
@@ -117,15 +122,38 @@ describe("six demo cases through AiController", () => {
     expect(res.answer).toBe("Dear son, exact words.");
   });
 
-  it("5 and 6. every denial path returns the identical neutral reply", async () => {
+  it("5. not permitted returns the neutral reply", async () => {
     const noGrant = await ask(build({ grantActive: false }).controller, "What did he write about money?");
-    const nothingPermitted = await ask(build({ search: () => ({ permittedEntries: [], scannedCount: 4 }) }).controller, "What did he write about money?");
-    const noAboutMe = await ask(build({ search: () => ({ permittedEntries: [], scannedCount: 4 }) }).controller, "Did he ever write about me?");
+    const nothingPermitted = await ask(
+      build({ search: () => ({ permittedEntries: [], scannedCount: 4 }) }).controller,
+      "What did he write about money?",
+    );
 
     expect(noGrant.answer).toBe(NEUTRAL);
+    expect(noGrant.status).toBe("denied");
     expect(nothingPermitted).toEqual(noGrant);
-    expect(noAboutMe).toEqual(noGrant);
     expect(noGrant.citations).toEqual([]);
     expect(noGrant.selectedEntryIds).toEqual([]);
+  });
+
+  it("6. no protocol and not permitted give identical replies", async () => {
+    const { controller: c1, gemini } = build({ grantActive: false });
+    const notPermitted = await ask(c1, "Did he ever write about me?");
+    const noProtocol = await ask(
+      build({ search: () => ({ permittedEntries: [], scannedCount: 4 }) }).controller,
+      "Did he ever write about me?",
+    );
+    expect(noProtocol).toEqual(notPermitted);
+    expect(JSON.stringify(noProtocol)).not.toMatch(/Family dinner|e1/);
+    expect(gemini.answerQuestion).not.toHaveBeenCalled();
+  });
+
+  afterEach(() => { mockOwnerExists = true; });
+
+  it("unknown owner is indistinguishable from not permitted", async () => {
+    const baseline = await ask(build({ grantActive: false }).controller, "What did he write about money?");
+    mockOwnerExists = false;
+    const unknown = await ask(build().controller, "What did he write about money?");
+    expect(unknown).toEqual(baseline);
   });
 });
