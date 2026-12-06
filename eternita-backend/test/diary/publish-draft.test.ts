@@ -274,6 +274,21 @@ describe("createEntry", () => {
     } as any)).rejects.toBeInstanceOf(ConflictException);
   });
 
+  it("throws Conflict for a matching active Letter of Wishes recipient", async () => {
+    const itemRef = { collection: () => ({ doc: () => mockQ }) };
+    mockTx.get
+      .mockResolvedValueOnce({ docs: [] })
+      .mockResolvedValueOnce({ docs: [{ ref: itemRef }] })
+      .mockResolvedValueOnce({ exists: true, data: () => ({ active: true }) });
+
+    await expect(service().createEntry("alice", {
+      title: "Letter",
+      originalText: "hello",
+      entryType: "LETTERENTRY",
+      recipientId: "r1",
+    } as any)).rejects.toBeInstanceOf(ConflictException);
+  });
+
   it("creates an activity record for a letter without storing entry content", async () => {
     mockTx.get
       .mockResolvedValueOnce({ docs: [] })
@@ -345,6 +360,207 @@ describe("setFavorite and hideEntry", () => {
     const activityCall = mockTx.create.mock.calls.find(([, data]: any[]) => data?.action === "futureMessageHidden");
     expect(activityCall).toBeTruthy();
     expect(activityCall[1]).toMatchObject({ ownerUid: "alice", actorUid: "alice", entryId: "e1" });
+  });
+});
+
+describe("getEntry", () => {
+  it("returns null when the entry does not exist", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
+
+    const result = await service().getEntry("alice", "e1");
+
+    expect(result).toBeNull();
+  });
+
+  it("returns the entry with its id", async () => {
+    mockQ.get.mockResolvedValueOnce({
+      exists: true,
+      id: "e1",
+      data: () => ({ title: "Day 1", journal: "hello" }),
+    });
+
+    const result = await service().getEntry("alice", "e1");
+
+    expect(result).toEqual({ entryId: "e1", title: "Day 1", journal: "hello" });
+  });
+});
+
+describe("diary query helpers", () => {
+  it("lists visible entries and filters by journal when requested", async () => {
+    mockQ.get.mockResolvedValueOnce({
+      docs: [
+        { id: "e1", data: () => ({ journal: "Personal", isHidden: false }) },
+        { id: "e2", data: () => ({ journal: "Travel", isHidden: false }) },
+      ],
+    });
+
+    const result = await service().listEntries("alice", "Personal");
+
+    expect(result).toEqual([{ entryId: "e1", journal: "Personal", isHidden: false }]);
+  });
+
+  it("lists distinct non-empty journals", async () => {
+    mockQ.get.mockResolvedValueOnce({
+      docs: [
+        { id: "e1", data: () => ({ journal: "Personal" }) },
+        { id: "e2", data: () => ({ journal: "Personal" }) },
+        { id: "e3", data: () => ({ journal: "" }) },
+        { id: "e4", data: () => ({ journal: 42 }) },
+      ],
+    });
+
+    expect(await service().listJournals("alice")).toEqual({ journals: ["Personal"] });
+  });
+
+  it("groups valid mood entries by date and applies query filters", async () => {
+    const createdAt = new Date("2026-01-02T03:04:05.000Z");
+    mockQ.get.mockResolvedValueOnce({
+      docs: [
+        { id: "e1", data: () => ({ isHidden: false, entryDate: "2026-01-02", mood: 4, journal: "Personal", entryTime: "10:30", createdAt }) },
+        { id: "e2", data: () => ({ isHidden: false, entryDate: "2026-01-01", mood: 3, journal: "Personal" }) },
+        { id: "e3", data: () => ({ isHidden: true, entryDate: "2026-01-02", mood: 5, journal: "Personal" }) },
+        { id: "e4", data: () => ({ isHidden: false, entryDate: "invalid", mood: 2, journal: "Personal" }) },
+      ],
+    });
+
+    const result = await service().listMoodCalendar("alice", {
+      startDate: "2026-01-01",
+      endDate: "2026-01-02",
+      journal: "Personal",
+    } as any);
+
+    expect(result).toEqual({
+      days: [{
+        date: "2026-01-02",
+        entries: [{
+          entryId: "e1",
+          mood: 4,
+          journal: "Personal",
+          entryTime: "10:30",
+          createdAt: "2026-01-02T03:04:05.000Z",
+        }],
+      }, {
+        date: "2026-01-01",
+        entries: [{
+          entryId: "e2",
+          mood: 3,
+          journal: "Personal",
+          entryTime: null,
+          createdAt: null,
+        }],
+      }],
+      totalEntries: 2,
+    });
+  });
+
+  it("lists prior entries from the same month with serialized timestamps", async () => {
+    mockQ.get.mockResolvedValueOnce({
+      docs: [
+        { id: "e1", data: () => ({ isHidden: false, entryDate: "2025-01-02", title: "Earlier", mood: 4, createdAt: { toDate: () => new Date("2025-01-02T00:00:00.000Z") } }) },
+        { id: "e5", data: () => ({ isHidden: false, entryDate: "2024-01-02", title: "Oldest", createdAt: "2024-01-02T00:00:00.000Z" }) },
+        { id: "e2", data: () => ({ isHidden: false, entryDate: "2026-01-02", title: "Same year" }) },
+        { id: "e3", data: () => ({ isHidden: false, entryDate: "2024-02-02", title: "Different month" }) },
+        { id: "e4", data: () => ({ isHidden: true, entryDate: "2023-01-02", title: "Hidden" }) },
+      ],
+    });
+
+    const result = await service().listOnThisDay("alice", "2026-01-02");
+
+    expect(result).toEqual({
+      date: "2026-01-02",
+      entries: [{
+          entryId: "e1",
+          title: "Earlier",
+          entryDate: "2025-01-02",
+          entryTime: null,
+          journal: null,
+          mood: 4,
+          createdAt: "2025-01-02T00:00:00.000Z",
+        }, {
+          entryId: "e5",
+          title: "Oldest",
+          entryDate: "2024-01-02",
+          entryTime: null,
+          journal: null,
+          mood: null,
+          createdAt: "2024-01-02T00:00:00.000Z",
+        }],
+      totalEntries: 2,
+    });
+  });
+});
+
+describe("future message helpers", () => {
+  it("creates future messages as unreleased letter drafts", async () => {
+    const s: any = service();
+    s.createEntry = jest.fn(async (_ownerUid: string, dto: any) => dto);
+
+    const result = await s.createFutureMessage("alice", {
+      title: "Letter",
+      originalText: "hello",
+      isDraft: false,
+      entryType: "DIARYENTRY",
+      isReleased: true,
+    } as any);
+
+    expect(result).toMatchObject({ isDraft: true, entryType: "LETTERENTRY", isReleased: false });
+  });
+
+  it("lists future messages with their entry ids", async () => {
+    mockQ.get.mockResolvedValueOnce({
+      docs: [{ id: "e1", data: () => ({ title: "Letter", entryType: "LETTERENTRY" }) }],
+    });
+
+    expect(await service().listFutureMessages("alice")).toEqual([
+      { entryId: "e1", title: "Letter", entryType: "LETTERENTRY" },
+    ]);
+  });
+
+  it("rejects editing a missing or non-letter future message", async () => {
+    const s: any = service();
+    s.getEntry = jest.fn(async () => null);
+    await expect(s.editFutureMessage("alice", "e1", {})).rejects.toBeInstanceOf(NotFoundException);
+
+    s.getEntry = jest.fn(async () => ({ entryType: "DIARYENTRY" }));
+    await expect(s.editFutureMessage("alice", "e1", {})).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("delegates editing a letter future message to editEntry", async () => {
+    const s: any = service();
+    const dto = { title: "Updated" };
+    s.getEntry = jest.fn(async () => ({ entryType: "LETTERENTRY" }));
+    s.editEntry = jest.fn(async (...args: any[]) => args);
+
+    await expect(s.editFutureMessage("alice", "e1", dto)).resolves.toEqual(["alice", "alice", "e1", dto]);
+  });
+
+  it("rejects publishing a missing or non-letter future message", async () => {
+    const s: any = service();
+    s.getEntry = jest.fn(async () => null);
+    await expect(s.publishFutureMessage("alice", "e1")).rejects.toBeInstanceOf(NotFoundException);
+
+    s.getEntry = jest.fn(async () => ({ entryType: "DIARYENTRY" }));
+    await expect(s.publishFutureMessage("alice", "e1")).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("delegates publishing a letter future message to publishDraft", async () => {
+    const s: any = service();
+    s.getEntry = jest.fn(async () => ({ entryType: "LETTERENTRY" }));
+    s.publishDraft = jest.fn(async (...args: any[]) => args);
+
+    await expect(s.publishFutureMessage("alice", "e1")).resolves.toEqual(["alice", "alice", "e1"]);
+  });
+});
+
+describe("listVersions", () => {
+  it("returns version records with their document ids", async () => {
+    mockQ.get.mockResolvedValueOnce({
+      docs: [{ id: "v1", data: () => ({ version: 1, content: "hello" }) }],
+    });
+
+    expect(await service().listVersions("alice", "e1")).toEqual([
+      { versionId: "v1", version: 1, content: "hello" },
+    ]);
   });
 });
 
