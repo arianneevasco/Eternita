@@ -15,6 +15,7 @@ jest.mock("../../src/diary/entry-hash", () => ({
 import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { calculateEntryHash } from "../../src/diary/entry-hash";
 import { DiaryService } from "../../src/diary/diary.service";
+import { AccessDenied } from "../../src/common/access-denied";
 
 const hash: any = calculateEntryHash;
 
@@ -32,8 +33,18 @@ const mockDb: any = {
   runTransaction: (fn: any) => fn(mockTx),
 };
 
+const mockPolicyEvaluation: any = { evaluateAccess: jest.fn() };
+const mockLegacyService: any = { getLegacyGrantState: jest.fn(), getActiveLegacyGrant: jest.fn() };
+const mockChainIntegrity: any = { assertFirestoreChainValid: jest.fn() };
+
 const service = () => {
-  const s: any = new DiaryService(undefined as any, undefined as any, undefined as any);
+  const s: any = new DiaryService(
+    mockPolicyEvaluation,
+    mockLegacyService,
+    mockChainIntegrity,
+    () => new Date("2026-01-01T00:00:00.000Z"),
+    {} as any,
+  );
   Object.defineProperty(s, "db", { value: mockDb, configurable: true, writable: true });
   return s as DiaryService;
 };
@@ -561,6 +572,102 @@ describe("listVersions", () => {
     expect(await service().listVersions("alice", "e1")).toEqual([
       { versionId: "v1", version: 1, content: "hello" },
     ]);
+  });
+});
+
+describe("getEntryForViewer", () => {
+  const baseEntry = {
+    entryId: "e1",
+    entryType: "DIARYENTRY",
+    isHidden: false,
+    releaseDate: "2020-01-01",
+    title: "Day 1",
+    people: [],
+    tags: [],
+    summary: "A summary",
+  };
+
+  beforeEach(() => {
+    mockChainIntegrity.assertFirestoreChainValid.mockResolvedValue(undefined);
+    mockLegacyService.getLegacyGrantState = jest.fn(async () => ({ active: true, released: false }));
+    mockPolicyEvaluation.evaluateAccess.mockResolvedValue({ allowed: true, reason: "ok" });
+  });
+
+  it("grants the owner full access without policy evaluation", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: true, id: "e1", data: () => baseEntry });
+
+    const result = await service().getEntryForViewer("alice", "alice", "e1", "full");
+
+    expect(result).toMatchObject({ accessGranted: true });
+    expect(mockPolicyEvaluation.evaluateAccess).not.toHaveBeenCalled();
+  });
+
+  it("throws AccessDenied when the entry does not exist", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
+
+    await expect(service().getEntryForViewer("alice", "alice", "e1", "full"))
+      .rejects.toBeInstanceOf(AccessDenied);
+  });
+
+  it("throws AccessDenied when a non-owner requests a hidden entry", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: true, id: "e1", data: () => ({ ...baseEntry, isHidden: true }) });
+
+    await expect(service().getEntryForViewer("bob", "alice", "e1", "full"))
+      .rejects.toBeInstanceOf(AccessDenied);
+  });
+
+  it("throws AccessDenied when a non-owner requests an unreleased letter draft", async () => {
+    mockQ.get.mockResolvedValueOnce({
+      exists: true,
+      id: "e1",
+      data: () => ({ ...baseEntry, entryType: "LETTERENTRY", isDraft: true, recipientId: "bob" }),
+    });
+
+    await expect(service().getEntryForViewer("bob", "alice", "e1", "full"))
+      .rejects.toBeInstanceOf(AccessDenied);
+  });
+
+  it("throws AccessDenied when the legacy grant is inactive", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: true, id: "e1", data: () => baseEntry });
+    mockLegacyService.getLegacyGrantState.mockResolvedValueOnce({ active: false, released: false });
+
+    await expect(service().getEntryForViewer("bob", "alice", "e1", "full"))
+      .rejects.toBeInstanceOf(AccessDenied);
+  });
+
+  it("throws AccessDenied when the release date has not been reached", async () => {
+    mockQ.get.mockResolvedValueOnce({
+      exists: true,
+      id: "e1",
+      data: () => ({ ...baseEntry, releaseDate: "2999-01-01" }),
+    });
+
+    await expect(service().getEntryForViewer("bob", "alice", "e1", "full"))
+      .rejects.toBeInstanceOf(AccessDenied);
+  });
+
+  it("throws AccessDenied when policy evaluation denies access", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: true, id: "e1", data: () => baseEntry });
+    mockPolicyEvaluation.evaluateAccess.mockResolvedValueOnce({ allowed: false, reason: "Policy denied" });
+
+    await expect(service().getEntryForViewer("bob", "alice", "e1", "full"))
+      .rejects.toBeInstanceOf(AccessDenied);
+  });
+
+  it("returns existence-only payload for existence access", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: true, id: "e1", data: () => baseEntry });
+
+    const result = await service().getEntryForViewer("bob", "alice", "e1", "existence");
+
+    expect(result).toEqual({ accessGranted: true, exists: true });
+  });
+
+  it("returns summary payload for summary access", async () => {
+    mockQ.get.mockResolvedValueOnce({ exists: true, id: "e1", data: () => baseEntry });
+
+    const result = await service().getEntryForViewer("bob", "alice", "e1", "summary");
+
+    expect(result).toEqual({ accessGranted: true, summary: "A summary" });
   });
 });
 
