@@ -22,7 +22,7 @@ async function main(): Promise<void> {
   try {
     const result = await new GeminiService().answerQuestion(
       "Reply with exactly GEMINI_VERIFICATION_OK.",
-      [],
+      async () => ({ output: {}, permittedEntries: [], scannedCount: 0 }),
     );
     const normalizedUsage = normalizeTokenUsage(result.tokenUsage);
 

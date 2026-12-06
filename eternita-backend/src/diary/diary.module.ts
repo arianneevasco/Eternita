@@ -17,5 +17,6 @@ import { chainIntegrityProvider } from "./chain-integrity";
     HashChainService,
     { provide: LETTER_RELEASE_CLOCK, useValue: () => new Date() },
   ],
+  exports: [DiaryService],
 })
 export class DiaryModule {}

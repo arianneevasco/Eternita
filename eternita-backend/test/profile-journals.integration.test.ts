@@ -76,6 +76,8 @@ jest.setTimeout(30_000);
       handle: "owner_handle",
       settings: { reminderTime: "07:30", autoLockMinutes: 15, darkMode: true },
     });
+    const profile = await request(app.getHttpServer()).get("/auth/me").set("x-test-uid", uid).expect(200);
+    expect(profile.body).toMatchObject({ deceased: false, deathConfirmedAt: null });
     const stored = (await getDb().collection("users").doc(uid).get()).data();
     expect(stored?.email).toBe("private@example.com");
     expect(stored?.role).toBe("owner");

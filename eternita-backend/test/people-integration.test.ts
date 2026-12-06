@@ -152,12 +152,16 @@ protocol recipient:
       .useFactory({ factory: () => new LegacyService(getDb()) })
       .overrideProvider((await import("../src/ai/gemini.service")).GeminiService)
       .useValue({
-        answerQuestion: async (question: string, entries: Array<{ entryId: string; content?: string }>) => {
+        answerQuestion: async (question: string, executeTool: (name: string, args: unknown) => Promise<any>) => {
+          const searched = await executeTool("search_entries", { query: question, limit: 20 });
+          const entries = searched.permittedEntries as Array<{ entryId: string; content?: string }>;
           geminiCalls.push({ question, entries });
           return {
           answer: "The permitted entry says so. [Visible title — visible]",
           modelName: "test-model",
           tokenUsage: undefined,
+          permittedEntries: entries,
+          scannedCount: searched.scannedCount,
           };
         },
         summarizeEntries: async (kind: string, entries: Array<{ entryId: string; accessLevel: string; content?: string }>) => {

@@ -88,7 +88,12 @@ jest.setTimeout(30_000);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(LegacyService).useFactory({ factory: () => new LegacyService(getDb()) })
       .overrideProvider(DeathVerificationService).useFactory({ factory: () => new DeathVerificationService(getDb()) })
-      .overrideProvider(GeminiService).useValue({ answerQuestion: async () => ({ answer: "[Family entry — family]", modelName: "test-model" }) })
+      .overrideProvider(GeminiService).useValue({
+        answerQuestion: async (_question: string, executeTool: (name: string, args: unknown) => Promise<any>) => {
+          const searched = await executeTool("search_entries", { limit: 20 });
+          return { answer: "[Family entry — family]", modelName: "test-model", permittedEntries: searched.permittedEntries, scannedCount: searched.scannedCount };
+        },
+      })
       .compile();
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
@@ -123,7 +128,7 @@ jest.setTimeout(30_000);
     await request(app.getHttpServer()).post("/legacy/death-reports").send({ ownerUid: owner }).expect(401);
   });
 
-  it("confirms after the delay, freezes policies, releases active grants, and preserves blocked grants", async () => {
+  it("confirms after the delay, exposes owner status, freezes policies, and releases active grants", async () => {
     const owner = uid("owner");
     const beneficiary = "recipient";
     const denied = uid("denied");
@@ -134,6 +139,8 @@ jest.setTimeout(30_000);
     await seedGrant(owner, pending, "pending");
     const policyId = await seedPolicy(owner);
     await seedEntry(owner, "visible");
+    await seedEntry(owner, "restricted", { tags: ["private"] });
+    await seedEntry(owner, "hidden", { isHidden: true });
     const report = await request(app.getHttpServer()).post("/legacy/death-reports")
       .set("x-test-uid", beneficiary).send({ ownerUid: owner }).expect(201);
 
@@ -145,10 +152,35 @@ jest.setTimeout(30_000);
     const grants = await db.collection("users").doc(owner).collection("legacyRequests").get();
     expect(reportSnapshot.data()?.status).toBe("confirmed");
     expect(ownerSnapshot.data()?.deceased).toBe(true);
+    expect(ownerSnapshot.data()?.deathConfirmedAt).toBeDefined();
     expect(policySnapshot.data()?.status).toBe("frozen");
+    expect(policySnapshot.data()?.frozenAt).toBeDefined();
     expect(grants.docs.find((doc) => doc.data().requesterUid === beneficiary)?.data().status).toBe("released");
     expect(grants.docs.find((doc) => doc.data().requesterUid === denied)?.data().status).toBe("denied");
     expect(grants.docs.find((doc) => doc.data().requesterUid === pending)?.data().status).toBe("pending");
+
+    const ownerProfile = await request(app.getHttpServer()).get("/auth/me")
+      .set("x-test-uid", owner).expect(200);
+    expect(ownerProfile.body).toMatchObject({
+      uid: owner,
+      role: "owner",
+      deceased: true,
+      deathConfirmedAt: ownerSnapshot.data()?.deathConfirmedAt.toDate().toISOString(),
+    });
+
+    const visibleEntry = await request(app.getHttpServer()).get("/entries/visible")
+      .query({ ownerUid: owner, access: "full" }).set("x-test-uid", beneficiary).expect(200);
+    const restrictedEntry = await request(app.getHttpServer()).get("/entries/restricted")
+      .query({ ownerUid: owner, access: "full" }).set("x-test-uid", beneficiary).expect(200);
+    const hiddenEntry = await request(app.getHttpServer()).get("/entries/hidden")
+      .query({ ownerUid: owner, access: "full" }).set("x-test-uid", beneficiary).expect(200);
+    expect(visibleEntry.body).toMatchObject({ accessGranted: true, content: "Private text" });
+    expect(restrictedEntry.body.accessGranted).toBe(false);
+    expect(hiddenEntry.body.accessGranted).toBe(false);
+
+    const ai = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", beneficiary)
+      .send({ ownerUid: owner, question: "What is visible?" }).expect(201);
+    expect(ai.body.selectedEntryIds).toEqual(["visible"]);
 
     await request(app.getHttpServer()).post("/policies")
       .set("x-test-uid", owner)
@@ -161,7 +193,9 @@ jest.setTimeout(30_000);
     const beneficiary = "recipient";
     await seedOwner(owner);
     await seedGrant(owner, beneficiary, "released");
-    await seedPolicy(owner);
+    const policyId = await seedPolicy(owner);
+    await getDb().collection("users").doc(owner).collection("policies").doc(policyId)
+      .update({ status: "frozen", frozenAt: new Date() });
     await seedEntry(owner, "visible");
     await seedEntry(owner, "hidden", { isHidden: true });
     await seedEntry(owner, "future", { releaseDate: new Date(Date.now() + 60_000).toISOString() });

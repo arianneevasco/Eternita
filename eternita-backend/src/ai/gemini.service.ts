@@ -1,8 +1,8 @@
-import { GoogleGenAI } from "@google/genai";
+import { FunctionCallingConfigMode, GoogleGenAI, type Content } from "@google/genai";
 import { Injectable } from "@nestjs/common";
-import type { PermittedEntry } from "./access-context";
 import { GEMINI_MODEL_ID } from "./gemini.config";
-import { buildGeminiPrompt } from "./gemini-prompt";
+import { AI_TOOL_DECLARATIONS, type AiToolExecution } from "./ai-tools.service";
+import type { PermittedEntry } from "./access-context";
 import {
   classifyGeminiError,
   extractGeminiResponse,
@@ -14,6 +14,11 @@ export interface GeminiAnswer {
   answer: string;
   modelName: string;
   tokenUsage?: unknown;
+}
+
+export interface GeminiToolAnswer extends GeminiAnswer {
+  permittedEntries: PermittedEntry[];
+  scannedCount: number;
 }
 
 export type MemorySummaryKind = "weekly" | "monthly" | "life-story";
@@ -36,11 +41,84 @@ export class GeminiService {
 
   async answerQuestion(
     question: string,
-    permittedEntries: PermittedEntry[],
-  ): Promise<GeminiAnswer> {
-    const prompt = buildGeminiPrompt(question, permittedEntries);
+    executeTool: (name: string, args: unknown) => Promise<AiToolExecution>,
+  ): Promise<GeminiToolAnswer> {
+    const contents: Content[] = [{
+      role: "user",
+      parts: [{ text: question }],
+    }];
+    const permittedById = new Map<string, PermittedEntry>();
+    let scannedCount = 0;
+    let toolCallCount = 0;
+    let requestPhase: "before_network" | "after_network" = "before_network";
 
-    return this.generate(prompt);
+    try {
+      for (let turn = 0; turn < 5; turn += 1) {
+        const request = this.getClient().models.generateContent({
+          model: GEMINI_MODEL_ID,
+          contents,
+          config: {
+            systemInstruction: [
+              "You answer questions about a private diary.",
+              "You have no direct access to the vault. Use only the provided tools to search, check access, or fetch entries.",
+              "Call search_entries before answering questions about diary records. Use get_entry only for IDs returned by search_entries or check_access.",
+              "Never claim diary facts unless returned by an authorized tool. Respect the returned accessLevel and cite factual claims using the exact citation returned by a tool.",
+              "If tools return no permitted records, say you cannot answer from available records.",
+            ].join(" "),
+            tools: [{ functionDeclarations: AI_TOOL_DECLARATIONS }],
+            toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.AUTO } },
+          },
+        });
+        requestPhase = "after_network";
+        const response = await withTimeout(request, 15_000);
+        const candidateContent = response.candidates?.[0]?.content;
+        const calls = (candidateContent?.parts ?? [])
+          .map((part) => part.functionCall)
+          .filter((call): call is NonNullable<typeof call> => Boolean(call));
+
+        if (calls.length === 0) {
+          const extracted = extractGeminiResponse(response);
+          return {
+            answer: permittedById.size > 0 ? extracted.answer : "I cannot answer because no permitted records are available.",
+            tokenUsage: extracted.tokenUsage,
+            modelName: GEMINI_MODEL_ID,
+            permittedEntries: [...permittedById.values()],
+            scannedCount,
+          };
+        }
+        if (!candidateContent || toolCallCount + calls.length > 12) {
+          throw new GeminiServiceError("GEMINI_INVALID_RESPONSE", "malformed_response");
+        }
+
+        contents.push(candidateContent);
+        const functionResponses: NonNullable<Content["parts"]> = [];
+        for (const call of calls) {
+          toolCallCount += 1;
+          const name = call.name ?? "";
+          let execution: AiToolExecution | undefined;
+          let output: Record<string, unknown>;
+          try {
+            execution = await executeTool(name, call.args ?? {});
+            output = execution.output;
+            scannedCount = Math.max(scannedCount, execution.scannedCount);
+            for (const entry of execution.permittedEntries) permittedById.set(entry.entryId, entry);
+          } catch {
+            output = { error: "This operation is unavailable." };
+          }
+          functionResponses.push({
+            functionResponse: {
+              name: name || "unknown_tool",
+              ...(call.id ? { id: call.id } : {}),
+              response: { output },
+            },
+          });
+        }
+        contents.push({ role: "user", parts: functionResponses });
+      }
+      throw new GeminiServiceError("GEMINI_INVALID_RESPONSE", "malformed_response");
+    } catch (error) {
+      throw classifyGeminiError(error, { modelId: GEMINI_MODEL_ID, requestPhase });
+    }
   }
 
   async summarizeEntries(

@@ -10,9 +10,11 @@ import { LegacyModule } from "../legacy/legacy.module";
 import { MemorySummaryController } from "./memory-summary.controller";
 import { MemorySummaryService } from "./memory-summary.service";
 import { chainIntegrityProvider } from "../diary/chain-integrity";
+import { DiaryModule } from "../diary/diary.module";
+import { AiToolsService } from "./ai-tools.service";
 
 @Module({
-  imports: [AuthModule, PolicyModule, LegacyModule],
+  imports: [AuthModule, PolicyModule, LegacyModule, DiaryModule],
   controllers: [AiController, MemorySummaryController],
   providers: [
     AiUseLogService,
@@ -20,6 +22,7 @@ import { chainIntegrityProvider } from "../diary/chain-integrity";
     ContextFilterService,
     GeminiService,
     MemorySummaryService,
+    AiToolsService,
     chainIntegrityProvider,
   ],
 })

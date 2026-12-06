@@ -114,6 +114,12 @@ export class AccountController {
     }
 
     const profile = snapshot.data();
+    const deathConfirmedAt = profile?.deathConfirmedAt;
+    const deathConfirmedDate = deathConfirmedAt && typeof deathConfirmedAt.toDate === "function"
+      ? deathConfirmedAt.toDate()
+      : deathConfirmedAt instanceof Date
+        ? deathConfirmedAt
+        : null;
 
     return {
       uid,
@@ -121,6 +127,10 @@ export class AccountController {
       name: profile?.name,
       handle: profile?.handle,
       settings: profile?.settings,
+      ...(profile?.role === "owner" ? {
+        deceased: profile.deceased === true,
+        deathConfirmedAt: deathConfirmedDate?.toISOString() ?? null,
+      } : {}),
     };
   }
 
