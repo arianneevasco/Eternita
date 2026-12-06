@@ -21,6 +21,7 @@ const hash: any = calculateEntryHash;
 const mockTx: any = { get: jest.fn(), update: jest.fn(), create: jest.fn(), set: jest.fn() };
 const mockQ: any = {};
 for (const m of ["doc", "collection", "where", "orderBy", "limit"]) mockQ[m] = jest.fn(() => mockQ);
+mockQ.parent = mockQ;
 mockQ.get = jest.fn();
 mockQ.id = "activity1";
 
@@ -47,6 +48,7 @@ const draft = {
 beforeEach(() => {
   jest.clearAllMocks();
   mockTx.get.mockReset();
+  mockTx.update.mockReset();
   hash.mockReturnValue("HASH");
   mockQ.get.mockResolvedValue({ exists: false, data: () => undefined });
 });
@@ -146,6 +148,75 @@ describe("publishDraft", () => {
 
     await expect(service().publishDraft("alice", "alice", "e1"))
       .rejects.toThrow("network down");
+  });
+});
+
+const editDraft = {
+  ...draft,
+  currentVersion: 1,
+  previousHash: "PREV",
+  entryHash: "HASH",
+};
+
+describe("editEntry", () => {
+  it("throws Forbidden when the requester is not the owner", async () => {
+    await expect(service().editEntry("bob", "alice", "e1", { finalText: "x" } as any))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("throws NotFound when the entry does not exist", async () => {
+    mockTx.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
+    await expect(service().editEntry("alice", "alice", "e1", { finalText: "x" } as any))
+      .rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("throws Conflict when the entry is already published", async () => {
+    mockTx.get.mockResolvedValueOnce({ exists: true, data: () => ({ ...editDraft, isDraft: false }) });
+    await expect(service().editEntry("alice", "alice", "e1", { finalText: "x" } as any))
+      .rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("creates a version snapshot and bumps the version for a diary draft", async () => {
+    mockTx.get.mockResolvedValueOnce({ exists: true, data: () => ({ ...editDraft }) });
+
+    const result = await service().editEntry("alice", "alice", "e1", { originalText: "new text" } as any);
+
+    expect(result).toMatchObject({ entryId: "e1", currentVersion: 2 });
+    expect(mockTx.create).toHaveBeenCalledWith(mockQ, expect.objectContaining({
+      entryId: "e1",
+      version: 1,
+      content: "hello",
+      previousHash: "PREV",
+      entryHash: "HASH",
+    }));
+    expect(mockTx.update).toHaveBeenCalledWith(mockQ, expect.objectContaining({
+      finalText: "new text",
+      currentVersion: 2,
+    }));
+  });
+
+  it("throws Conflict for a duplicate letter title and recipient", async () => {
+    const letter = { ...editDraft, entryType: "LETTERENTRY", title: "Letter", recipientId: "r1" };
+    mockTx.get
+      .mockResolvedValueOnce({ exists: true, data: () => ({ ...letter }) })
+      .mockResolvedValueOnce({ empty: false, docs: [{ id: "other", data: () => ({}) }] });
+
+    await expect(service().editEntry("alice", "alice", "e1", { finalText: "x" } as any))
+      .rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("creates an activity record for a letter edit without storing entry content", async () => {
+    const letter = { ...editDraft, entryType: "LETTERENTRY", title: "Letter", recipientId: "r1" };
+    mockTx.get
+      .mockResolvedValueOnce({ exists: true, data: () => ({ ...letter }) })
+      .mockResolvedValueOnce({ empty: true, docs: [] });
+
+    await service().editEntry("alice", "alice", "e1", { finalText: "new letter text" } as any);
+
+    const activityCall = mockTx.create.mock.calls.find((call: any) => call[1]?.action === "futureMessageUpdated");
+    expect(activityCall).toBeTruthy();
+    expect(activityCall[1]).toMatchObject({ ownerUid: "alice", actorUid: "alice" });
+    expect(JSON.stringify(activityCall[1])).not.toMatch(/new letter text|hello/);
   });
 });
 
