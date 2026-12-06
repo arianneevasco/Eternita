@@ -38,7 +38,7 @@ jest.setTimeout(30_000);
           if (typeof authenticatedUid !== "string" || !authenticatedUid) throw new UnauthorizedException();
           const { getDb } = await import("../src/config/firebase");
           const ref = getDb().collection("users").doc(authenticatedUid);
-          if (!(await ref.get()).exists) await ref.set({ uid: authenticatedUid, role: authenticatedUid.startsWith("owner") ? "owner" : "recipient" });
+          if (!(await ref.get()).exists) await ref.set({ uid: authenticatedUid, role: authenticatedUid.startsWith("owner") ? "owner" : "recipient", ...(authenticatedUid.startsWith("owner") ? { lastSeq: 0, lastHash: "GENESIS" } : {}) });
           req.uid = authenticatedUid;
           return true;
         }
@@ -240,7 +240,7 @@ jest.setTimeout(30_000);
   it("keeps owner diary access and existing recipient/AI gates intact", async () => {
     const ownerUid = unique("owner");
     const recipientUid = "recipient";
-    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner", deceased: false });
+    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner", deceased: false, lastSeq: 0, lastHash: "GENESIS" });
     const entry = await request(app.getHttpServer()).post("/entries").set("x-test-uid", ownerUid).send(entryBody()).expect(201);
     const ownerRead = await request(app.getHttpServer()).get(`/entries/${entry.body.entryId}`).set("x-test-uid", ownerUid).expect(200);
     expect(ownerRead.body.accessGranted).toBe(true);

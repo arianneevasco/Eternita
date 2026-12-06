@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { Timestamp } from "firebase-admin/firestore";
+import { AccessDenied } from "../src/common/access-denied";
 
 jest.mock("@nestjs/common", () => {
   const decorator = () => () => undefined;
@@ -228,7 +229,7 @@ describe("legacy diary access gate", () => {
   it("allows owners without a grant and blocks recipients before policy evaluation", async () => {
     const policyEvaluation = { evaluateAccess: jest.fn(async () => ({ allowed: true, reason: "allowed" })) };
     const legacyService = { getActiveLegacyGrant: jest.fn(async () => ({ active: false })) };
-    const diary = new DiaryService(policyEvaluation as any, legacyService as any);
+    const diary = new DiaryService(policyEvaluation as any, legacyService as any, { assertFirestoreChainValid: async () => undefined });
     jest.spyOn(diary, "getEntry").mockResolvedValue({
       entryId: "entry-1",
       ownerUid: "owner",
@@ -243,15 +244,16 @@ describe("legacy diary access gate", () => {
     expect(ownerResult.accessGranted).toBe(true);
     expect(legacyService.getActiveLegacyGrant).not.toHaveBeenCalled();
 
-    const recipientResult = await diary.getEntryForViewer("requester", "owner", "entry-1", "full");
-    expect(recipientResult.accessGranted).toBe(false);
+    await expect(
+      diary.getEntryForViewer("requester", "owner", "entry-1", "full"),
+    ).rejects.toBeInstanceOf(AccessDenied);
     expect(policyEvaluation.evaluateAccess).not.toHaveBeenCalled();
   });
 
   it("allows a recipient with an active grant to reach policy evaluation", async () => {
     const policyEvaluation = { evaluateAccess: jest.fn(async () => ({ allowed: true, reason: "allowed" })) };
     const legacyService = { getActiveLegacyGrant: jest.fn(async () => ({ active: true })) };
-    const diary = new DiaryService(policyEvaluation as any, legacyService as any);
+    const diary = new DiaryService(policyEvaluation as any, legacyService as any, { assertFirestoreChainValid: async () => undefined });
     jest.spyOn(diary, "getEntry").mockResolvedValue({ entryId: "entry-1", isHidden: false, people: [], tags: [], finalText: "Content" });
 
     expect((await diary.getEntryForViewer("requester", "owner", "entry-1", "full")).accessGranted).toBe(true);

@@ -15,7 +15,7 @@ jest.setTimeout(30_000);
   const unique = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   async function seedProfile(uid: string, role: "owner" | "recipient") {
-    await getDb().collection("users").doc(uid).set({ uid, role, name: role, handle: unique(role) });
+    await getDb().collection("users").doc(uid).set({ uid, role, name: role, handle: unique(role), ...(role === "owner" ? { lastSeq: 0, lastHash: "GENESIS" } : {}) });
   }
 
   beforeAll(async () => {

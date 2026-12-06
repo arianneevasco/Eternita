@@ -3,6 +3,7 @@ import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
+import { calculateEntryHash } from "../src/diary/entry-hash";
 
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 jest.setTimeout(30_000);
@@ -14,7 +15,7 @@ jest.setTimeout(30_000);
   const uid = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
   async function seedOwner(ownerUid: string) {
-    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner", deceased: false });
+    await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner", deceased: false, lastSeq: 0, lastHash: "GENESIS" });
   }
 
   async function seedGrant(ownerUid: string, requesterUid: string, status: string) {
@@ -43,11 +44,21 @@ jest.setTimeout(30_000);
   }
 
   async function seedEntry(ownerUid: string, entryId: string, overrides: Record<string, unknown> = {}) {
-    await getDb().collection("users").doc(ownerUid).collection("entries").doc(entryId).set({
-      entryId, ownerUid, title: "Family entry", summary: "Family summary", originalText: "Private text",
-      finalText: "Private text", people: [], tags: ["family"], isHidden: false, isDraft: false,
+    const ownerReference = getDb().collection("users").doc(ownerUid);
+    const owner = (await ownerReference.get()).data() ?? {};
+    const sequence = (typeof owner.lastSeq === "number" ? owner.lastSeq : 0) + 1;
+    const previousHash = typeof owner.lastHash === "string" ? owner.lastHash : "GENESIS";
+    const publishedAt = new Date();
+    const originalText = (overrides.originalText as string | undefined) ?? "Private text";
+    const title = (overrides.title as string | undefined) ?? "Family entry";
+    const entryHash = calculateEntryHash({ previousHash, ownerUid, entryId, title, content: originalText, publishedAt });
+    await ownerReference.collection("entries").doc(entryId).set({
+      entryId, ownerUid, title, summary: "Family summary", originalText,
+      finalText: originalText, people: [], tags: ["family"], isHidden: false, isDraft: false,
+      sequence, previousHash, publishedAt, entryHash,
       createdAt: new Date(), updatedAt: new Date(), ...overrides,
     });
+    await ownerReference.set({ lastSeq: sequence, lastHash: entryHash }, { merge: true });
   }
 
   beforeAll(async () => {
@@ -60,7 +71,7 @@ jest.setTimeout(30_000);
           if (typeof authenticatedUid !== "string" || !authenticatedUid) throw new UnauthorizedException();
           const { getDb } = await import("../src/config/firebase");
           const ref = getDb().collection("users").doc(authenticatedUid);
-          if (!(await ref.get()).exists) await ref.set({ uid: authenticatedUid, role: authenticatedUid.startsWith("owner") ? "owner" : "recipient" });
+      if (!(await ref.get()).exists) await ref.set({ uid: authenticatedUid, role: authenticatedUid.startsWith("owner") ? "owner" : "recipient", ...(authenticatedUid.startsWith("owner") ? { lastSeq: 0, lastHash: "GENESIS" } : {}) });
           req.uid = authenticatedUid;
           return true;
         }

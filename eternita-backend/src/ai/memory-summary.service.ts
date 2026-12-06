@@ -10,6 +10,8 @@ import { GeminiService, type MemorySummaryKind } from "./gemini.service";
 import { GEMINI_MODEL_ID } from "./gemini.config";
 import { selectMonthlyEntries } from "./memory-summary-selection";
 import { getManilaMonthPeriod, getManilaWeekPeriod, type SummaryPeriod } from "./memory-summary-period";
+import { Inject } from "@nestjs/common";
+import { CHAIN_INTEGRITY, type ChainIntegrityVerifier } from "../diary/chain-integrity";
 
 export { getManilaMonthPeriod, getManilaWeekPeriod } from "./memory-summary-period";
 export { selectMonthlyEntries } from "./memory-summary-selection";
@@ -26,6 +28,7 @@ export class MemorySummaryService {
     private readonly citations: CitationService,
     private readonly logs: AiUseLogService,
     private readonly legacy: LegacyService,
+    @Inject(CHAIN_INTEGRITY) private readonly chainIntegrity: ChainIntegrityVerifier,
   ) {}
 
   summarizeWeekly(requesterUid: string, ownerUid: string, weekOf: string) {
@@ -55,6 +58,7 @@ export class MemorySummaryService {
       if (!ownerSnapshot.exists || ownerSnapshot.data()?.role !== "owner") {
         return this.nothing(requesterUid, operation, period, startedAt, scanSize);
       }
+      await this.chainIntegrity.assertFirestoreChainValid(ownerUid);
 
       let released = false;
       if (requesterUid !== ownerUid) {
@@ -85,7 +89,6 @@ export class MemorySummaryService {
       };
     } catch (error) {
       await this.writeLog(requesterUid, operation, selected, GEMINI_MODEL_ID, "error", period, startedAt, scanSize, undefined, error);
-      console.error("GEMINI SUMMARY ERROR:", error);
       return {
         summary: SUMMARY_ERROR,
         status: "error" as const,

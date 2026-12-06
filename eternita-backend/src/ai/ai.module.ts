@@ -9,6 +9,7 @@ import { GeminiService } from "./gemini.service";
 import { LegacyModule } from "../legacy/legacy.module";
 import { MemorySummaryController } from "./memory-summary.controller";
 import { MemorySummaryService } from "./memory-summary.service";
+import { chainIntegrityProvider } from "../diary/chain-integrity";
 
 @Module({
   imports: [AuthModule, PolicyModule, LegacyModule],
@@ -19,6 +20,7 @@ import { MemorySummaryService } from "./memory-summary.service";
     ContextFilterService,
     GeminiService,
     MemorySummaryService,
+    chainIntegrityProvider,
   ],
 })
 export class AiModule {}

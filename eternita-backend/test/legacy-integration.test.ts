@@ -24,7 +24,7 @@ jest.setTimeout(30_000);
           if (req.path !== "/auth/join") {
             const { getDb } = await import("../src/config/firebase");
             const ref = getDb().collection("users").doc(uid);
-            if (!(await ref.get()).exists) await ref.set({ uid, role: uid.startsWith("owner") ? "owner" : "recipient" });
+            if (!(await ref.get()).exists) await ref.set({ uid, role: uid.startsWith("owner") ? "owner" : "recipient", ...(uid.startsWith("owner") ? { lastSeq: 0, lastHash: "GENESIS" } : {}) });
           }
           req.uid = uid;
           return true;

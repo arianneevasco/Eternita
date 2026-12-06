@@ -8,10 +8,12 @@ import {
   Post,
   Query,
   Req,
+  UseFilters,
   UseGuards,
 } from "@nestjs/common";
 import { DiaryService } from "./diary.service";
 import { AuthGuard } from "../auth/auth.guard";
+import { HttpExceptionFilter } from "../common/http-exception.filter";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import {
   createEntrySchema,
@@ -32,6 +34,7 @@ import { onThisDayQuerySchema, OnThisDayQueryDto } from "./on-this-day-query.dto
 
 @Controller("entries")
 @UseGuards(AuthGuard)
+@UseFilters(HttpExceptionFilter)
 @ApiTags("Diary entries")
 @ApiBearerAuth()
 export class DiaryController {

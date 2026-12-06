@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { AmbiguousName } from "../common/ambiguous-name";
 import { getDb } from "../config/firebase";
 import { compilePolicy } from "./compiler";
 import { parsePolicy } from "./parser";
@@ -97,7 +98,7 @@ export class PolicyStorageService {
     const resolved = await Promise.all([...references].map(async (reference) => {
       const relatedMatches = relatedProfiles.filter((profile) => profile.handle === reference);
       if (relatedMatches.length > 1) {
-        throw new BadRequestException(`Person handle "${reference}" is ambiguous for this owner.`);
+        throw new AmbiguousName(reference);
       }
       if (relatedMatches.length === 1) return [reference, relatedMatches[0].uid] as const;
 
@@ -112,7 +113,7 @@ export class PolicyStorageService {
         .limit(2)
         .get();
       if (matches.size > 1) {
-        throw new BadRequestException(`Person handle "${reference}" is ambiguous; the person must be registered with this owner.`);
+        throw new AmbiguousName(reference);
       }
       if (matches.size === 1) return [reference, matches.docs[0].id] as const;
       throw new BadRequestException(`Unknown person "${reference}" referenced by policy.`);

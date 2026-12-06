@@ -26,7 +26,7 @@ describe("DiaryService mood calendar", () => {
   });
 
   it("groups visible moods by entry date in newest-first order under the owner's entries", async () => {
-    const service = new DiaryService(undefined as any, undefined as any);
+    const service = new DiaryService(undefined as any, undefined as any, { assertFirestoreChainValid: async () => undefined });
     const result = await service.listMoodCalendar("owner-a", {});
     expect(db.collection).toHaveBeenCalledWith("users");
     expect(ownerDoc.collection).toHaveBeenCalledWith("entries");
@@ -39,7 +39,7 @@ describe("DiaryService mood calendar", () => {
   });
 
   it("applies inclusive date and exact journal filters", async () => {
-    const service = new DiaryService(undefined as any, undefined as any);
+    const service = new DiaryService(undefined as any, undefined as any, { assertFirestoreChainValid: async () => undefined });
     const result = await service.listMoodCalendar("owner-a", {
       startDate: "2026-11-29",
       endDate: "2026-11-29",
@@ -61,7 +61,7 @@ describe("DiaryService mood calendar", () => {
       { id: "hidden", data: () => ({ entryDate: "2024-11-29", title: "Hidden", isHidden: true }) },
     ] });
 
-    const service = new DiaryService(undefined as any, undefined as any);
+    const service = new DiaryService(undefined as any, undefined as any, { assertFirestoreChainValid: async () => undefined });
     const result = await service.listOnThisDay("owner-a", "2026-11-29");
     expect(result).toEqual({
       date: "2026-11-29",
