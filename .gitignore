@@ -8,3 +8,6 @@ firebase/serviceAccountKey.json
 **/*serviceAccount*.json
 **/*service-account*.json
 **/*service_account*.json
+
+coverage/
+firebase-debug.log
