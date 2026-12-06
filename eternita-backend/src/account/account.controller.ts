@@ -1,64 +1,106 @@
-import {Body,Controller,Get,Post,Req,UseGuards,
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+  ForbiddenException,
+  NotFoundException,
 } from "@nestjs/common";
 import { getDb } from "../config/firebase";
+import { initializeFirebase } from "../config/firebase";
 import { AuthGuard } from "../auth/auth.guard";
-
-interface RegisterOwnerDto {
-  name: string;
-  handle: string;
-}
+import { RegisterOwnerDto } from "./dto/register-owner.dto";
+import { UpdateProfileDto } from "./dto/update-profile.dto";
+import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
+import { RequireRoles } from "../auth/require-roles.decorator";
 
 @Controller("auth")
-@UseGuards(AuthGuard)
+@ApiTags("Authentication and profile")
 export class AccountController {
   @Post("register-owner")
-  async registerOwner(
-    @Req() request: any,
-    @Body() body: RegisterOwnerDto
-  ) {
-    const db = getDb();
-    const uid = request.uid;
+  @ApiOperation({ summary: "Register an owner and create their profile" })
+  @ApiBody({ type: RegisterOwnerDto })
+  @ApiCreatedResponse({ schema: { example: { uid: "firebase-uid", role: "owner", name: "Owner Name", handle: "owner" } } })
+  async registerOwner(@Body() body: RegisterOwnerDto) {
+    initializeFirebase();
+    const { getAuth } = await import("firebase-admin/auth");
+    const auth = getAuth();
+    let user: Awaited<ReturnType<typeof auth.createUser>>;
 
-    const userRef = db.collection("users").doc(uid);
-    const snapshot = await userRef.get();
-
-    if (snapshot.exists) {
-      return {
-        error: "Profile already exists",
-      };
+    try {
+      user = await auth.createUser({
+        email: body.email,
+        password: body.password,
+        displayName: body.displayName,
+      });
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === "auth/email-already-exists") {
+        throw new ConflictException("An account with this email already exists.");
+      }
+      if (code === "auth/invalid-email" || code === "auth/weak-password") {
+        throw new BadRequestException("The email or password is invalid.");
+      }
+      throw error;
     }
 
+    const db = getDb();
+    const uid = user.uid;
+    const userRef = db.collection("users").doc(uid);
     const now = new Date();
+    const handle = body.email
+      .split("@", 1)[0]
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "_")
+      .replace(/^_+|_+$/g, "") || uid;
 
-    await userRef.set({
-      role: "owner",
-      name: body.name,
-      handle: body.handle,
-      deceased: false,
-      settings: {
-        reminderTime: "20:00",
-        autoLockMinutes: 5,
-        darkMode: false,
-      },
-      lastSeq: 0,
-      lastHash: "0".repeat(64),
-      createdAt: now,
-    });
+    let profileCreated = false;
+    try {
+      await userRef.create({
+        role: "owner",
+        name: body.displayName,
+        handle,
+        deceased: false,
+        settings: {
+          reminderTime: "20:00",
+          autoLockMinutes: 5,
+          darkMode: false,
+        },
+        lastSeq: 0,
+        lastHash: "0".repeat(64),
+        createdAt: now,
+      });
+      profileCreated = true;
 
-    await userRef.collection("activity").add({
-      action: "registerOwner",
-      at: now,
-    });
+      await userRef.collection("activity").add({
+        action: "registerOwner",
+        at: now,
+      });
+    } catch (error) {
+      if (profileCreated) {
+        await userRef.delete().catch(() => undefined);
+      }
+      await auth.deleteUser(uid).catch(() => undefined);
+      throw error;
+    }
 
     return {
       uid,
       role: "owner",
-      name: body.name,
-      handle: body.handle,
+      name: body.displayName,
+      handle,
     };
   }
 
   @Get("me")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Get the authenticated user's profile" })
+  @UseGuards(AuthGuard)
   async me(@Req() request: any) {
     const db = getDb();
     const uid = request.uid;
@@ -72,6 +114,12 @@ export class AccountController {
     }
 
     const profile = snapshot.data();
+    const deathConfirmedAt = profile?.deathConfirmedAt;
+    const deathConfirmedDate = deathConfirmedAt && typeof deathConfirmedAt.toDate === "function"
+      ? deathConfirmedAt.toDate()
+      : deathConfirmedAt instanceof Date
+        ? deathConfirmedAt
+        : null;
 
     return {
       uid,
@@ -79,6 +127,54 @@ export class AccountController {
       name: profile?.name,
       handle: profile?.handle,
       settings: profile?.settings,
+      ...(profile?.role === "owner" ? {
+        deceased: profile.deceased === true,
+        deathConfirmedAt: deathConfirmedDate?.toISOString() ?? null,
+      } : {}),
+    };
+  }
+
+  @Patch("me")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Update the authenticated owner's profile settings" })
+  @ApiBody({ type: UpdateProfileDto })
+  @ApiResponse({ status: 200, schema: { example: { uid: "firebase-uid", role: "owner", name: "Alaaya Santos", handle: "owner", settings: { reminderTime: "20:00", autoLockMinutes: 10, darkMode: false } } } })
+  @ApiBadRequestResponse({ description: "Invalid request data" })
+  @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })
+  @ApiForbiddenResponse({ description: "Only owner profiles can be updated through this route" })
+  @ApiNotFoundResponse({ description: "Profile not found" })
+  @RequireRoles("owner")
+  @UseGuards(AuthGuard)
+  async updateMe(@Req() request: any, @Body() body: UpdateProfileDto) {
+    const db = getDb();
+    const userRef = db.collection("users").doc(request.uid);
+    const snapshot = await userRef.get();
+
+    if (!snapshot.exists) throw new NotFoundException("Profile not found.");
+    const profile = snapshot.data() as Record<string, any>;
+    if (profile.role !== "owner") {
+      throw new ForbiddenException("Only owners can update owner profile settings.");
+    }
+    if (body.displayName === undefined && body.reminderTime === undefined && body.autoLockMinutes === undefined) {
+      throw new BadRequestException({ message: "Invalid request data", errors: { body: ["At least one field is required"] } });
+    }
+
+    const settings = {
+      ...(profile.settings ?? {}),
+      ...(body.reminderTime !== undefined ? { reminderTime: body.reminderTime } : {}),
+      ...(body.autoLockMinutes !== undefined ? { autoLockMinutes: body.autoLockMinutes } : {}),
+    };
+    await userRef.update({
+      ...(body.displayName !== undefined ? { name: body.displayName } : {}),
+      settings,
+    });
+
+    return {
+      uid: request.uid,
+      role: profile.role,
+      name: body.displayName ?? profile.name,
+      handle: profile.handle,
+      settings,
     };
   }
 }

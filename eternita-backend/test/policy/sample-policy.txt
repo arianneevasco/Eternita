@@ -1,0 +1,8 @@
+protocol maria:
+  may see existence of entries mentioning maria
+  may read summary of entries tagged family
+  may read full of entries tagged travel
+  may not read summary of entries tagged health
+  release letter To my daughter to maria when date 2040-05-01
+  transfer custody to juan
+  default writing mode verbatim

@@ -1,12 +1,15 @@
-export type WritingMode =
-  | "verbatim"
-  | "lightfix"
-  | "review";
+export const WRITING_MODES = [
+  "verbatim",
+  "lightfix",
+  "review",
+] as const;
+
+export type WritingMode = typeof WRITING_MODES[number];
 
 export interface SeeStatement {
   type: "see";
   allow: boolean;
-  kind: "existence" | "summary";
+  kind: "existence" | "summary" | "full";
   by: "mentions" | "tag";
   value: string;
   line: number;

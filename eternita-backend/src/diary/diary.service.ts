@@ -1,310 +1,610 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { AccessDenied } from "../common/access-denied";
 import { getDb } from "../config/firebase";
-import {
-  HashChainService,
-  GENESIS_HASH,
-} from "./hash-chain.service";
-import {
-  CreateEntryDto,
-  EditEntryDto,
-  entryContentSchema,
-} from "./dto";
+import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
+import { PolicyStorageService } from "../policy/policy-storage.service";
+import { CreateEntryDto, EditEntryDto, FutureMessageDto, EditFutureMessageDto } from "./dto";
+import { isReleaseDateReached } from "./release-date";
+import { isLetterReleaseDateReached, LETTER_RELEASE_CLOCK } from "./letter-release-date";
+import { Inject } from "@nestjs/common";
+import { calculateEntryHash } from "./entry-hash";
+import { LegacyService } from "../legacy/legacy.service";
+import { MoodCalendarQueryDto } from "./mood-calendar-query.dto";
+import { getWritingModeStrategy, isWritingMode, resolveWritingMode } from "../pipeline/writing-modes";
+import { CHAIN_INTEGRITY, type ChainIntegrityVerifier, verifyFirestoreChain } from "./chain-integrity";
 
 @Injectable()
 export class DiaryService {
   constructor(
-    private readonly hashChain: HashChainService
+    private readonly policyEvaluation: PolicyEvaluationService,
+    private readonly legacyService: LegacyService,
+    @Inject(CHAIN_INTEGRITY) private readonly chainIntegrity: ChainIntegrityVerifier,
+    @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
+    @Inject(PolicyStorageService) private readonly policyStorage?: PolicyStorageService,
   ) {}
 
-  private ownerRef(uid: string) {
-    return getDb().collection("users").doc(uid);
+  private get db() {
+    return getDb();
   }
 
-  private entriesRef(uid: string) {
-    return this.ownerRef(uid).collection("entries");
+  async createFutureMessage(ownerUid: string, dto: FutureMessageDto) {
+    const data = await this.createEntry(ownerUid, {
+      ...dto,
+      isDraft: true,
+      entryType: "LETTERENTRY",
+      isReleased: false,
+    } as CreateEntryDto);
+    return data;
   }
 
-  private versionsRef(uid: string) {
-    return this.ownerRef(uid).collection("versions");
+  async listFutureMessages(ownerUid: string) {
+    const snapshot = await this.db.collection("users").doc(ownerUid).collection("entries")
+      .where("entryType", "==", "LETTERENTRY").orderBy("createdAt", "desc").get();
+    return snapshot.docs.map((document) => ({ entryId: document.id, ...document.data() }));
   }
 
-  async createEntry(uid: string, dto: CreateEntryDto) {
-    const db = getDb();
-
-    const content = entryContentSchema.parse(dto);
-
-    const entryRef = this.entriesRef(uid).doc();
-    const entryId = entryRef.id;
-
-    const version = 1;
-    const previousHash = GENESIS_HASH;
-
-    const entryHash = this.hashChain.createHash(
-      previousHash,
-      entryId,
-      content.originalText,
-      version
-    );
-
-    const now = new Date();
-
-    const entryData = {
-      ...content,
-      finalText: content.originalText,
-      isHidden: false,
-      currentVersion: version,
-      previousHash,
-      entryHash,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const versionData = {
-      entryId,
-      version,
-      content,
-      previousHash,
-      entryHash,
-      createdAt: now,
-    };
-
-    const batch = db.batch();
-
-    batch.set(entryRef, entryData);
-
-    batch.set(
-      this.versionsRef(uid)
-        .doc(entryId)
-        .collection("versions")
-        .doc(String(version)),
-      versionData
-    );
-
-    batch.set(
-      this.ownerRef(uid),
-      {
-        lastSeq: version,
-        lastHash: entryHash,
-      },
-      { merge: true }
-    );
-
-    await batch.commit();
-
-    return {
-      id: entryId,
-      ...entryData,
-    };
+  async editFutureMessage(ownerUid: string, entryId: string, dto: EditFutureMessageDto) {
+    const entry = await this.getEntry(ownerUid, entryId);
+    if (!entry || entry.entryType !== "LETTERENTRY") throw new NotFoundException("Future message not found.");
+    return this.editEntry(ownerUid, ownerUid, entryId, dto as EditEntryDto);
   }
 
-  async listEntries(uid: string) {
-    const snapshot = await this.entriesRef(uid)
+  async publishFutureMessage(ownerUid: string, entryId: string) {
+    const entry = await this.getEntry(ownerUid, entryId);
+    if (!entry || entry.entryType !== "LETTERENTRY") throw new NotFoundException("Future message not found.");
+    return this.publishDraft(ownerUid, ownerUid, entryId);
+  }
+
+  async createEntry(ownerUid: string, dto: CreateEntryDto) {
+    const writingMode = await resolveWritingMode(dto.writingMode, async () => {
+      const policy = await this.policyStorage?.getActivePolicy(ownerUid);
+      return (policy as { compiledPolicy?: { defaultMode?: unknown } } | null)?.compiledPolicy?.defaultMode;
+    });
+    const modeResult = getWritingModeStrategy(writingMode).apply(dto.originalText);
+    const entryReference = this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .doc();
+    const ownerReference = this.db.collection("users").doc(ownerUid);
+    const isDraft = dto.isDraft ?? true;
+    const publishedEntries = this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .where("isDraft", "==", false)
+      .orderBy("publishedAt", "desc")
+      .limit(1);
+
+    return this.db.runTransaction(async (transaction) => {
+      const now = new Date();
+      let previousHash = "GENESIS";
+      let sequence: number | undefined;
+      let publishedAt: Date | undefined;
+      let entryHash = "GENESIS";
+
+      if (!isDraft) {
+        const ownerSnapshot = await transaction.get(ownerReference);
+        const lastEntriesSnapshot = await transaction.get(publishedEntries);
+        const lastEntry = lastEntriesSnapshot.empty
+          ? undefined
+          : lastEntriesSnapshot.docs[0].data() as Record<string, any>;
+        previousHash = lastEntry?.entryHash ?? "GENESIS";
+        sequence = (lastEntry?.sequence ?? ownerSnapshot.data()?.lastSeq ?? 0) + 1;
+        publishedAt = now;
+        entryHash = calculateEntryHash({
+          previousHash,
+          ownerUid,
+          entryId: entryReference.id,
+          title: dto.title,
+          content: dto.originalText,
+          publishedAt,
+        });
+      }
+
+      const entryData = {
+        entryId: entryReference.id,
+        ownerUid,
+        ...dto,
+        writingMode,
+        isFavorite: false,
+        people: dto.people ?? [],
+        tags: dto.tags ?? [],
+        isDraft,
+        finalText: modeResult.finalText,
+        isHidden: false,
+        currentVersion: 1,
+        previousHash,
+        entryHash,
+        createdAt: now,
+        updatedAt: now,
+        ...(publishedAt ? { publishedAt, sequence } : {}),
+      };
+
+      if ((entryData as any).entryType === "LETTERENTRY") {
+        const duplicates = await transaction.get(entryReference.parent
+          .where("entryType", "==", "LETTERENTRY")
+          .where("recipientId", "==", (entryData as any).recipientId)
+          .where("title", "==", entryData.title));
+        if (duplicates.docs.length) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
+        const legacyItems = await transaction.get(this.db.collection("users").doc(ownerUid).collection("legacyItems")
+          .where("itemType", "==", "LETTEROFWISHES").where("title", "==", entryData.title));
+        for (const item of legacyItems.docs) {
+          const link = await transaction.get(item.ref.collection("recipients").doc((entryData as any).recipientId));
+          if (link.exists && link.data()?.active === true) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
+        }
+      }
+
+      transaction.create(entryReference, entryData);
+      if ((entryData as any).entryType === "LETTERENTRY") {
+        const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
+        transaction.create(activityReference, {
+          activityId: activityReference.id, ownerUid, actorUid: ownerUid,
+          action: "futureMessageCreated", createdAt: now,
+          entryId: entryReference.id, recipientId: (entryData as any).recipientId,
+        });
+      }
+      if (!isDraft && sequence !== undefined) {
+        transaction.set(ownerReference, { lastSeq: sequence, lastHash: entryHash }, { merge: true });
+      }
+      return entryData;
+    });
+  }
+
+  async listEntries(ownerUid: string, journal?: string) {
+    const snapshot = await this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
       .where("isHidden", "==", false)
+      .orderBy("createdAt", "desc")
       .get();
 
-    const entries = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
+    const entries: Array<Record<string, any>> = snapshot.docs.map((document) => ({
+      entryId: document.id,
+      ...document.data(),
+    }));
+    return journal === undefined
+      ? entries
+      : entries.filter((entry) => entry.journal === journal);
+  }
+
+  async listJournals(ownerUid: string): Promise<{ journals: string[] }> {
+    const entries = await this.listEntries(ownerUid);
+    const journals = [...new Set(entries
+      .map((entry) => entry.journal)
+      .filter((journal): journal is string => typeof journal === "string" && journal.length > 0))];
+    return { journals };
+  }
+
+  async listMoodCalendar(ownerUid: string, query: MoodCalendarQueryDto) {
+    const snapshot = await this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .where("isHidden", "==", false)
+      .orderBy("createdAt", "desc")
+      .get();
+
+    const visibleEntries: Array<Record<string, any>> = snapshot.docs
+      .map((document): Record<string, any> => ({ entryId: document.id, ...document.data() }))
+      .filter((entry) => entry.isHidden === false)
+      .filter((entry) => typeof entry.entryDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry.entryDate))
+      .filter((entry) => Number.isInteger(entry.mood) && entry.mood >= 1 && entry.mood <= 5)
+      .filter((entry) => query.startDate === undefined || entry.entryDate >= query.startDate)
+      .filter((entry) => query.endDate === undefined || entry.entryDate <= query.endDate)
+      .filter((entry) => query.journal === undefined || entry.journal === query.journal);
+
+    const groups = new Map<string, Array<{ entryId: string; mood: number; journal: string | null; entryTime: string | null; createdAt: string | null }>>();
+    for (const entry of visibleEntries) {
+      const date = entry.entryDate as string;
+      const entries = groups.get(date) ?? [];
+      const createdAt = entry.createdAt && typeof entry.createdAt.toDate === "function"
+        ? entry.createdAt.toDate().toISOString()
+        : entry.createdAt instanceof Date
+          ? entry.createdAt.toISOString()
+          : typeof entry.createdAt === "string"
+            ? entry.createdAt
+            : null;
+      entries.push({
+        entryId: entry.entryId,
+        mood: entry.mood as number,
+        journal: typeof entry.journal === "string" ? entry.journal : null,
+        entryTime: typeof entry.entryTime === "string" ? entry.entryTime : null,
+        createdAt,
+      });
+      groups.set(date, entries);
+    }
+
+    const days = [...groups.entries()]
+      .sort(([left], [right]) => right.localeCompare(left))
+      .map(([date, entries]) => ({ date, entries }));
+
+    return { days, totalEntries: visibleEntries.length };
+  }
+
+  async listOnThisDay(ownerUid: string, referenceDate = new Date().toISOString().slice(0, 10)) {
+    const snapshot = await this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .where("isHidden", "==", false)
+      .orderBy("createdAt", "desc")
+      .get();
+
+    const entries = snapshot.docs
+      .map((document): Record<string, any> => ({ entryId: document.id, ...document.data() }))
+      .filter((entry) => entry.isHidden === false)
+      .filter((entry) => typeof entry.entryDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry.entryDate))
+      .filter((entry) => entry.entryDate < referenceDate)
+      .filter((entry) => entry.entryDate.slice(5) === referenceDate.slice(5))
+      .sort((left, right) => right.entryDate.localeCompare(left.entryDate));
+
+    const items = entries.map((entry) => ({
+      entryId: entry.entryId as string,
+      title: typeof entry.title === "string" ? entry.title : null,
+      entryDate: entry.entryDate as string,
+      entryTime: typeof entry.entryTime === "string" ? entry.entryTime : null,
+      journal: typeof entry.journal === "string" ? entry.journal : null,
+      mood: Number.isInteger(entry.mood) && entry.mood >= 1 && entry.mood <= 5 ? entry.mood as number : null,
+      createdAt: serializeTimestamp(entry.createdAt),
     }));
 
-    entries.sort((a: any, b: any) => {
-      const dateA = `${a.entryDate} ${a.entryTime}`;
-      const dateB = `${b.entryDate} ${b.entryTime}`;
-
-      return dateB.localeCompare(dateA);
-    });
-
-    return { entries };
+    return { date: referenceDate, entries: items, totalEntries: items.length };
   }
 
-  async getEntry(uid: string, entryId: string) {
-    const snapshot = await this.entriesRef(uid)
-      .doc(entryId)
-      .get();
-
-    if (!snapshot.exists) {
-      throw new NotFoundException("Entry not found");
-    }
-
-    const entry = snapshot.data() as any;
-
-    if (entry.isHidden) {
-      throw new NotFoundException("Entry not found");
-    }
-
-    return {
-      id: snapshot.id,
-      ...entry,
-    };
-  }
-
-  async editEntry(
-    uid: string,
-    entryId: string,
-    dto: EditEntryDto
-  ) {
-    const db = getDb();
-    const entryRef = this.entriesRef(uid).doc(entryId);
-
-    const entrySnapshot = await entryRef.get();
-
-    if (!entrySnapshot.exists) {
-      throw new NotFoundException("Entry not found");
-    }
-
-    const current = entrySnapshot.data() as any;
-
-    if (current.isHidden) {
-      throw new NotFoundException("Entry not found");
-    }
-
-    if (current.isDraft) {
-      throw new BadRequestException(
-        "Publish the draft before editing it as a version"
-      );
-    }
-
-    const versionsRef = this.versionsRef(uid)
-      .doc(entryId)
-      .collection("versions");
-
-    const latestVersionSnapshot = await versionsRef
-      .orderBy("version", "desc")
-      .limit(1)
-      .get();
-
-    if (latestVersionSnapshot.empty) {
-      throw new Error(
-        "Entry version history is missing"
-      );
-    }
-
-    const latestVersion = latestVersionSnapshot.docs[0].data() as any;
-
-    const nextVersion = latestVersion.version + 1;
-    const previousHash = latestVersion.entryHash;
-
-    const updatedContent = {
-      ...current,
-      ...dto,
-      finalText: dto.originalText ?? current.finalText,
-    };
-
-    const validated = entryContentSchema.parse(updatedContent);
-
-    const entryHash = this.hashChain.createHash(
-      previousHash,
-      entryId,
-      validated.originalText,
-      nextVersion
-    );
-
-    const now = new Date();
-
-    const versionData = {
-      entryId,
-      version: nextVersion,
-      content: validated,
-      previousHash,
-      entryHash,
-      createdAt: now,
-    };
-
-    const batch = db.batch();
-
-    batch.set(
-      versionsRef.doc(String(nextVersion)),
-      versionData
-    );
-
-    batch.update(entryRef, {
-      ...validated,
-      currentVersion: nextVersion,
-      previousHash,
-      entryHash,
-      updatedAt: now,
-    });
-
-    batch.set(
-      this.ownerRef(uid),
-      {
-        lastSeq: nextVersion,
-        lastHash: entryHash,
-      },
-      { merge: true }
-    );
-
-    await batch.commit();
-
-    return {
-      id: entryId,
-      ...validated,
-      currentVersion: nextVersion,
-      previousHash,
-      entryHash,
-    };
-  }
-
-  async setFavorite(
-    uid: string,
-    entryId: string,
-    isFavorite: boolean
-  ) {
-    const entryRef = this.entriesRef(uid).doc(entryId);
-    const snapshot = await entryRef.get();
-
-    if (!snapshot.exists) {
-      throw new NotFoundException("Entry not found");
-    }
-
-    await entryRef.update({ isFavorite });
-
-    return {
-      id: entryId,
-      isFavorite,
-    };
-  }
-
-  async hideEntry(uid: string, entryId: string) {
-    const entryRef = this.entriesRef(uid).doc(entryId);
-    const snapshot = await entryRef.get();
-
-    if (!snapshot.exists) {
-      throw new NotFoundException("Entry not found");
-    }
-
-    await entryRef.update({ isHidden: true });
-
-    return {
-      id: entryId,
-      isHidden: true,
-    };
-  }
-
-  async listVersions(uid: string, entryId: string) {
-    const entrySnapshot = await this.entriesRef(uid)
+  async getEntry(ownerUid: string, entryId: string): Promise<Record<string, any> | null> {
+    const entrySnapshot = await this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
       .doc(entryId)
       .get();
 
     if (!entrySnapshot.exists) {
-      throw new NotFoundException("Entry not found");
+      return null;
     }
 
-    const snapshot = await this.versionsRef(uid)
+    const data = entrySnapshot.data() as Record<string, any>;
+    return { entryId: entrySnapshot.id, ...data };
+  }
+
+  async editEntry(requesterUid: string, ownerUid: string, entryId: string, dto: EditEntryDto) {
+    if (requesterUid !== ownerUid) {
+      throw new ForbiddenException("Only the owner can edit an entry.");
+    }
+    const entryReference = this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .doc(entryId);
+    const versionReference = this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("versions")
       .doc(entryId)
       .collection("versions")
-      .orderBy("version", "asc")
+      .doc();
+
+    return this.db.runTransaction(async (transaction) => {
+      const entrySnapshot = await transaction.get(entryReference);
+      if (!entrySnapshot.exists) {
+        throw new NotFoundException("Entry not found.");
+      }
+
+      const currentEntry = entrySnapshot.data() as Record<string, any>;
+      if (currentEntry.isDraft !== true) {
+        throw new ConflictException("Published entries cannot be edited because that would invalidate the hash chain.");
+      }
+
+      const originalText = dto.originalText ?? currentEntry.originalText;
+      const writingMode = dto.writingMode ?? (isWritingMode(currentEntry.writingMode)
+        ? currentEntry.writingMode
+        : "verbatim");
+      const modeResult = getWritingModeStrategy(writingMode).apply(originalText);
+
+      const nextVersion = (currentEntry.currentVersion ?? 1) + 1;
+      const now = new Date();
+      if (currentEntry.entryType === "LETTERENTRY") {
+        const nextTitle = (dto as any).title ?? currentEntry.title;
+        const nextRecipientId = (dto as any).recipientId ?? currentEntry.recipientId;
+        const duplicates = await transaction.get(entryReference.parent
+          .where("entryType", "==", "LETTERENTRY")
+          .where("recipientId", "==", nextRecipientId)
+          .where("title", "==", nextTitle));
+        if (duplicates.docs.some((document) => document.id !== entryId)) {
+          throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
+        }
+      }
+      const activityReference = currentEntry.entryType === "LETTERENTRY"
+        ? this.db.collection("users").doc(ownerUid).collection("activity").doc()
+        : undefined;
+      transaction.create(versionReference, {
+        entryId,
+        version: currentEntry.currentVersion ?? 1,
+        content: currentEntry.finalText ?? currentEntry.originalText,
+        previousHash: currentEntry.previousHash,
+        entryHash: currentEntry.entryHash,
+        createdAt: now,
+      });
+      transaction.update(entryReference, {
+        ...dto,
+        writingMode,
+        finalText: modeResult.finalText,
+        currentVersion: nextVersion,
+        updatedAt: now,
+      });
+      if (activityReference) transaction.create(activityReference, {
+        activityId: activityReference.id, ownerUid, actorUid: requesterUid, action: "futureMessageUpdated",
+        createdAt: now,
+        ...(currentEntry.recipientId !== (dto as any).recipientId && (dto as any).recipientId ? { recipientId: (dto as any).recipientId } : {}),
+      });
+
+      return { entryId, currentVersion: nextVersion, updatedAt: now };
+    });
+  }
+
+  async setFavorite(requesterUid: string, ownerUid: string, entryId: string, isFavorite: boolean) {
+    if (requesterUid !== ownerUid) {
+      throw new ForbiddenException("Only the owner can favorite an entry.");
+    }
+    const entryReference = this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .doc(entryId);
+    const entrySnapshot = await entryReference.get();
+
+    if (!entrySnapshot.exists) {
+      throw new NotFoundException("Entry not found.");
+    }
+
+    await entryReference.update({ isFavorite, updatedAt: new Date() });
+    return { entryId, isFavorite };
+  }
+
+  async hideEntry(requesterUid: string, ownerUid: string, entryId: string) {
+    if (requesterUid !== ownerUid) {
+      throw new ForbiddenException("Only the owner can hide an entry.");
+    }
+    const entryReference = this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .doc(entryId);
+    const entrySnapshot = await entryReference.get();
+
+    if (!entrySnapshot.exists) {
+      throw new NotFoundException("Entry not found.");
+    }
+
+    const entry = entrySnapshot.data() as Record<string, any>;
+    if (entry.entryType === "LETTERENTRY") {
+      await this.db.runTransaction(async (transaction) => {
+        const now = new Date();
+        transaction.update(entryReference, { isHidden: true, updatedAt: now });
+        const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
+        transaction.create(activityReference, { activityId: activityReference.id, ownerUid, actorUid: requesterUid, action: "futureMessageHidden", createdAt: now, entryId });
+      });
+    } else {
+      await entryReference.update({ isHidden: true, updatedAt: new Date() });
+    }
+    return { entryId, isHidden: true };
+  }
+
+  async listVersions(ownerUid: string, entryId: string) {
+    const snapshot = await this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("versions")
+      .doc(entryId)
+      .collection("versions")
+      .orderBy("version", "desc")
       .get();
 
-    const versions = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
+    return snapshot.docs.map((document) => ({
+      versionId: document.id,
+      ...document.data(),
     }));
-
-    return { versions };
   }
+
+  async publishDraft(requesterUid: string, ownerUid: string, entryId: string) {
+    if (requesterUid !== ownerUid) {
+      throw new ForbiddenException("Only the owner can publish an entry.");
+    }
+    const entryReference = this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .doc(entryId);
+    const ownerReference = this.db.collection("users").doc(ownerUid);
+    const publishedEntries = this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("entries")
+      .where("isDraft", "==", false)
+      .orderBy("publishedAt", "desc")
+      .limit(1);
+
+    try {
+      return await this.db.runTransaction(async (transaction) => {
+        const entrySnapshot = await transaction.get(entryReference);
+        const ownerSnapshot = await transaction.get(ownerReference);
+        const lastEntriesSnapshot = await transaction.get(publishedEntries);
+
+        if (!entrySnapshot.exists) {
+          throw new NotFoundException("Draft not found.");
+        }
+
+        const entry = entrySnapshot.data() as Record<string, any>;
+
+        if (entry.ownerUid !== ownerUid) {
+          throw new NotFoundException("Draft not found.");
+        }
+        if (entry.isDraft !== true) {
+          throw this.alreadyPublishedConflict();
+        }
+
+        const lastEntry = lastEntriesSnapshot.empty
+          ? undefined
+          : lastEntriesSnapshot.docs[0].data() as Record<string, any>;
+        const previousHash = lastEntry?.entryHash ?? "GENESIS";
+        const sequence = (lastEntry?.sequence ?? ownerSnapshot.data()?.lastSeq ?? 0) + 1;
+        const publishedAt = new Date();
+        // The chain commits to the owner's original text; processed mode output
+        // remains separately stored in finalText and never replaces that input.
+        const content = entry.originalText ?? entry.finalText;
+        const entryHash = calculateEntryHash({
+          previousHash,
+          ownerUid,
+          entryId,
+          title: entry.title,
+          content,
+          publishedAt,
+        });
+
+        transaction.update(entryReference, {
+          isDraft: false,
+          publishedAt,
+          sequence,
+          previousHash,
+          entryHash,
+          updatedAt: publishedAt,
+        });
+        if (entry.entryType === "LETTERENTRY") {
+          const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
+          transaction.create(activityReference, {
+            activityId: activityReference.id, ownerUid, actorUid: requesterUid,
+            action: "futureMessagePublished", createdAt: publishedAt, entryId,
+          });
+        }
+        transaction.set(ownerReference, {
+          lastSeq: sequence,
+          lastHash: entryHash,
+        }, { merge: true });
+
+        return { entryId, previousHash, entryHash, sequence, publishedAt };
+      });
+    } catch (error) {
+      // A competing publisher can commit after this transaction's initial reads. If Firestore
+      // then rejects the stale transaction, distinguish that race from unrelated failures.
+      try {
+        const latestEntry = await entryReference.get();
+        const latestData = latestEntry.data();
+        if (latestEntry.exists && latestData?.ownerUid === ownerUid && latestData.isDraft === false) {
+          throw this.alreadyPublishedConflict();
+        }
+      } catch (verificationError) {
+        if (verificationError instanceof ConflictException) throw verificationError;
+      }
+      throw error;
+    }
+  }
+
+  private alreadyPublishedConflict(): ConflictException {
+    return new ConflictException({
+      code: "ENTRY_ALREADY_PUBLISHED",
+      message: "This entry has already been published.",
+    });
+  }
+
+  async verifyChain(ownerUid: string) {
+    return verifyFirestoreChain(ownerUid);
+  }
+
+  async getEntryForViewer(
+    requesterUid: string,
+    ownerUid: string,
+    entryId: string,
+    requestedAccess: "existence" | "summary" | "full",
+  ) {
+    await this.chainIntegrity.assertFirestoreChainValid(ownerUid);
+    const entry = await this.getEntry(ownerUid, entryId);
+
+    if (!entry) {
+      throw new AccessDenied("Entry not available.");
+    }
+
+    if (requesterUid !== ownerUid && entry.isHidden) {
+      throw new AccessDenied("Entry not available.");
+    }
+
+    const isLetterEntry = entry.entryType === "LETTERENTRY";
+    if (isLetterEntry && requesterUid !== ownerUid &&
+      (entry.recipientId !== requesterUid || entry.isDraft === true || entry.isHidden === true)) {
+      throw new AccessDenied("Entry not available.");
+    }
+
+    let legacyGrant = { active: true, released: false };
+    if (requesterUid !== ownerUid) {
+      const service = this.legacyService as LegacyService & {
+        getLegacyGrantState?: (requesterUid: string, ownerUid: string) => Promise<{ active: boolean; released?: boolean }>;
+      };
+      legacyGrant = service.getLegacyGrantState
+        ? await service.getLegacyGrantState(requesterUid, ownerUid) as { active: boolean; released: boolean }
+        : { active: (await this.legacyService.getActiveLegacyGrant(requesterUid, ownerUid)).active, released: false };
+      if (!legacyGrant.active) {
+        throw new AccessDenied("Entry not available.");
+      }
+    }
+
+    const releaseReached = isLetterEntry
+      ? isLetterReleaseDateReached(entry.releaseDate, undefined, this.clock)
+      : isReleaseDateReached(entry.releaseDate);
+    if (requesterUid !== ownerUid && !releaseReached) {
+      throw new AccessDenied("Entry is not available yet.");
+    }
+
+    const decision = requesterUid === ownerUid
+      ? { allowed: true, reason: "Owner access granted." }
+      : await this.policyEvaluation.evaluateAccess({
+          requesterUid,
+          ownerUid,
+          entryId,
+          requestedAccess,
+          releaseDate: entry.releaseDate,
+          ...(isLetterEntry ? { entryType: "LETTERENTRY" as const } : {}),
+          entry: {
+            entryId,
+            title: entry.title,
+            people: entry.people,
+            tags: entry.tags,
+          },
+          allowFrozenPolicy: legacyGrant.released === true,
+        });
+
+    if (!decision.allowed) {
+      throw new AccessDenied(decision.reason);
+    }
+
+    if (requestedAccess === "existence") {
+      return {
+        accessGranted: true,
+        exists: true,
+      };
+    }
+
+    if (requestedAccess === "summary") {
+      return {
+        accessGranted: true,
+        summary: entry.summary,
+      };
+    }
+
+    return {
+      accessGranted: true,
+      title: entry.title,
+      content: entry.finalText ?? entry.originalText,
+      createdAt: entry.createdAt,
+    };
+  }
+}
+
+
+function serializeTimestamp(value: unknown): string | null {
+  if (value instanceof Date) return value.toISOString();
+  if (value && typeof value === "object" && "toDate" in value && typeof value.toDate === "function") {
+    return (value.toDate() as Date).toISOString();
+  }
+  return typeof value === "string" ? value : null;
 }
