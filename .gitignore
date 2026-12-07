@@ -11,3 +11,4 @@ firebase/serviceAccountKey.json
 
 coverage/
 firebase-debug.log
+firestore-debug.log

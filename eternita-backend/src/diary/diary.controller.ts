@@ -119,6 +119,17 @@ export class DiaryController {
     return this.diaryService.listMoodCalendar(request.uid, query);
   }
 
+  @Get("mood-insights")
+  @RequireRoles("owner")
+  @ApiOperation({ summary: "Get the owner's monthly average moods and most frequent writing weekday" })
+  @ApiResponse({ status: 200, schema: { example: {
+    monthlyAverages: [{ month: "2026-11", averageMood: 4.25, entryCount: 4 }],
+    bestWeekday: { weekdays: ["Monday"], entryCount: 5 },
+  } } })
+  moodInsights(@Req() request: any) {
+    return this.diaryService.getMoodInsights(request.uid);
+  }
+
   @Get("on-this-day")
   @RequireRoles("owner")
   @ApiOperation({ summary: "Get the authenticated owner's visible entries from this calendar day in previous years" })

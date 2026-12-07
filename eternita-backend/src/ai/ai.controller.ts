@@ -1,4 +1,4 @@
-import { Body, Controller, Inject, NotFoundException, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Inject, Post, Req, UseGuards } from "@nestjs/common";
 import { z } from "zod";
 import { AuthGuard } from "../auth/auth.guard";
 import { getDb } from "../config/firebase";
@@ -58,7 +58,7 @@ export class AiController {
     try {
       const ownerSnapshot = await getDb().collection("users").doc(body.ownerUid).get();
       if (!ownerSnapshot.exists || ownerSnapshot.data()?.role !== "owner") {
-        throw new NotFoundException("Owner profile not found.");
+        return this.denied(requesterUid, body, selectedEntries, modelName, startedAt, scanSize);
       }
       await this.chainIntegrity.assertFirestoreChainValid(body.ownerUid);
       const toolContext: AiToolContext = { requesterUid, ownerUid: body.ownerUid };
@@ -144,7 +144,6 @@ export class AiController {
       };
     } catch (error) {
       await this.writeLog(requesterUid, body, selectedEntries, modelName, "error", startedAt, error, undefined, scanSize);
-      if (error instanceof NotFoundException) throw error;
       const code = error instanceof GeminiServiceError
         ? error.code
         : "AI_BACKEND_ERROR";

@@ -223,6 +223,51 @@ export class DiaryService {
     return { days, totalEntries: visibleEntries.length };
   }
 
+  async getMoodInsights(ownerUid: string) {
+    const snapshot = await this.db.collection("users").doc(ownerUid).collection("entries")
+      .where("isHidden", "==", false).where("isDraft", "==", false).get();
+    const entries = snapshot.docs
+      .map((document): Record<string, any> => ({ entryId: document.id, ...document.data() }))
+      .filter((entry) => entry.isHidden === false && entry.isDraft === false)
+      .filter((entry) => typeof entry.entryDate === "string" && isValidDateOnly(entry.entryDate));
+
+    const monthTotals = new Map<string, { total: number; count: number }>();
+    const weekdayTotals = new Map<number, number>();
+    for (const entry of entries) {
+      const date = entry.entryDate as string;
+      const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+      weekdayTotals.set(weekday, (weekdayTotals.get(weekday) ?? 0) + 1);
+
+      if (Number.isInteger(entry.mood) && entry.mood >= 1 && entry.mood <= 5) {
+        const month = date.slice(0, 7);
+        const totals = monthTotals.get(month) ?? { total: 0, count: 0 };
+        totals.total += entry.mood;
+        totals.count += 1;
+        monthTotals.set(month, totals);
+      }
+    }
+
+    const monthlyAverages = [...monthTotals.entries()]
+      .sort(([left], [right]) => right.localeCompare(left))
+      .map(([month, totals]) => ({
+        month,
+        averageMood: Math.round((totals.total / totals.count) * 100) / 100,
+        entryCount: totals.count,
+      }));
+    const bestCount = Math.max(0, ...weekdayTotals.values());
+    const weekdayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const bestWeekday = {
+      weekdays: bestCount === 0
+        ? []
+        : [...weekdayTotals.entries()]
+          .filter(([, count]) => count === bestCount)
+          .map(([weekday]) => weekdayNames[weekday]),
+      entryCount: bestCount,
+    };
+
+    return { monthlyAverages, bestWeekday };
+  }
+
   async listOnThisDay(ownerUid: string, referenceDate = new Date().toISOString().slice(0, 10)) {
     const snapshot = await this.db
       .collection("users")
@@ -607,4 +652,10 @@ function serializeTimestamp(value: unknown): string | null {
     return (value.toDate() as Date).toISOString();
   }
   return typeof value === "string" ? value : null;
+}
+
+function isValidDateOnly(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
