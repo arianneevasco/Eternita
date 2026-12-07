@@ -62,18 +62,20 @@ describe("policy lookups", () => {
 
 describe("freezePolicy", () => {
   it("throws NotFound for a missing policy", async () => {
-    mockQ.get.mockResolvedValue({ exists: false });
+    mockTx.get.mockResolvedValue({ exists: false });
     await expect(new PolicyStorageService().freezePolicy("alice", "p1"))
       .rejects.toBeInstanceOf(NotFoundException);
     expect(mockQ.update).not.toHaveBeenCalled();
   });
 
   it("freezes an existing policy", async () => {
-    mockQ.get.mockResolvedValue({ exists: true });
-    mockQ.update.mockResolvedValue(undefined);
+    mockTx.get.mockResolvedValue({ exists: true });
     expect(await new PolicyStorageService().freezePolicy("alice", "p1"))
       .toEqual({ policyId: "p1", status: "frozen" });
-    expect(mockQ.update.mock.calls[0][0].status).toBe("frozen");
+    expect(mockTx.update.mock.calls[0][1].status).toBe("frozen");
+    expect(mockTx.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: "policyFrozen", details: { policyId: "p1", status: "frozen" },
+    }));
   });
 });
 
@@ -146,10 +148,15 @@ describe("savePolicy", () => {
     const oldRef = { path: "old" };
     mockTx.get
       .mockResolvedValueOnce({ data: () => ({ deceased: false }) })
-      .mockResolvedValueOnce({ docs: [{ ref: oldRef }] });
+      .mockResolvedValueOnce({ docs: [{ id: "old", ref: oldRef }] });
     const result = await svc().savePolicy("alice", "text");
     expect(mockTx.update).toHaveBeenCalledWith(oldRef, expect.objectContaining({ status: "superseded" }));
-    expect(mockTx.create).toHaveBeenCalledTimes(1);
+    expect(mockTx.create).toHaveBeenCalledTimes(2);
+    expect(mockTx.create.mock.calls[1][1]).toMatchObject({
+      action: "policyCreated",
+      details: { policyId: "newPolicy", version: 1, status: "active", supersededPolicyIds: ["old"] },
+    });
+    expect(JSON.stringify(mockTx.create.mock.calls[1][1])).not.toMatch(/policyText|compiledFacts|secret/);
     expect(result).toMatchObject({ policyId: "newPolicy", status: "active", version: 1, compiledFacts: ["f."] });
   });
 });

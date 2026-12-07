@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { AmbiguousName } from "../common/ambiguous-name";
 import { getDb } from "../config/firebase";
+import { writeActivityInTransaction } from "../activity/activity.service";
 import { compilePolicy } from "./compiler";
 import { parsePolicy } from "./parser";
 
@@ -52,10 +53,15 @@ export class PolicyStorageService {
       const activePolicies = await transaction.get(
         policyReference.parent.where("status", "==", "active"),
       );
+      const supersededPolicyIds = activePolicies.docs.map((document) => document.id);
       for (const document of activePolicies.docs) {
         transaction.update(document.ref, { status: "superseded", updatedAt: now });
       }
       transaction.create(policyReference, policyData);
+      writeActivityInTransaction(transaction, ownerUid, ownerUid, {
+        action: "policyCreated",
+        details: { policyId: policyReference.id, version: 1, status: "active", supersededPolicyIds },
+      }, now, db);
     });
 
     return {
@@ -163,21 +169,25 @@ export class PolicyStorageService {
   }
 
   async freezePolicy(ownerUid: string, policyId: string) {
-    const policyReference = getDb()
+    const db = getDb();
+    const policyReference = db
       .collection("users")
       .doc(ownerUid)
       .collection("policies")
       .doc(policyId);
-    const snapshot = await policyReference.get();
-
-    if (!snapshot.exists) {
-      throw new NotFoundException("Policy not found");
-    }
-
-    await policyReference.update({
+    await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(policyReference);
+      if (!snapshot.exists) throw new NotFoundException("Policy not found");
+      const now = new Date();
+      transaction.update(policyReference, {
         status: "frozen",
-        frozenAt: new Date()
+        frozenAt: now,
       });
+      writeActivityInTransaction(transaction, ownerUid, ownerUid, {
+        action: "policyFrozen",
+        details: { policyId, status: "frozen" },
+      }, now, db);
+    });
 
     return { policyId, status: "frozen" };
   }

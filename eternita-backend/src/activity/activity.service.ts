@@ -18,6 +18,7 @@ export interface ActivityDetailsByAction {
   deathReportSubmitted: { reportId?: string };
   deathReportConfirmed: { reportId?: string };
   policiesFrozen: { reportId?: string; policyIds?: string[]; policyId?: string };
+  policyFrozen: { policyId?: string; status?: string };
   legacyGrantReleased: { reportId?: string; requestId?: string; requesterUid?: string };
   legacyAccessRequested: { requestId?: string; requesterUid?: string; status?: string };
   legacyRequestApproved: { requestId?: string; requesterUid?: string; status?: string };
@@ -54,6 +55,7 @@ const ACTIVITY_DETAIL_ALLOWLIST: Record<ActivityAction, readonly string[]> = {
   letterOfWishesPublished: ["itemId", "recipientIds", "disclaimerVersion"], letterOfWishesHidden: ["itemId"],
   deathReportSubmitted: ["reportId"], deathReportConfirmed: ["reportId"],
   policiesFrozen: ["reportId", "policyIds", "policyId"], legacyGrantReleased: ["reportId", "requestId", "requesterUid"],
+  policyFrozen: ["policyId", "status"],
   legacyAccessRequested: ["requestId", "requesterUid", "status"], legacyRequestApproved: ["requestId", "requesterUid", "status"],
   legacyRequestDenied: ["requestId", "requesterUid", "status"], legacyRequestActivated: ["requestId", "requesterUid", "status"],
   legacyRequestRevoked: ["requestId", "requesterUid", "status"], legacyRequestCancelled: ["requestId", "requesterUid", "status"],
@@ -78,9 +80,10 @@ export function writeActivityInTransaction<A extends ActivityAction>(
   ownerUid: string,
   actorUid: string,
   event: ActivityEvent<A>,
-  createdAt = new Date(),
+  createdAt: Date | FirebaseFirestore.Timestamp = new Date(),
+  db = getDb(),
 ): void {
-  const reference = getDb().collection("users").doc(ownerUid).collection("activity").doc();
+  const reference = db.collection("users").doc(ownerUid).collection("activity").doc();
   transaction.create(reference, {
     activityId: reference.id, ownerUid, actorUid, action: event.action, createdAt,
     details: safeDetails(event.action, event.details as Record<string, unknown>),
