@@ -120,16 +120,16 @@ describe("publishDraft", () => {
     expect(mockTx.create.mock.calls[0][1]).toMatchObject({ action: "futureMessagePublished", actorUid: "alice" });
   });
 
-  it("throws NotFound when the draft does not exist", async () => {
+  it("throws Forbidden when the draft does not exist", async () => {
     mockTx.get.mockResolvedValueOnce({ exists: false });
     await expect(service().publishDraft("alice", "alice", "e1"))
-      .rejects.toBeInstanceOf(NotFoundException);
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("throws NotFound when the entry belongs to someone else", async () => {
+  it("throws Forbidden when the entry belongs to someone else", async () => {
     mockTx.get.mockResolvedValueOnce({ exists: true, data: () => ({ ...draft, ownerUid: "someoneElse" }) });
     await expect(service().publishDraft("alice", "alice", "e1"))
-      .rejects.toBeInstanceOf(NotFoundException);
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it("throws Conflict when the entry is already published", async () => {
@@ -176,10 +176,10 @@ describe("editEntry", () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("throws NotFound when the entry does not exist", async () => {
+  it("throws Forbidden when the entry does not exist", async () => {
     mockTx.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
     await expect(service().editEntry("alice", "alice", "e1", { finalText: "x" } as any))
-      .rejects.toBeInstanceOf(NotFoundException);
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it("throws Conflict when the entry is already published", async () => {
@@ -325,10 +325,10 @@ describe("setFavorite and hideEntry", () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("setFavorite throws NotFound when the entry does not exist", async () => {
+  it("setFavorite throws Forbidden when the entry does not exist", async () => {
     mockQ.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
     await expect(service().setFavorite("alice", "alice", "e1", true))
-      .rejects.toBeInstanceOf(NotFoundException);
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it("setFavorite updates the entry and returns the new value", async () => {
@@ -345,10 +345,10 @@ describe("setFavorite and hideEntry", () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("hideEntry throws NotFound when the entry does not exist", async () => {
+  it("hideEntry throws Forbidden when the entry does not exist", async () => {
     mockQ.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
     await expect(service().hideEntry("alice", "alice", "e1"))
-      .rejects.toBeInstanceOf(NotFoundException);
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it("hideEntry updates a diary entry directly", async () => {

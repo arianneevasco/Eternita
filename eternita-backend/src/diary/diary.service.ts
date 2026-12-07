@@ -334,7 +334,7 @@ export class DiaryService {
     return this.db.runTransaction(async (transaction) => {
       const entrySnapshot = await transaction.get(entryReference);
       if (!entrySnapshot.exists) {
-        throw new NotFoundException("Entry not found.");
+        throw new ForbiddenException("Only the owner can edit an entry.");
       }
 
       const currentEntry = entrySnapshot.data() as Record<string, any>;
@@ -401,7 +401,7 @@ export class DiaryService {
     const entrySnapshot = await entryReference.get();
 
     if (!entrySnapshot.exists) {
-      throw new NotFoundException("Entry not found.");
+      throw new ForbiddenException("Only the owner can favorite an entry.");
     }
 
     await entryReference.update({ isFavorite, updatedAt: new Date() });
@@ -420,7 +420,7 @@ export class DiaryService {
     const entrySnapshot = await entryReference.get();
 
     if (!entrySnapshot.exists) {
-      throw new NotFoundException("Entry not found.");
+      throw new ForbiddenException("Only the owner can hide an entry.");
     }
 
     const entry = entrySnapshot.data() as Record<string, any>;
@@ -478,13 +478,13 @@ export class DiaryService {
         const lastEntriesSnapshot = await transaction.get(publishedEntries);
 
         if (!entrySnapshot.exists) {
-          throw new NotFoundException("Draft not found.");
+          throw new ForbiddenException("Only the owner can publish an entry.");
         }
 
         const entry = entrySnapshot.data() as Record<string, any>;
 
         if (entry.ownerUid !== ownerUid) {
-          throw new NotFoundException("Draft not found.");
+          throw new ForbiddenException("Only the owner can publish an entry.");
         }
         if (entry.isDraft !== true) {
           throw this.alreadyPublishedConflict();
