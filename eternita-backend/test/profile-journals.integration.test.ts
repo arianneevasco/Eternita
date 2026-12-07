@@ -110,6 +110,22 @@ jest.setTimeout(30_000);
     expect(JSON.stringify(events)).not.toContain(sessionId);
   });
 
+  it("fails safely when the session activity transaction cannot be written", async () => {
+    const uid = unique("owner");
+    await getDb().collection("users").doc(uid).set({ role: "owner", settings: {} });
+    const db = getDb() as any;
+    const runTransaction = db.runTransaction;
+    db.runTransaction = async () => { throw new Error("injected activity write failure"); };
+    try {
+      const result = await request(app.getHttpServer()).post("/auth/session-started")
+        .set("x-test-uid", uid).send({ sessionId: "a7b561f5-2bb8-4b76-940f-a7144fa23e3a" }).expect(201);
+      expect(result.body).toEqual({ recorded: false });
+    } finally {
+      db.runTransaction = runTransaction;
+    }
+    expect((await getDb().collection("users").doc(uid).collection("activity").get()).size).toBe(0);
+  });
+
   it("validates profile updates and prevents immutable or recipient profile changes", async () => {
     const ownerUid = unique("owner");
     const recipientUid = unique("recipient");
