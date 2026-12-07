@@ -82,6 +82,15 @@ jest.setTimeout(30_000);
     expect(stored?.email).toBe("private@example.com");
     expect(stored?.role).toBe("owner");
     expect(stored?.settings).toMatchObject({ darkMode: true, reminderTime: "07:30", autoLockMinutes: 15 });
+    const events = (await getDb().collection("users").doc(uid).collection("activity").get()).docs.map((doc) => doc.data());
+    expect(events.map((event) => event.action).sort()).toEqual(["profileUpdated", "securitySettingsChanged"]);
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: "profileUpdated", details: { changedFields: ["displayName", "reminderTime", "autoLockMinutes"] } }),
+      expect.objectContaining({ action: "securitySettingsChanged", details: { changedFields: ["autoLockMinutes"] } }),
+    ]));
+    expect(JSON.stringify(events)).not.toMatch(/private@example\.com|New Name|07:30|password|token/);
+    await request(app.getHttpServer()).get("/auth/me").set("x-test-uid", uid).expect(200);
+    expect((await getDb().collection("users").doc(uid).collection("activity").get()).size).toBe(2);
   });
 
   it("validates profile updates and prevents immutable or recipient profile changes", async () => {

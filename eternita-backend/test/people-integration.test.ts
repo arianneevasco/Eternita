@@ -226,6 +226,17 @@ protocol recipient:
     const db = getDb();
     const inviteSnapshot = await db.collection("invites").doc(inviteResponse.body.inviteId).get();
     expect(inviteSnapshot.data()).toMatchObject({ status: "used", usedByUid: recipientUid });
+    const activity = db.collection("users").doc(ownerUid).collection("activity");
+    const activityDocs = (await activity.get()).docs;
+    const events = activityDocs.map((doc: any) => doc.data());
+    expect(events.map((event: any) => event.action).sort()).toEqual(["inviteCreated", "roleAssigned"]);
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: "inviteCreated", details: { inviteId: inviteResponse.body.inviteId, role: "recipient" } }),
+      expect.objectContaining({ action: "roleAssigned", details: { inviteId: inviteResponse.body.inviteId, recipientUid, role: "recipient" } }),
+    ]));
+    expect(JSON.stringify(events)).not.toMatch(new RegExp(`${inviteResponse.body.code}|Recipient Name|Recipient"`));
+    await request(app.getHttpServer()).get("/people").set("x-test-uid", ownerUid).expect(200);
+    expect((await activity.get()).size).toBe(2);
   });
 
   it("rejects expired invitations and concurrent redemption leaves one used invite", async () => {

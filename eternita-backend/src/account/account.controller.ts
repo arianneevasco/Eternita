@@ -18,6 +18,7 @@ import { RegisterOwnerDto } from "./dto/register-owner.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
+import { writeActivityInTransaction } from "../activity/activity.service";
 
 @Controller("auth")
 @ApiTags("Authentication and profile")
@@ -59,9 +60,9 @@ export class AccountController {
       .replace(/[^a-z0-9_]/g, "_")
       .replace(/^_+|_+$/g, "") || uid;
 
-    let profileCreated = false;
     try {
-      await userRef.create({
+      await db.runTransaction(async (transaction) => {
+        transaction.create(userRef, {
         role: "owner",
         name: body.displayName,
         handle,
@@ -75,16 +76,11 @@ export class AccountController {
         lastHash: "0".repeat(64),
         createdAt: now,
       });
-      profileCreated = true;
-
-      await userRef.collection("activity").add({
-        action: "registerOwner",
-        at: now,
+        writeActivityInTransaction(transaction, uid, uid, {
+          action: "registerOwner", details: { ownerUid: uid },
+        }, now, db);
       });
     } catch (error) {
-      if (profileCreated) {
-        await userRef.delete().catch(() => undefined);
-      }
       await auth.deleteUser(uid).catch(() => undefined);
       throw error;
     }
@@ -164,9 +160,27 @@ export class AccountController {
       ...(body.reminderTime !== undefined ? { reminderTime: body.reminderTime } : {}),
       ...(body.autoLockMinutes !== undefined ? { autoLockMinutes: body.autoLockMinutes } : {}),
     };
-    await userRef.update({
-      ...(body.displayName !== undefined ? { name: body.displayName } : {}),
-      settings,
+    const changedFields = [
+      ...(body.displayName !== undefined ? ["displayName"] : []),
+      ...(body.reminderTime !== undefined ? ["reminderTime"] : []),
+      ...(body.autoLockMinutes !== undefined ? ["autoLockMinutes"] : []),
+    ];
+    const now = new Date();
+    await db.runTransaction(async (transaction) => {
+      const current = await transaction.get(userRef);
+      if (!current.exists) throw new NotFoundException("Profile not found.");
+      transaction.update(userRef, {
+        ...(body.displayName !== undefined ? { name: body.displayName } : {}),
+        settings,
+      });
+      writeActivityInTransaction(transaction, request.uid, request.uid, {
+        action: "profileUpdated", details: { changedFields },
+      }, now, db);
+      if (body.autoLockMinutes !== undefined) {
+        writeActivityInTransaction(transaction, request.uid, request.uid, {
+          action: "securitySettingsChanged", details: { changedFields: ["autoLockMinutes"] },
+        }, now, db);
+      }
     });
 
     return {
