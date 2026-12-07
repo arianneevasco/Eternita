@@ -46,4 +46,17 @@ describe("ActivityService", () => {
     expect(filtered.items.map((item) => item.activityId)).toEqual(["old"]);
     await expect(service.list("owner-a", { limit: 20, cursor: "unknown", action: undefined })).rejects.toMatchObject({ status: 400 });
   });
+
+  it("normalizes flattened and nested records while exposing allowlisted details only", async () => {
+    collection.get.mockResolvedValue({ docs: [
+      { id: "flat", data: () => ({ action: "deathReportSubmitted", reportId: "report-2", password: "must-not-appear", entryText: "SECRET_CONTENT", at: new Date("2026-04-01T00:00:00Z") }) },
+      { id: "nested", data: () => ({ action: "policyCreated", details: { policyId: "policy-1", status: "active", policyText: "secret policy", accessToken: "secret" }, createdAt: new Date("2026-04-02T00:00:00Z") }) },
+    ] });
+    const result = await new ActivityService().list("owner-a", { limit: 20, cursor: undefined, action: undefined });
+    expect(result.items.map((item) => item.details)).toEqual([
+      { policyId: "policy-1", status: "active" },
+      { reportId: "report-2" },
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(/must-not-appear|SECRET_CONTENT|secret policy|accessToken|password/);
+  });
 });
