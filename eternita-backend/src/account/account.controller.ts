@@ -19,10 +19,46 @@ import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
 import { writeActivityInTransaction } from "../activity/activity.service";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { ZodValidationPipe } from "../common/zod-validation.pipe";
+
+const sessionStartedSchema = z.object({ sessionId: z.string().uuid() }).strict();
 
 @Controller("auth")
 @ApiTags("Authentication and profile")
 export class AccountController {
+  @Post("session-started")
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Record a session start once per client session" })
+  async sessionStarted(@Req() request: any, @Body(new ZodValidationPipe(sessionStartedSchema)) body: { sessionId: string }) {
+    const db = getDb();
+    const sessionIdHash = createHash("sha256").update(body.sessionId, "utf8").digest("hex");
+    const reference = db.collection("users").doc(request.uid).collection("activity").doc(`session-${sessionIdHash}`);
+    try {
+      const recorded = await db.runTransaction(async (transaction) => {
+        const existing = await transaction.get(reference);
+        if (existing.exists) return false;
+        const now = new Date();
+        transaction.create(reference, {
+          activityId: reference.id,
+          ownerUid: request.uid,
+          actorUid: request.uid,
+          action: "sessionStarted",
+          createdAt: now,
+          details: { sessionIdHash },
+        });
+        return true;
+      });
+      return { recorded };
+    } catch {
+      // This telemetry endpoint must never turn an otherwise authenticated
+      // session into an authentication failure.
+      return { recorded: false };
+    }
+  }
+
   @Post("register-owner")
   @ApiOperation({ summary: "Register an owner and create their profile" })
   @ApiBody({ type: RegisterOwnerDto })

@@ -93,6 +93,23 @@ jest.setTimeout(30_000);
     expect((await getDb().collection("users").doc(uid).collection("activity").get()).size).toBe(2);
   });
 
+  it("records one session-start event per client session and leaves ordinary requests unlogged", async () => {
+    const uid = unique("owner");
+    await getDb().collection("users").doc(uid).set({ role: "owner", settings: {} });
+    const sessionId = "d9428888-122b-4b27-9c5b-cc3cb1be0f2a";
+    const first = await request(app.getHttpServer()).post("/auth/session-started")
+      .set("x-test-uid", uid).send({ sessionId }).expect(201);
+    const duplicate = await request(app.getHttpServer()).post("/auth/session-started")
+      .set("x-test-uid", uid).send({ sessionId }).expect(201);
+    expect(first.body).toEqual({ recorded: true });
+    expect(duplicate.body).toEqual({ recorded: false });
+    await request(app.getHttpServer()).get("/auth/me").set("x-test-uid", uid).expect(200);
+    const events = (await getDb().collection("users").doc(uid).collection("activity").get()).docs.map((doc) => doc.data());
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ action: "sessionStarted", actorUid: uid, details: { sessionIdHash: expect.any(String) } });
+    expect(JSON.stringify(events)).not.toContain(sessionId);
+  });
+
   it("validates profile updates and prevents immutable or recipient profile changes", async () => {
     const ownerUid = unique("owner");
     const recipientUid = unique("recipient");

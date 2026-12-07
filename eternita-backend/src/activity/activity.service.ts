@@ -32,7 +32,7 @@ export interface ActivityDetailsByAction {
   inviteCreated: { inviteId?: string; role?: string };
   recipientJoined: { inviteId?: string; recipientUid?: string; role?: string };
   roleAssigned: { inviteId?: string; recipientUid?: string; role?: string };
-  sessionStarted: { sessionId?: string };
+  sessionStarted: { sessionIdHash?: string };
   diaryEntryCreated: { entryId?: string };
   diaryEntryUpdated: { entryId?: string; changedFields?: string[] };
   diaryEntryPublished: { entryId?: string };
@@ -62,7 +62,7 @@ const ACTIVITY_DETAIL_ALLOWLIST: Record<ActivityAction, readonly string[]> = {
   policyCreated: ["policyId", "version", "status", "supersededPolicyIds"], profileUpdated: ["changedFields"],
   securitySettingsChanged: ["changedFields"], inviteCreated: ["inviteId", "role"],
   recipientJoined: ["inviteId", "recipientUid", "role"], roleAssigned: ["inviteId", "recipientUid", "role"],
-  sessionStarted: ["sessionId"], diaryEntryCreated: ["entryId"], diaryEntryUpdated: ["entryId", "changedFields"],
+  sessionStarted: ["sessionIdHash"], diaryEntryCreated: ["entryId"], diaryEntryUpdated: ["entryId", "changedFields"],
   diaryEntryPublished: ["entryId"], entryFavoriteChanged: ["entryId", "changedFields"], entryHidden: ["entryId"],
 };
 
