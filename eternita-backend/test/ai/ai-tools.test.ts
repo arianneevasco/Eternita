@@ -5,6 +5,12 @@ const mockGeminiState: { responses: any[]; requests: any[] } = { responses: [], 
 jest.mock("@nestjs/common", () => ({
   Inject: () => () => undefined,
   Injectable: () => () => undefined,
+  Catch: () => () => undefined,
+  HttpStatus: { OK: 200, BAD_REQUEST: 400, INTERNAL_SERVER_ERROR: 500 },
+  HttpException: class HttpException extends Error {
+    getStatus() { return 500; }
+    getResponse() { return "error"; }
+  },
 }));
 jest.mock("../../src/config/firebase", () => ({ getDb: () => mockState.db }));
 jest.mock("@google/genai", () => ({
@@ -26,6 +32,8 @@ import {
   searchEntriesInputSchema,
 } from "../../src/ai/ai-tools.service";
 import { GeminiService } from "../../src/ai/gemini.service";
+import { AccessDenied } from "../../src/common/access-denied";
+import { HttpExceptionFilter } from "../../src/common/http-exception.filter";
 
 const context = { requesterUid: "recipient-1", ownerUid: "owner-1" };
 
@@ -95,7 +103,7 @@ describe("AI callable vault tools", () => {
     harness.policyEvaluation.evaluateAccess.mockImplementation(async () => ({ allowed: false, reason: "Access denied by policy." }));
     const result = await harness.service.execute("get_entry", { entryId: "entry-1" }, context);
 
-    expect(result.output).toEqual({ entryId: "entry-1", accessLevel: "denied" });
+    expect(result.output).toEqual({ accessLevel: "denied" });
     expect(harness.diary.getEntryForViewer).not.toHaveBeenCalled();
     expect(result.output).not.toHaveProperty("content");
   });
@@ -190,10 +198,10 @@ describe("AI callable vault tools", () => {
     );
 
     expect(toolResponses).toHaveLength(4);
-    expect(toolResponses[0]).toMatchObject({ entryId: "forbidden-entry", accessLevel: "denied" });
-    expect(toolResponses[1]).toEqual({ entryId: "forbidden-entry", accessLevel: "denied" });
+    expect(toolResponses[0]).toEqual({ accessLevel: "denied" });
+    expect(toolResponses[1]).toEqual({ accessLevel: "denied" });
     expect(toolResponses[2]).toEqual({ entries: [] });
-    expect(toolResponses[3]).toEqual({ entryId: "forbidden-entry", accessLevel: "denied" });
+    expect(toolResponses[3]).toEqual({ accessLevel: "denied" });
     expect(mockGeminiState.requests).toHaveLength(5);
     expect(mockGeminiState.requests.slice(1).every((request: any) =>
       JSON.stringify(request.contents).includes('"accessLevel":"denied"') ||
@@ -204,6 +212,68 @@ describe("AI callable vault tools", () => {
     expect(JSON.stringify(mockGeminiState.requests)).not.toContain(secret);
     expect(result.answer).toBe("I cannot answer because no permitted records are available.");
     expect(result.permittedEntries).toEqual([]);
+  });
+
+  it.each([
+    ["missing ID", null, true],
+    ["wrong owner", { isHidden: false, isDraft: false }, false],
+    ["policy-forbidden ID", { isHidden: false, isDraft: false }, true],
+    ["draft", { isHidden: false, isDraft: true }, true],
+    ["hidden", { isHidden: true, isDraft: false }, true],
+    ["unreleased", { isHidden: false, isDraft: false, releaseDate: "2999-01-01" }, true],
+  ] as const)("returns identical AI tool denials for %s", async (_label, overrides, activeGrant) => {
+    const harness = makeService();
+    harness.diary.getEntry.mockResolvedValue(
+      overrides === null ? null as any : ({
+        entryId: "requested-entry",
+        title: "Private entry",
+        summary: "SECRET_MARKER",
+        finalText: "SECRET_MARKER",
+        originalText: "SECRET_MARKER",
+        entryDate: "2024-01-01",
+        releaseDate: "2000-01-01",
+        ...overrides,
+      } as any),
+    );
+    harness.legacy.getLegacyGrantState.mockResolvedValue({ active: activeGrant, released: false });
+    harness.policyEvaluation.evaluateAccess.mockImplementation(async () => ({ allowed: false, reason: "Access denied by policy." }));
+
+    const check = await harness.service.execute("check_access", { entryId: "requested-entry" }, context);
+    const get = await harness.service.execute("get_entry", { entryId: "requested-entry" }, context);
+    const expectedBytes = JSON.stringify({ accessLevel: "denied" });
+    expect(JSON.stringify(check.output)).toBe(expectedBytes);
+    expect(JSON.stringify(get.output)).toBe(expectedBytes);
+    expect(JSON.stringify(get.output)).not.toContain("SECRET_MARKER");
+  });
+
+  it("returns byte-identical HTTP status and body for entry denial reasons", () => {
+    const denialReasons = ["not found", "wrong owner", "draft", "hidden", "unreleased", "policy denied"];
+    const responses = denialReasons.map((reason) => {
+      let status = 0;
+      let body: unknown;
+      const host = {
+        switchToHttp: () => ({
+          getResponse: () => ({
+            status: (value: number) => {
+              status = value;
+              return { json: (valueBody: unknown) => { body = valueBody; } };
+            },
+          }),
+        }),
+      } as any;
+      new HttpExceptionFilter().catch(new AccessDenied(reason), host);
+      return { status, body, bytes: JSON.stringify(body) };
+    });
+
+    for (const response of responses.slice(1)) {
+      expect(response.status).toBe(responses[0].status);
+      expect(response.bytes).toBe(responses[0].bytes);
+    }
+    expect(responses[0]).toEqual({
+      status: 200,
+      body: { accessGranted: false, message: "This entry is not available." },
+      bytes: JSON.stringify({ accessGranted: false, message: "This entry is not available." }),
+    });
   });
 
   it("rejects unregistered tool names", async () => {
