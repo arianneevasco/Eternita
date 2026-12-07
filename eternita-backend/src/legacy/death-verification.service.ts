@@ -1,5 +1,10 @@
 import { ConflictException, ForbiddenException, Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
+
+export const DEATH_REPORT_POLL_INTERVAL_MS = 5_000;
+export const DEATH_REPORT_CLAIM_LEASE_MS = 30_000;
+export const DEATH_REPORT_POLL_BATCH_SIZE = 100;
 
 export type DeathReportStatus = "pending" | "confirmed" | "cancelled";
 
@@ -11,16 +16,29 @@ export interface DeathReportDocument {
   submittedAt: Timestamp;
   confirmAfter: Timestamp;
   confirmedAt: Timestamp | null;
+  triggerState?: "scheduled" | "claimed" | "completed";
+  attemptCount?: number;
+  claimToken?: string | null;
+  claimedBy?: string | null;
+  claimedAt?: Timestamp | null;
+  leaseUntil?: Timestamp | null;
+  triggerCompletedAt?: Timestamp | null;
 }
 
 @Injectable()
 export class DeathVerificationService implements OnModuleInit, OnModuleDestroy {
   private scheduler?: ReturnType<typeof setInterval>;
+  private polling = false;
+  private readonly workerId = randomUUID();
 
   constructor(private readonly db: Firestore = getFirestore()) {}
 
   onModuleInit() {
-    this.scheduler = setInterval(() => void this.confirmDueReports().catch(() => undefined), 1000);
+    this.scheduler = setInterval(() => {
+      if (this.polling) return;
+      this.polling = true;
+      void this.confirmDueReports().catch(() => undefined).finally(() => { this.polling = false; });
+    }, this.getPollIntervalMs());
     this.scheduler.unref?.();
   }
 
@@ -61,6 +79,13 @@ export class DeathVerificationService implements OnModuleInit, OnModuleDestroy {
         submittedAt: now,
         confirmAfter: Timestamp.fromMillis(now.toMillis() + this.getDelayMs()),
         confirmedAt: null,
+        triggerState: "scheduled",
+        attemptCount: 0,
+        claimToken: null,
+        claimedBy: null,
+        claimedAt: null,
+        leaseUntil: null,
+        triggerCompletedAt: null,
       };
       transaction.create(reportReference, report);
       this.writeActivity(transaction, ownerUid, submittedByUid, "deathReportSubmitted", { reportId: report.reportId });
@@ -69,37 +94,93 @@ export class DeathVerificationService implements OnModuleInit, OnModuleDestroy {
   }
 
   async confirmDueReports(): Promise<number> {
-    const snapshot = await this.db.collectionGroup("deathReports").where("status", "==", "pending").get();
+    // Query due reports in order. Reports created before triggerState was added
+    // remain eligible and are lazily migrated by the claim transaction.
+    const now = Timestamp.now();
+    const snapshot = await this.db.collectionGroup("deathReports")
+      .where("status", "==", "pending")
+      .where("confirmAfter", "<=", now)
+      .orderBy("confirmAfter", "asc")
+      .limit(DEATH_REPORT_POLL_BATCH_SIZE)
+      .get();
     let confirmed = 0;
     for (const document of snapshot.docs) {
-      const report = document.data() as DeathReportDocument;
-      if (report.confirmAfter.toMillis() <= Date.now() && await this.confirmReport(document.ref)) confirmed += 1;
+      const claimToken = await this.claimDueReport(document.ref, this.workerId);
+      if (claimToken && await this.finalizeClaim(document.ref, claimToken)) confirmed += 1;
     }
     return confirmed;
   }
 
-  private async confirmReport(reportReference: FirebaseFirestore.DocumentReference) {
+  /** Atomically grants one worker a lease for a due report. */
+  async claimDueReport(
+    reportReference: FirebaseFirestore.DocumentReference,
+    claimedBy: string,
+    now?: Timestamp,
+  ): Promise<string | null> {
+    const claimToken = randomUUID();
     return this.db.runTransaction(async (transaction) => {
+      const transactionNow = now ?? Timestamp.now();
+      const reportSnapshot = await transaction.get(reportReference);
+      if (!reportSnapshot.exists) return null;
+      const report = reportSnapshot.data() as DeathReportDocument;
+      if (report.status !== "pending" || report.confirmAfter.toMillis() > transactionNow.toMillis()) return null;
+      if (report.triggerState === "completed") return null;
+      if (report.triggerState === "claimed" && report.leaseUntil && report.leaseUntil.toMillis() > transactionNow.toMillis()) return null;
+
+      transaction.update(reportReference, {
+        triggerState: "claimed",
+        claimToken,
+        claimedBy,
+        claimedAt: transactionNow,
+        leaseUntil: Timestamp.fromMillis(transactionNow.toMillis() + DEATH_REPORT_CLAIM_LEASE_MS),
+        attemptCount: (report.attemptCount ?? 0) + 1,
+      });
+      return claimToken;
+    });
+  }
+
+  /** Finalizes a live claim atomically; stale tokens and expired leases are no-ops. */
+  async finalizeClaim(
+    reportReference: FirebaseFirestore.DocumentReference,
+    claimToken: string,
+    now?: Timestamp,
+  ): Promise<boolean> {
+    return this.db.runTransaction(async (transaction) => {
+      const transactionNow = now ?? Timestamp.now();
       const reportSnapshot = await transaction.get(reportReference);
       if (!reportSnapshot.exists) return false;
       const report = reportSnapshot.data() as DeathReportDocument;
-      if (report.status !== "pending" || report.confirmAfter.toMillis() > Date.now()) return false;
+      if (
+        report.status !== "pending" ||
+        report.triggerState !== "claimed" ||
+        report.claimToken !== claimToken ||
+        !report.leaseUntil ||
+        report.leaseUntil.toMillis() <= transactionNow.toMillis() ||
+        report.confirmAfter.toMillis() > transactionNow.toMillis()
+      ) return false;
 
       const ownerReference = this.db.collection("users").doc(report.ownerUid);
       const policies = await transaction.get(ownerReference.collection("policies").where("status", "==", "active"));
       const grants = await transaction.get(ownerReference.collection("legacyRequests").where("status", "==", "active"));
-      const now = Timestamp.now();
 
-      transaction.update(reportReference, { status: "confirmed", confirmedAt: now });
-      transaction.set(ownerReference, { deceased: true, deathConfirmedAt: now }, { merge: true });
-      this.writeActivity(transaction, report.ownerUid, "system", "deathReportConfirmed", { reportId: report.reportId });
+      transaction.update(reportReference, {
+        status: "confirmed",
+        confirmedAt: transactionNow,
+        triggerState: "completed",
+        triggerCompletedAt: transactionNow,
+        claimToken: null,
+        claimedBy: null,
+        leaseUntil: null,
+      });
+      transaction.set(ownerReference, { deceased: true, deathConfirmedAt: transactionNow }, { merge: true });
+      this.writeActivity(transaction, report.ownerUid, "system", "deathReportConfirmed", { reportId: report.reportId }, transactionNow);
 
-      for (const policy of policies.docs) transaction.update(policy.ref, { status: "frozen", frozenAt: now, updatedAt: now });
-      if (policies.docs.length) this.writeActivity(transaction, report.ownerUid, "system", "policiesFrozen", { reportId: report.reportId, policyIds: policies.docs.map((policy) => policy.id) });
+      for (const policy of policies.docs) transaction.update(policy.ref, { status: "frozen", frozenAt: transactionNow, updatedAt: transactionNow });
+      if (policies.docs.length) this.writeActivity(transaction, report.ownerUid, "system", "policiesFrozen", { reportId: report.reportId, policyIds: policies.docs.map((policy) => policy.id) }, transactionNow);
 
       for (const grant of grants.docs) {
-        transaction.update(grant.ref, { status: "released", releasedAt: now, updatedAt: now });
-        this.writeActivity(transaction, report.ownerUid, "system", "legacyGrantReleased", { reportId: report.reportId, requestId: grant.id, requesterUid: grant.data().requesterUid });
+        transaction.update(grant.ref, { status: "released", releasedAt: transactionNow, updatedAt: transactionNow });
+        this.writeActivity(transaction, report.ownerUid, "system", "legacyGrantReleased", { reportId: report.reportId, requestId: grant.id, requesterUid: grant.data().requesterUid }, transactionNow);
       }
       return true;
     });
@@ -110,8 +191,13 @@ export class DeathVerificationService implements OnModuleInit, OnModuleDestroy {
     return (Number.isFinite(configured) && configured >= 0 ? configured : 2) * 60_000;
   }
 
-  private writeActivity(transaction: FirebaseFirestore.Transaction, ownerUid: string, actorUid: string, action: string, details: Record<string, unknown>) {
+  private getPollIntervalMs() {
+    const configured = Number(process.env.DEATH_REPORT_POLL_INTERVAL_MS ?? DEATH_REPORT_POLL_INTERVAL_MS);
+    return Number.isFinite(configured) && configured >= 100 ? configured : DEATH_REPORT_POLL_INTERVAL_MS;
+  }
+
+  private writeActivity(transaction: FirebaseFirestore.Transaction, ownerUid: string, actorUid: string, action: string, details: Record<string, unknown>, createdAt = Timestamp.now()) {
     const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
-    transaction.create(activityReference, { activityId: activityReference.id, ownerUid, actorUid, action, createdAt: Timestamp.now(), ...details });
+    transaction.create(activityReference, { activityId: activityReference.id, ownerUid, actorUid, action, createdAt, ...details });
   }
 }
