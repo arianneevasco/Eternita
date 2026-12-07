@@ -54,6 +54,15 @@ const inviteIndex: FirestoreIndexDefinition = {
   ],
 };
 
+const deathReportDueIndex: FirestoreIndexDefinition = {
+  collectionGroup: "deathReports",
+  queryScope: "COLLECTION_GROUP",
+  fields: [
+    { fieldPath: "status", order: "ASCENDING" },
+    { fieldPath: "confirmAfter", order: "ASCENDING" },
+  ],
+};
+
 const futureMessageDuplicateIndex = entryIndex([
   { fieldPath: "entryType", order: "ASCENDING" },
   { fieldPath: "recipientId", order: "ASCENDING" },
@@ -341,14 +350,14 @@ export const firestoreQueryInventory: FirestoreQueryInventoryItem[] = [
     functionName: "confirmDueReports",
     collection: "deathReports",
     queryScope: "COLLECTION_GROUP",
-    filters: ["status == pending"],
-    orderBy: [],
-    requiredCompositeIndex: null,
+    filters: ["status == pending", "confirmAfter <= now"],
+    orderBy: ["confirmAfter ASC"],
+    requiredCompositeIndex: deathReportDueIndex,
   },
   {
-    id: "death.confirmReport.policies",
+    id: "death.finalizeClaim.policies",
     sourceFile: "src/legacy/death-verification.service.ts",
-    functionName: "confirmReport",
+    functionName: "finalizeClaim",
     collection: "users/{ownerUid}/policies",
     queryScope: "COLLECTION",
     filters: ["status == active"],
@@ -356,9 +365,9 @@ export const firestoreQueryInventory: FirestoreQueryInventoryItem[] = [
     requiredCompositeIndex: null,
   },
   {
-    id: "death.confirmReport.grants",
+    id: "death.finalizeClaim.grants",
     sourceFile: "src/legacy/death-verification.service.ts",
-    functionName: "confirmReport",
+    functionName: "finalizeClaim",
     collection: "users/{ownerUid}/legacyRequests",
     queryScope: "COLLECTION",
     filters: ["status == active"],
