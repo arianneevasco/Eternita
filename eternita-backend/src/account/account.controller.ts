@@ -18,6 +18,7 @@ import { RegisterOwnerDto } from "./dto/register-owner.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
+import { getDeathReportState } from "./trigger-state";
 import { writeActivityInTransaction } from "../activity/activity.service";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -153,16 +154,32 @@ export class AccountController {
         ? deathConfirmedAt
         : null;
 
+    if (profile?.role !== "owner") {
+      return {
+        uid,
+        role: profile?.role,
+        name: profile?.name,
+        handle: profile?.handle,
+        settings: profile?.settings,
+      };
+    }
+
+    const reportState = await getDeathReportState(
+      db,
+      uid,
+      profile.deceased === true,
+    );
+
     return {
       uid,
-      role: profile?.role,
-      name: profile?.name,
-      handle: profile?.handle,
-      settings: profile?.settings,
-      ...(profile?.role === "owner" ? {
-        deceased: profile.deceased === true,
-        deathConfirmedAt: deathConfirmedDate?.toISOString() ?? null,
-      } : {}),
+      role: profile.role,
+      name: profile.name,
+      handle: profile.handle,
+      settings: profile.settings,
+      deceased: profile.deceased === true,
+      deathConfirmedAt: deathConfirmedDate?.toISOString() ?? null,
+      deathReportState: reportState.deathReportState,
+      confirmAfter: reportState.confirmAfter,
     };
   }
 
