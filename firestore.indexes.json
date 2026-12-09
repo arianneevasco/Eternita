@@ -99,6 +99,14 @@
         { "fieldPath": "itemType", "order": "ASCENDING" },
         { "fieldPath": "title", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "deathReports",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "confirmAfter", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

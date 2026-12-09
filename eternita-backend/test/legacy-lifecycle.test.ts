@@ -152,13 +152,18 @@ function createHarness() {
 
 describe("legacy lifecycle", () => {
   it("uses request.uid and supports the complete valid state machine", async () => {
-    const { controller } = createHarness();
+    const { controller, db } = createHarness();
     const created = await controller.requestAccess({ uid: "requester" }, { ownerUid: "owner" });
     expect(created.status).toBe("pending");
 
     expect((await controller.approve({ uid: "owner" }, created.requestId)).status).toBe("approved");
     expect((await controller.activate({ uid: "owner" }, created.requestId)).status).toBe("active");
     expect((await controller.revoke({ uid: "owner" }, created.requestId)).status).toBe("revoked");
+    const events = [...db.documents.values()].map(({ data }) => data as any).filter((data) => data.action);
+    expect(events.map((event) => event.action)).toEqual([
+      "legacyAccessRequested", "legacyRequestApproved", "legacyRequestActivated", "legacyRequestRevoked",
+    ]);
+    expect(JSON.stringify(events)).not.toMatch(/password|token|code|entryText|policyText/);
   });
 
   it("supports owner denial and requester cancellation", async () => {
@@ -211,11 +216,12 @@ describe("legacy lifecycle", () => {
   });
 
   it("returns safe requester status and a safe active-grant result", async () => {
-    const { controller, service } = createHarness();
+    const { controller, service, db } = createHarness();
     const request = await controller.requestAccess({ uid: "requester" }, { ownerUid: "owner" });
     const status = await controller.getStatus({ uid: "requester" }, "owner");
     expect(status).toMatchObject({ requestId: request.requestId, status: "pending" });
     expect(status).not.toHaveProperty("requesterUid");
+    expect([...db.documents.values()].filter(({ data }) => (data as any).action)).toHaveLength(1);
     expect(await service.getActiveLegacyGrant("requester", "owner")).toEqual({ active: false });
 
     await controller.approve({ uid: "owner" }, request.requestId);

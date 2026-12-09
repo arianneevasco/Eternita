@@ -12,6 +12,7 @@ import { LegacyService } from "../legacy/legacy.service";
 import { MoodCalendarQueryDto } from "./mood-calendar-query.dto";
 import { getWritingModeStrategy, isWritingMode, resolveWritingMode } from "../pipeline/writing-modes";
 import { CHAIN_INTEGRITY, type ChainIntegrityVerifier, verifyFirestoreChain } from "./chain-integrity";
+import { writeActivityInTransaction } from "../activity/activity.service";
 
 @Injectable()
 export class DiaryService {
@@ -143,6 +144,10 @@ export class DiaryService {
           action: "futureMessageCreated", createdAt: now,
           entryId: entryReference.id, recipientId: (entryData as any).recipientId,
         });
+      } else {
+        writeActivityInTransaction(transaction, ownerUid, ownerUid, {
+          action: "diaryEntryCreated", details: { entryId: entryReference.id },
+        }, now, this.db);
       }
       if (!isDraft && sequence !== undefined) {
         transaction.set(ownerReference, { lastSeq: sequence, lastHash: entryHash }, { merge: true });
@@ -334,7 +339,7 @@ export class DiaryService {
     return this.db.runTransaction(async (transaction) => {
       const entrySnapshot = await transaction.get(entryReference);
       if (!entrySnapshot.exists) {
-        throw new NotFoundException("Entry not found.");
+        throw new ForbiddenException("Only the owner can edit an entry.");
       }
 
       const currentEntry = entrySnapshot.data() as Record<string, any>;
@@ -384,6 +389,10 @@ export class DiaryService {
         createdAt: now,
         ...(currentEntry.recipientId !== (dto as any).recipientId && (dto as any).recipientId ? { recipientId: (dto as any).recipientId } : {}),
       });
+      else writeActivityInTransaction(transaction, ownerUid, requesterUid, {
+        action: "diaryEntryUpdated",
+        details: { entryId, changedFields: Object.keys(dto).sort() },
+      }, now, this.db);
 
       return { entryId, currentVersion: nextVersion, updatedAt: now };
     });
@@ -398,13 +407,15 @@ export class DiaryService {
       .doc(ownerUid)
       .collection("entries")
       .doc(entryId);
-    const entrySnapshot = await entryReference.get();
-
-    if (!entrySnapshot.exists) {
-      throw new NotFoundException("Entry not found.");
-    }
-
-    await entryReference.update({ isFavorite, updatedAt: new Date() });
+    await this.db.runTransaction(async (transaction) => {
+      const entrySnapshot = await transaction.get(entryReference);
+      if (!entrySnapshot.exists) throw new ForbiddenException("Only the owner can favorite an entry.");
+      const now = new Date();
+      transaction.update(entryReference, { isFavorite, updatedAt: now });
+      writeActivityInTransaction(transaction, ownerUid, requesterUid, {
+        action: "entryFavoriteChanged", details: { entryId, changedFields: ["isFavorite"] },
+      }, now, this.db);
+    });
     return { entryId, isFavorite };
   }
 
@@ -417,23 +428,21 @@ export class DiaryService {
       .doc(ownerUid)
       .collection("entries")
       .doc(entryId);
-    const entrySnapshot = await entryReference.get();
-
-    if (!entrySnapshot.exists) {
-      throw new NotFoundException("Entry not found.");
-    }
-
-    const entry = entrySnapshot.data() as Record<string, any>;
-    if (entry.entryType === "LETTERENTRY") {
-      await this.db.runTransaction(async (transaction) => {
-        const now = new Date();
-        transaction.update(entryReference, { isHidden: true, updatedAt: now });
+    await this.db.runTransaction(async (transaction) => {
+      const entrySnapshot = await transaction.get(entryReference);
+      if (!entrySnapshot.exists) throw new ForbiddenException("Only the owner can hide an entry.");
+      const entry = entrySnapshot.data() as Record<string, any>;
+      const now = new Date();
+      transaction.update(entryReference, { isHidden: true, updatedAt: now });
+      if (entry.entryType === "LETTERENTRY") {
         const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
         transaction.create(activityReference, { activityId: activityReference.id, ownerUid, actorUid: requesterUid, action: "futureMessageHidden", createdAt: now, entryId });
-      });
-    } else {
-      await entryReference.update({ isHidden: true, updatedAt: new Date() });
-    }
+      } else {
+        writeActivityInTransaction(transaction, ownerUid, requesterUid, {
+          action: "entryHidden", details: { entryId },
+        }, now, this.db);
+      }
+    });
     return { entryId, isHidden: true };
   }
 
@@ -478,13 +487,13 @@ export class DiaryService {
         const lastEntriesSnapshot = await transaction.get(publishedEntries);
 
         if (!entrySnapshot.exists) {
-          throw new NotFoundException("Draft not found.");
+          throw new ForbiddenException("Only the owner can publish an entry.");
         }
 
         const entry = entrySnapshot.data() as Record<string, any>;
 
         if (entry.ownerUid !== ownerUid) {
-          throw new NotFoundException("Draft not found.");
+          throw new ForbiddenException("Only the owner can publish an entry.");
         }
         if (entry.isDraft !== true) {
           throw this.alreadyPublishedConflict();
@@ -522,6 +531,10 @@ export class DiaryService {
             activityId: activityReference.id, ownerUid, actorUid: requesterUid,
             action: "futureMessagePublished", createdAt: publishedAt, entryId,
           });
+        } else {
+          writeActivityInTransaction(transaction, ownerUid, requesterUid, {
+            action: "diaryEntryPublished", details: { entryId },
+          }, publishedAt, this.db);
         }
         transaction.set(ownerReference, {
           lastSeq: sequence,

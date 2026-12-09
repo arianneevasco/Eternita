@@ -18,10 +18,47 @@ import { RegisterOwnerDto } from "./dto/register-owner.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
+import { writeActivityInTransaction } from "../activity/activity.service";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { ZodValidationPipe } from "../common/zod-validation.pipe";
+
+const sessionStartedSchema = z.object({ sessionId: z.string().uuid() }).strict();
 
 @Controller("auth")
 @ApiTags("Authentication and profile")
 export class AccountController {
+  @Post("session-started")
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Record a session start once per client session" })
+  async sessionStarted(@Req() request: any, @Body(new ZodValidationPipe(sessionStartedSchema)) body: { sessionId: string }) {
+    const db = getDb();
+    const sessionIdHash = createHash("sha256").update(body.sessionId, "utf8").digest("hex");
+    const reference = db.collection("users").doc(request.uid).collection("activity").doc(`session-${sessionIdHash}`);
+    try {
+      const recorded = await db.runTransaction(async (transaction) => {
+        const existing = await transaction.get(reference);
+        if (existing.exists) return false;
+        const now = new Date();
+        transaction.create(reference, {
+          activityId: reference.id,
+          ownerUid: request.uid,
+          actorUid: request.uid,
+          action: "sessionStarted",
+          createdAt: now,
+          details: { sessionIdHash },
+        });
+        return true;
+      });
+      return { recorded };
+    } catch {
+      // This telemetry endpoint must never turn an otherwise authenticated
+      // session into an authentication failure.
+      return { recorded: false };
+    }
+  }
+
   @Post("register-owner")
   @ApiOperation({ summary: "Register an owner and create their profile" })
   @ApiBody({ type: RegisterOwnerDto })
@@ -59,9 +96,9 @@ export class AccountController {
       .replace(/[^a-z0-9_]/g, "_")
       .replace(/^_+|_+$/g, "") || uid;
 
-    let profileCreated = false;
     try {
-      await userRef.create({
+      await db.runTransaction(async (transaction) => {
+        transaction.create(userRef, {
         role: "owner",
         name: body.displayName,
         handle,
@@ -75,16 +112,11 @@ export class AccountController {
         lastHash: "0".repeat(64),
         createdAt: now,
       });
-      profileCreated = true;
-
-      await userRef.collection("activity").add({
-        action: "registerOwner",
-        at: now,
+        writeActivityInTransaction(transaction, uid, uid, {
+          action: "registerOwner", details: { ownerUid: uid },
+        }, now, db);
       });
     } catch (error) {
-      if (profileCreated) {
-        await userRef.delete().catch(() => undefined);
-      }
       await auth.deleteUser(uid).catch(() => undefined);
       throw error;
     }
@@ -164,9 +196,27 @@ export class AccountController {
       ...(body.reminderTime !== undefined ? { reminderTime: body.reminderTime } : {}),
       ...(body.autoLockMinutes !== undefined ? { autoLockMinutes: body.autoLockMinutes } : {}),
     };
-    await userRef.update({
-      ...(body.displayName !== undefined ? { name: body.displayName } : {}),
-      settings,
+    const changedFields = [
+      ...(body.displayName !== undefined ? ["displayName"] : []),
+      ...(body.reminderTime !== undefined ? ["reminderTime"] : []),
+      ...(body.autoLockMinutes !== undefined ? ["autoLockMinutes"] : []),
+    ];
+    const now = new Date();
+    await db.runTransaction(async (transaction) => {
+      const current = await transaction.get(userRef);
+      if (!current.exists) throw new NotFoundException("Profile not found.");
+      transaction.update(userRef, {
+        ...(body.displayName !== undefined ? { name: body.displayName } : {}),
+        settings,
+      });
+      writeActivityInTransaction(transaction, request.uid, request.uid, {
+        action: "profileUpdated", details: { changedFields },
+      }, now, db);
+      if (body.autoLockMinutes !== undefined) {
+        writeActivityInTransaction(transaction, request.uid, request.uid, {
+          action: "securitySettingsChanged", details: { changedFields: ["autoLockMinutes"] },
+        }, now, db);
+      }
     });
 
     return {

@@ -35,6 +35,7 @@ describe("Firestore security configuration", () => {
       { collectionGroup: "entries", fields: ["entryType:ASCENDING", "title:ASCENDING"] },
       { collectionGroup: "legacyItems", fields: ["itemType:ASCENDING", "createdAt:DESCENDING"] },
       { collectionGroup: "legacyItems", fields: ["itemType:ASCENDING", "title:ASCENDING"] },
+      { collectionGroup: "deathReports", fields: ["status:ASCENDING", "confirmAfter:ASCENDING"] },
     ]);
   });
 });

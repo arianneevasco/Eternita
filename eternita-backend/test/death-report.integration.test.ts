@@ -4,6 +4,7 @@ import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { calculateEntryHash } from "../src/diary/entry-hash";
+import { Timestamp } from "firebase-admin/firestore";
 
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 jest.setTimeout(30_000);
@@ -11,6 +12,8 @@ jest.setTimeout(30_000);
 (emulatorAvailable ? describe : describe.skip)("death report HTTP integration", () => {
   let app: INestApplication;
   let getDb: typeof import("../src/config/firebase").getDb;
+  let DeathVerificationServiceClass: typeof import("../src/legacy/death-verification.service").DeathVerificationService;
+  const originalPollInterval = process.env.DEATH_REPORT_POLL_INTERVAL_MS;
 
   const uid = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -61,8 +64,23 @@ jest.setTimeout(30_000);
     await ownerReference.set({ lastSeq: sequence, lastHash: entryHash }, { merge: true });
   }
 
+  async function submitDueReport(ownerUid = uid("owner"), beneficiary = uid("recipient")) {
+    await seedOwner(ownerUid);
+    await seedGrant(ownerUid, beneficiary, "active");
+    const response = await request(app.getHttpServer()).post("/legacy/death-reports")
+      .set("x-test-uid", beneficiary).send({ ownerUid }).expect(201);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return {
+      ownerUid,
+      beneficiary,
+      reportId: response.body.reportId as string,
+      reportReference: getDb().collection("users").doc(ownerUid).collection("deathReports").doc(response.body.reportId),
+    };
+  }
+
   beforeAll(async () => {
     process.env.DEATH_REPORT_CONFIRMATION_DELAY_MINUTES = "0.01";
+    process.env.DEATH_REPORT_POLL_INTERVAL_MS = "60000";
     jest.unstable_mockModule("../src/auth/auth.guard", () => ({
       AuthGuard: class TestAuthGuard {
         async canActivate(context: any) {
@@ -83,6 +101,7 @@ jest.setTimeout(30_000);
     const config = await import("../src/config/firebase");
     const { LegacyService } = await import("../src/legacy/legacy.service");
     const { DeathVerificationService } = await import("../src/legacy/death-verification.service");
+    DeathVerificationServiceClass = DeathVerificationService;
     const { GeminiService } = await import("../src/ai/gemini.service");
     getDb = config.getDb;
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -100,7 +119,11 @@ jest.setTimeout(30_000);
     await app.init();
   });
 
-  afterAll(async () => { if (app) await app.close(); });
+  afterAll(async () => {
+    if (app) await app.close();
+    if (originalPollInterval === undefined) delete process.env.DEATH_REPORT_POLL_INTERVAL_MS;
+    else process.env.DEATH_REPORT_POLL_INTERVAL_MS = originalPollInterval;
+  });
 
   it("allows an eligible beneficiary to submit once and keeps the report pending before the delay", async () => {
     const owner = uid("owner");
@@ -113,6 +136,15 @@ jest.setTimeout(30_000);
     expect(response.body.status).toBe("pending");
     const report = await getDb().collection("users").doc(owner).collection("deathReports").doc(response.body.reportId).get();
     expect(report.data()?.status).toBe("pending");
+    expect(report.data()).toMatchObject({
+      triggerState: "scheduled",
+      attemptCount: 0,
+      claimToken: null,
+      claimedBy: null,
+      claimedAt: null,
+      leaseUntil: null,
+      triggerCompletedAt: null,
+    });
   });
 
   it("rejects self-report, ineligible beneficiaries, duplicate reports, and unauthenticated requests", async () => {
@@ -144,7 +176,8 @@ jest.setTimeout(30_000);
     const report = await request(app.getHttpServer()).post("/legacy/death-reports")
       .set("x-test-uid", beneficiary).send({ ownerUid: owner }).expect(201);
 
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await app.get(DeathVerificationServiceClass).confirmDueReports();
     const db = getDb();
     const reportSnapshot = await db.collection("users").doc(owner).collection("deathReports").doc(report.body.reportId).get();
     const ownerSnapshot = await db.collection("users").doc(owner).get();
@@ -186,6 +219,75 @@ jest.setTimeout(30_000);
       .set("x-test-uid", owner)
       .send({ policyText: "protocol recipient:\n  may read full of entries tagged family" })
       .expect(409);
+  });
+
+  it("recovers a due report with a fresh worker instance after a simulated restart", async () => {
+    const due = await submitDueReport();
+    const restartedWorker = new DeathVerificationServiceClass(getDb());
+
+    await expect(restartedWorker.confirmDueReports()).resolves.toBe(1);
+    const report = await due.reportReference.get();
+    expect(report.data()).toMatchObject({ status: "confirmed", triggerState: "completed" });
+    expect(report.data()?.triggerCompletedAt).toBeDefined();
+  });
+
+  it("allows two worker instances to race while confirming exactly once", async () => {
+    const due = await submitDueReport();
+    const first = new DeathVerificationServiceClass(getDb());
+    const second = new DeathVerificationServiceClass(getDb());
+
+    const results = await Promise.all([first.confirmDueReports(), second.confirmDueReports()]);
+    expect(results.reduce((total, value) => total + value, 0)).toBe(1);
+    const activities = await getDb().collection("users").doc(due.ownerUid).collection("activity").get();
+    expect(activities.docs.filter((document) =>
+      document.data().action === "deathReportConfirmed" && document.data().reportId === due.reportId,
+    )).toHaveLength(1);
+  });
+
+  it("treats duplicate processing of a completed report as a no-op", async () => {
+    const due = await submitDueReport();
+    const worker = new DeathVerificationServiceClass(getDb());
+
+    await expect(worker.confirmDueReports()).resolves.toBe(1);
+    await expect(worker.confirmDueReports()).resolves.toBe(0);
+    const activities = await getDb().collection("users").doc(due.ownerUid).collection("activity").get();
+    expect(activities.docs.filter((document) =>
+      document.data().action === "deathReportConfirmed" && document.data().reportId === due.reportId,
+    )).toHaveLength(1);
+  });
+
+  it("reclaims a report after its processing lease expires", async () => {
+    const due = await submitDueReport();
+    const worker = new DeathVerificationServiceClass(getDb());
+    const firstNow = Timestamp.now();
+    const firstToken = await worker.claimDueReport(due.reportReference, "worker-one", firstNow);
+    expect(firstToken).toBeTruthy();
+
+    await due.reportReference.update({ leaseUntil: Timestamp.fromMillis(firstNow.toMillis() - 1) });
+    const secondNow = Timestamp.now();
+    const secondToken = await worker.claimDueReport(due.reportReference, "worker-two", secondNow);
+    expect(secondToken).toBeTruthy();
+    expect(secondToken).not.toBe(firstToken);
+    const report = await due.reportReference.get();
+    expect(report.data()).toMatchObject({ triggerState: "claimed", claimedBy: "worker-two", attemptCount: 2 });
+    await expect(worker.finalizeClaim(due.reportReference, secondToken!, secondNow)).resolves.toBe(true);
+  });
+
+  it("rejects a stale claim token after another worker reclaims the report", async () => {
+    const due = await submitDueReport();
+    const worker = new DeathVerificationServiceClass(getDb());
+    const firstNow = Timestamp.now();
+    const firstToken = await worker.claimDueReport(due.reportReference, "worker-one", firstNow);
+    expect(firstToken).toBeTruthy();
+
+    await due.reportReference.update({ leaseUntil: Timestamp.fromMillis(firstNow.toMillis() - 1) });
+    const secondNow = Timestamp.now();
+    const currentToken = await worker.claimDueReport(due.reportReference, "worker-two", secondNow);
+    expect(currentToken).toBeTruthy();
+    await expect(worker.finalizeClaim(due.reportReference, firstToken!, secondNow)).resolves.toBe(false);
+    await expect(worker.finalizeClaim(due.reportReference, currentToken!, secondNow)).resolves.toBe(true);
+    const report = await due.reportReference.get();
+    expect(report.data()).toMatchObject({ status: "confirmed", triggerState: "completed", attemptCount: 2 });
   });
 
   it("uses the released grant and frozen policy for diary and AI access", async () => {

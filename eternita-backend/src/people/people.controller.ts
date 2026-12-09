@@ -5,6 +5,7 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { createInviteSchema, CreateInviteDto, joinInviteSchema, JoinInviteDto } from "./people.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
+import { writeActivityInTransaction } from "../activity/activity.service";
 
 @Controller()
 @UseGuards(AuthGuard)
@@ -34,17 +35,22 @@ export class PeopleController {
       Date.now() + 7 * 24 * 60 * 60 * 1000
     );
 
-    const inviteRef = await db
-      .collection("invites")
-      .add({
+    const inviteRef = db.collection("invites").doc();
+    const now = new Date();
+    await db.runTransaction(async (transaction) => {
+      transaction.create(inviteRef, {
         ownerUid,
         code,
         handle: body.handle,
         name: body.name,
         status: "pending",
-        createdAt: new Date(),
+        createdAt: now,
         expiresAt,
       });
+      writeActivityInTransaction(transaction, ownerUid, ownerUid, {
+        action: "inviteCreated", details: { inviteId: inviteRef.id, role: "recipient" },
+      }, now, db);
+    });
 
     return {
       inviteId: inviteRef.id,
@@ -124,6 +130,9 @@ export class PeopleController {
         usedByUid: uid,
         usedAt: now,
       });
+      writeActivityInTransaction(transaction, inviteData.ownerUid, uid, {
+        action: "roleAssigned", details: { inviteId: invite.id, recipientUid: uid, role: "recipient" },
+      }, now, db);
 
       return {
         uid,

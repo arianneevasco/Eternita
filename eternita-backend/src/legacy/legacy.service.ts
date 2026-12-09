@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
+import { writeActivityInTransaction } from "../activity/activity.service";
 
 export type LegacyRequestStatus =
   | "pending"
@@ -104,6 +105,10 @@ export class LegacyService {
       };
 
       transaction.create(requestReference, requestData);
+      writeActivityInTransaction(transaction, ownerUid, requesterUid, {
+        action: "legacyAccessRequested",
+        details: { requestId: requestReference.id, requesterUid, status: "pending" },
+      }, now, this.db);
       return toSafeResult(requestData);
     });
   }
@@ -217,6 +222,18 @@ export class LegacyService {
       const now = Timestamp.now();
       const changes = fields(data, now);
       transaction.update(document.ref, { ...changes, status: nextStatus, updatedAt: now });
+      const eventByStatus = {
+        approved: "legacyRequestApproved",
+        denied: "legacyRequestDenied",
+        active: "legacyRequestActivated",
+        revoked: "legacyRequestRevoked",
+        cancelled: "legacyRequestCancelled",
+      } as const;
+      const actorUid = role === "owner" ? data.ownerUid : data.requesterUid;
+      writeActivityInTransaction(transaction, data.ownerUid, actorUid, {
+        action: eventByStatus[nextStatus as keyof typeof eventByStatus],
+        details: { requestId, requesterUid: data.requesterUid, status: nextStatus },
+      }, now, this.db);
 
       return toSafeResult({
         ...data,

@@ -84,6 +84,30 @@ jest.setTimeout(30_000);
     expect((await app.get(DiaryService).verifyChain(ownerUid)).isValid).toBe(true);
   });
 
+  it("logs ordinary diary mutations atomically without entry content", async () => {
+    const ownerUid = unique("owner");
+    const activity = getDb().collection("users").doc(ownerUid).collection("activity");
+    const created = await request(app.getHttpServer()).post("/entries").set("x-test-uid", ownerUid)
+      .send(entryBody()).expect(201);
+    await request(app.getHttpServer()).patch(`/entries/${created.body.entryId}`).set("x-test-uid", ownerUid)
+      .send({ title: "Edited private title" }).expect(200);
+    await request(app.getHttpServer()).post(`/entries/${created.body.entryId}/publish`).set("x-test-uid", ownerUid).expect(201);
+    await request(app.getHttpServer()).patch(`/entries/${created.body.entryId}/favorite`).set("x-test-uid", ownerUid)
+      .send({ isFavorite: true }).expect(200);
+    await request(app.getHttpServer()).delete(`/entries/${created.body.entryId}`).set("x-test-uid", ownerUid).expect(200);
+    await request(app.getHttpServer()).get(`/entries/${created.body.entryId}`).set("x-test-uid", ownerUid).expect(200);
+
+    const entry = await getDb().collection("users").doc(ownerUid).collection("entries").doc(created.body.entryId).get();
+    expect(entry.data()).toMatchObject({ title: "Edited private title", isFavorite: true, isHidden: true, isDraft: false });
+    const events = (await activity.get()).docs.map((doc) => doc.data());
+    expect(events.map((event) => event.action).sort()).toEqual([
+      "diaryEntryCreated", "diaryEntryPublished", "diaryEntryUpdated", "entryFavoriteChanged", "entryHidden",
+    ]);
+    expect(events.every((event) => event.details?.entryId === created.body.entryId)).toBe(true);
+    expect(JSON.stringify(events)).not.toMatch(/Edited private title|Chain content|originalText|finalText|password|token/);
+    expect((await activity.get()).size).toBe(5);
+  });
+
   it("applies each writing mode while storing and hashing original text", async () => {
     const { calculateEntryHash } = await import("../src/diary/entry-hash");
     const originalText = "  maria   visited  baguio .  ";

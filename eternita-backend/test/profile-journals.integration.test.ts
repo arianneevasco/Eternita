@@ -82,6 +82,48 @@ jest.setTimeout(30_000);
     expect(stored?.email).toBe("private@example.com");
     expect(stored?.role).toBe("owner");
     expect(stored?.settings).toMatchObject({ darkMode: true, reminderTime: "07:30", autoLockMinutes: 15 });
+    const events = (await getDb().collection("users").doc(uid).collection("activity").get()).docs.map((doc) => doc.data());
+    expect(events.map((event) => event.action).sort()).toEqual(["profileUpdated", "securitySettingsChanged"]);
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: "profileUpdated", details: { changedFields: ["displayName", "reminderTime", "autoLockMinutes"] } }),
+      expect.objectContaining({ action: "securitySettingsChanged", details: { changedFields: ["autoLockMinutes"] } }),
+    ]));
+    expect(JSON.stringify(events)).not.toMatch(/private@example\.com|New Name|07:30|password|token/);
+    await request(app.getHttpServer()).get("/auth/me").set("x-test-uid", uid).expect(200);
+    expect((await getDb().collection("users").doc(uid).collection("activity").get()).size).toBe(2);
+  });
+
+  it("records one session-start event per client session and leaves ordinary requests unlogged", async () => {
+    const uid = unique("owner");
+    await getDb().collection("users").doc(uid).set({ role: "owner", settings: {} });
+    const sessionId = "d9428888-122b-4b27-9c5b-cc3cb1be0f2a";
+    const first = await request(app.getHttpServer()).post("/auth/session-started")
+      .set("x-test-uid", uid).send({ sessionId }).expect(201);
+    const duplicate = await request(app.getHttpServer()).post("/auth/session-started")
+      .set("x-test-uid", uid).send({ sessionId }).expect(201);
+    expect(first.body).toEqual({ recorded: true });
+    expect(duplicate.body).toEqual({ recorded: false });
+    await request(app.getHttpServer()).get("/auth/me").set("x-test-uid", uid).expect(200);
+    const events = (await getDb().collection("users").doc(uid).collection("activity").get()).docs.map((doc) => doc.data());
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ action: "sessionStarted", actorUid: uid, details: { sessionIdHash: expect.any(String) } });
+    expect(JSON.stringify(events)).not.toContain(sessionId);
+  });
+
+  it("fails safely when the session activity transaction cannot be written", async () => {
+    const uid = unique("owner");
+    await getDb().collection("users").doc(uid).set({ role: "owner", settings: {} });
+    const db = getDb() as any;
+    const runTransaction = db.runTransaction;
+    db.runTransaction = async () => { throw new Error("injected activity write failure"); };
+    try {
+      const result = await request(app.getHttpServer()).post("/auth/session-started")
+        .set("x-test-uid", uid).send({ sessionId: "a7b561f5-2bb8-4b76-940f-a7144fa23e3a" }).expect(201);
+      expect(result.body).toEqual({ recorded: false });
+    } finally {
+      db.runTransaction = runTransaction;
+    }
+    expect((await getDb().collection("users").doc(uid).collection("activity").get()).size).toBe(0);
   });
 
   it("validates profile updates and prevents immutable or recipient profile changes", async () => {

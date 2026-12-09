@@ -196,13 +196,17 @@ export class AiToolsService {
   private async checkAccessTool(context: AiToolContext, input: CheckAccessInput): Promise<AiToolExecution> {
     const result = await this.checkAccess(context, input.entryId);
     const { permittedEntry: _internal, ...output } = result;
-    return { output, permittedEntries: [], scannedCount: 0 };
+    return {
+      output: result.accessLevel === "denied" ? { accessLevel: "denied" } : output,
+      permittedEntries: [],
+      scannedCount: 0,
+    };
   }
 
   private async getEntryTool(context: AiToolContext, input: GetEntryInput): Promise<AiToolExecution> {
     const checked = await this.checkAccess(context, input.entryId);
     if (checked.accessLevel === "denied") {
-      return { output: { entryId: input.entryId, accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
+      return { output: { accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
     }
 
     try {
@@ -210,7 +214,7 @@ export class AiToolsService {
         context.requesterUid, context.ownerUid, input.entryId, checked.accessLevel,
       );
       if (projection.accessGranted !== true) {
-        return { output: { entryId: input.entryId, accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
+        return { output: { accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
       }
       const permittedEntry = checked.permittedEntry!;
       const result: ToolEntry = {
@@ -225,7 +229,7 @@ export class AiToolsService {
       return { output: result as unknown as Record<string, unknown>, permittedEntries: [permittedEntry], scannedCount: 1 };
     } catch (error) {
       if (error instanceof AccessDenied) {
-        return { output: { entryId: input.entryId, accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
+        return { output: { accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
       }
       throw error;
     }

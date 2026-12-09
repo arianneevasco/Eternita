@@ -3,6 +3,15 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 jest.mock("@nestjs/common", () => ({
   Injectable: () => (target: any) => target,
   Inject: () => () => undefined,
+  Catch: () => () => undefined,
+  HttpStatus: {
+    OK: 200, BAD_REQUEST: 400, UNAUTHORIZED: 401, FORBIDDEN: 403,
+    NOT_FOUND: 404, CONFLICT: 409, INTERNAL_SERVER_ERROR: 500,
+  },
+  HttpException: class HttpException extends Error {
+    getStatus() { return 500; }
+    getResponse() { return "error"; }
+  },
   ConflictException: class extends Error {},
   ForbiddenException: class extends Error {},
   NotFoundException: class extends Error {},
@@ -33,6 +42,7 @@ import { DiaryService } from "../../src/diary/diary.service";
 import { AccessDenied } from "../../src/common/access-denied";
 import { ForbiddenException } from "@nestjs/common";
 import { verifyFirestoreChain } from "../../src/diary/chain-integrity";
+import { HttpExceptionFilter } from "../../src/common/http-exception.filter";
 
 const policyEvaluation: any = { evaluateAccess: jest.fn() };
 const legacyService: any = {
@@ -105,6 +115,43 @@ describe("getEntryForViewer denials", () => {
 
   it("denies a diary entry before its release date", async () => {
     await expectDenied(entry({ releaseDate: "2099-01-01" }));
+  });
+
+  it("returns the same status and body for a missing and forbidden viewer entry", async () => {
+    const filter = new HttpExceptionFilter();
+    const requestEntry = async (entryId: string, value: Record<string, any> | null) => {
+      const service = makeService();
+      (service as any).getEntry = jest.fn(async () => value);
+      let status = 0;
+      let body: unknown;
+      const host = {
+        switchToHttp: () => ({
+          getResponse: () => ({
+            status: (code: number) => {
+              status = code;
+              return { json: (responseBody: unknown) => { body = responseBody; } };
+            },
+          }),
+        }),
+      } as any;
+
+      try {
+        await service.getEntryForViewer("stranger", "owner", entryId, "full");
+      } catch (error) {
+        filter.catch(error, host);
+      }
+      return { status, body, bytes: JSON.stringify(body) };
+    };
+
+    const missing = await requestEntry("missing-id", null);
+    const forbidden = await requestEntry("secret-id", entry({ isHidden: true }));
+    expect(missing.status).toBe(forbidden.status);
+    expect(missing.bytes).toBe(forbidden.bytes);
+    expect(missing).toEqual({
+      status: 200,
+      body: { accessGranted: false, message: "This entry is not available." },
+      bytes: JSON.stringify({ accessGranted: false, message: "This entry is not available." }),
+    });
   });
 
   it("allows a visible released diary entry through to policy evaluation", async () => {

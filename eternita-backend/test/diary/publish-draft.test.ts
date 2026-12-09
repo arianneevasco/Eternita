@@ -59,7 +59,9 @@ const draft = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockQ.get.mockReset();
   mockTx.get.mockReset();
+  mockTx.get.mockResolvedValue({ exists: false, data: () => undefined });
   mockTx.update.mockReset();
   hash.mockReturnValue("HASH");
   mockQ.get.mockResolvedValue({ exists: false, data: () => undefined });
@@ -91,7 +93,8 @@ describe("publishDraft", () => {
       isDraft: false, sequence: 6, previousHash: "PREV", entryHash: "HASH",
     }));
     expect(mockTx.set).toHaveBeenCalledWith(mockQ, { lastSeq: 6, lastHash: "HASH" }, { merge: true });
-    expect(mockTx.create).not.toHaveBeenCalled();
+    expect(mockTx.create).toHaveBeenCalledTimes(1);
+    expect(mockTx.create.mock.calls[0][1]).toMatchObject({ action: "diaryEntryPublished", details: { entryId: "e1" } });
   });
 
   it("uses GENESIS when there is no prior entry", async () => {
@@ -120,16 +123,16 @@ describe("publishDraft", () => {
     expect(mockTx.create.mock.calls[0][1]).toMatchObject({ action: "futureMessagePublished", actorUid: "alice" });
   });
 
-  it("throws NotFound when the draft does not exist", async () => {
+  it("throws Forbidden when the draft does not exist", async () => {
     mockTx.get.mockResolvedValueOnce({ exists: false });
     await expect(service().publishDraft("alice", "alice", "e1"))
-      .rejects.toBeInstanceOf(NotFoundException);
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("throws NotFound when the entry belongs to someone else", async () => {
+  it("throws Forbidden when the entry belongs to someone else", async () => {
     mockTx.get.mockResolvedValueOnce({ exists: true, data: () => ({ ...draft, ownerUid: "someoneElse" }) });
     await expect(service().publishDraft("alice", "alice", "e1"))
-      .rejects.toBeInstanceOf(NotFoundException);
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it("throws Conflict when the entry is already published", async () => {
@@ -176,10 +179,10 @@ describe("editEntry", () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("throws NotFound when the entry does not exist", async () => {
+  it("throws Forbidden when the entry does not exist", async () => {
     mockTx.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
     await expect(service().editEntry("alice", "alice", "e1", { finalText: "x" } as any))
-      .rejects.toBeInstanceOf(NotFoundException);
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it("throws Conflict when the entry is already published", async () => {
@@ -248,7 +251,8 @@ describe("createEntry", () => {
     });
     expect(result.sequence).toBeUndefined();
     expect(result.publishedAt).toBeUndefined();
-    expect(mockTx.create).toHaveBeenCalledTimes(1);
+    expect(mockTx.create).toHaveBeenCalledTimes(2);
+    expect(mockTx.create.mock.calls[1][1]).toMatchObject({ action: "diaryEntryCreated", details: { entryId: expect.any(String) } });
     expect(mockTx.set).not.toHaveBeenCalled();
   });
 
@@ -325,19 +329,20 @@ describe("setFavorite and hideEntry", () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("setFavorite throws NotFound when the entry does not exist", async () => {
-    mockQ.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
+  it("setFavorite throws Forbidden when the entry does not exist", async () => {
+    mockTx.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
     await expect(service().setFavorite("alice", "alice", "e1", true))
-      .rejects.toBeInstanceOf(NotFoundException);
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it("setFavorite updates the entry and returns the new value", async () => {
-    mockQ.get.mockResolvedValueOnce({ exists: true, data: () => ({}) });
+    mockTx.get.mockResolvedValueOnce({ exists: true, data: () => ({}) });
 
     const result = await service().setFavorite("alice", "alice", "e1", true);
 
     expect(result).toEqual({ entryId: "e1", isFavorite: true });
-    expect(mockQ.update).toHaveBeenCalledWith(expect.objectContaining({ isFavorite: true }));
+    expect(mockTx.update).toHaveBeenCalledWith(mockQ, expect.objectContaining({ isFavorite: true }));
+    expect(mockTx.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "entryFavoriteChanged" }));
   });
 
   it("hideEntry throws Forbidden for a non-owner", async () => {
@@ -345,24 +350,24 @@ describe("setFavorite and hideEntry", () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("hideEntry throws NotFound when the entry does not exist", async () => {
-    mockQ.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
+  it("hideEntry throws Forbidden when the entry does not exist", async () => {
+    mockTx.get.mockResolvedValueOnce({ exists: false, data: () => undefined });
     await expect(service().hideEntry("alice", "alice", "e1"))
-      .rejects.toBeInstanceOf(NotFoundException);
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("hideEntry updates a diary entry directly", async () => {
-    mockQ.get.mockResolvedValueOnce({ exists: true, data: () => ({ entryType: "DIARYENTRY" }) });
+  it("hideEntry updates a diary entry in a transaction and logs metadata", async () => {
+    mockTx.get.mockResolvedValueOnce({ exists: true, data: () => ({ entryType: "DIARYENTRY" }) });
 
     const result = await service().hideEntry("alice", "alice", "e1");
 
     expect(result).toEqual({ entryId: "e1", isHidden: true });
-    expect(mockQ.update).toHaveBeenCalledWith(expect.objectContaining({ isHidden: true }));
-    expect(mockTx.create).not.toHaveBeenCalled();
+    expect(mockTx.update).toHaveBeenCalledWith(mockQ, expect.objectContaining({ isHidden: true }));
+    expect(mockTx.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "entryHidden" }));
   });
 
   it("hideEntry uses a transaction and writes an activity record for a letter", async () => {
-    mockQ.get.mockResolvedValueOnce({ exists: true, data: () => ({ entryType: "LETTERENTRY" }) });
+    mockTx.get.mockResolvedValueOnce({ exists: true, data: () => ({ entryType: "LETTERENTRY" }) });
 
     const result = await service().hideEntry("alice", "alice", "e1");
 
