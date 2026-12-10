@@ -1,0 +1,8 @@
+protocol maria:
+  may see full of entries mentioning family
+  may see summary of entries tagged travel
+  may not read full of entries mentioning health
+
+protocol juan:
+  may read summary of entries tagged travel
+  may see existence of entries mentioning "health checkup"
