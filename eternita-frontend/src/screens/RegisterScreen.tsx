@@ -12,21 +12,24 @@ import { EternitaButton } from "../components/EternitaButton";
 import { EternitaFrame } from "../components/EternitaFrame";
 
 type Props = {
-  onCreateAccount: (username: string, email: string, password: string) => Promise<void>;
+  onCreateAccount: (username: string, email: string, password: string, role: "owner" | "recipient", inviteCode: string) => Promise<void>;
   onBack: () => void;
+  initialRole?: "owner" | "recipient";
 };
 
-export function RegisterScreen({ onCreateAccount, onBack }: Props) {
+export function RegisterScreen({ onCreateAccount, onBack, initialRole = "owner" }: Props) {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPasswords, setShowPasswords] = useState(false);
+  const [role, setRole] = useState<"owner" | "recipient">(initialRole);
+  const [inviteCode, setInviteCode] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { height, width } = useWindowDimensions();
   const isDesktop = width >= 900;
-  const isCompact = !isDesktop && height < 760;
+  const isCompact = !isDesktop && (width < 560 || height < 900);
 
   async function submit() {
     const cleanUsername = username.trim();
@@ -52,10 +55,15 @@ export function RegisterScreen({ onCreateAccount, onBack }: Props) {
       return;
     }
 
+    if (role === "recipient" && !inviteCode.trim()) {
+      setError("Enter the invitation code shared by the owner.");
+      return;
+    }
+
     setError("");
     setIsSubmitting(true);
     try {
-      await onCreateAccount(cleanUsername, cleanEmail, password);
+      await onCreateAccount(cleanUsername, cleanEmail, password, role, inviteCode.trim().toUpperCase());
     } catch (registerError) {
       const code = (registerError as { code?: string })?.code;
       setError(
@@ -96,13 +104,12 @@ export function RegisterScreen({ onCreateAccount, onBack }: Props) {
             Eternita
           </Text>
           <Text style={[styles.title, isCompact && styles.compactTitle]}>
-            Register
+            {role === "owner" ? "Register" : "Join as Asker"}
           </Text>
           {isDesktop ? (
             <>
               <Text style={styles.note}>
-                Use an invented name and fiction details. The PIN is only a
-                backup if your face not recognized.
+                {role === "owner" ? "Use an invented name and fiction details. The PIN is only a backup if your face not recognized." : "Use the invitation code shared by the owner to connect your account."}
               </Text>
               <Text style={styles.demoNote}>
                 Your account is created with Firebase secure sign-in.
@@ -118,6 +125,14 @@ export function RegisterScreen({ onCreateAccount, onBack }: Props) {
             isCompact && styles.compactForm,
           ]}
         >
+          <View style={styles.rolePicker} accessibilityRole="radiogroup">
+            <Pressable accessibilityRole="radio" accessibilityState={{ selected: role === "owner" }} onPress={() => { setRole("owner"); setError(""); }} style={[styles.roleOption, role === "owner" && styles.roleSelected]}>
+              <Text style={[styles.roleText, role === "owner" && styles.roleTextSelected]}>OWNER</Text>
+            </Pressable>
+            <Pressable accessibilityRole="radio" accessibilityState={{ selected: role === "recipient" }} onPress={() => { setRole("recipient"); setError(""); }} style={[styles.roleOption, role === "recipient" && styles.roleSelected]}>
+              <Text style={[styles.roleText, role === "recipient" && styles.roleTextSelected]}>ASKER</Text>
+            </Pressable>
+          </View>
           <TextInput
             accessibilityLabel="Username"
             autoCapitalize="words"
@@ -138,6 +153,16 @@ export function RegisterScreen({ onCreateAccount, onBack }: Props) {
             style={[styles.input, isCompact && styles.compactInput]}
             value={email}
           />
+          {role === "recipient" ? <TextInput
+            accessibilityLabel="Invitation code"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            onChangeText={setInviteCode}
+            placeholder="Invitation code from the owner"
+            placeholderTextColor="#FFF1DD"
+            style={[styles.input, isCompact && styles.compactInput]}
+            value={inviteCode}
+          /> : null}
           <View
             style={[
               styles.passwordField,
@@ -195,8 +220,7 @@ export function RegisterScreen({ onCreateAccount, onBack }: Props) {
 
           {!isDesktop ? (
             <Text style={[styles.note, isCompact && styles.compactNote]}>
-              Use an invented name and fiction details. The PIN is only a
-              backup if your face not recognized.
+              {role === "owner" ? "Use an invented name and fiction details. The PIN is only a backup if your face not recognized." : "Use the invitation code shared by the owner to connect your account."}
             </Text>
           ) : null}
           {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -287,6 +311,36 @@ const styles = StyleSheet.create({
     color: "#FFF7EA",
     fontSize: 16,
     paddingHorizontal: 16,
+  },
+  rolePicker: {
+    flexDirection: "row",
+    alignSelf: "center",
+    borderWidth: 1.5,
+    borderColor: "#48280E",
+    borderRadius: 7,
+    overflow: "hidden",
+  },
+  roleOption: {
+    minWidth: 104,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    alignItems: "center",
+    backgroundColor: "#FFAB58",
+    borderWidth: 2,
+    borderColor: "transparent",
+  },
+  roleSelected: {
+    backgroundColor: "#995D1F",
+    borderColor: "#080604",
+  },
+  roleText: {
+    color: "#48280E",
+    fontFamily: "Georgia",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  roleTextSelected: {
+    color: "#FFF7EA",
   },
   compactInput: {
     minHeight: 44,

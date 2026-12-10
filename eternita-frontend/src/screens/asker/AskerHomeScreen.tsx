@@ -1,5 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  Animated,
+  Easing,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,13 +12,21 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { BookPageFlip } from "../../components/BookPageFlip";
+import { AssistantLauncher } from "../../components/AssistantLauncher";
+import { askBackend, getLegacyStatus, requestLegacyAccess, type AskResult } from "../../features/api-auxiliary";
+import { getRecipientEntrySummary } from "../../features/diary/api";
 
 type Props = {
   onSignOut: () => void;
   onNavigateToOwner: () => void;
+  idToken?: string;
+  ownerUid?: string;
+  onOpenAssistant?: () => void;
 };
 
 type Tab = "Diary" | "Write" | "Ask" | "Star" | "Legacy" | "Vault";
+type SharedEntrySummary = { id: string; date: string; accessLevel: string; summary: string | null };
 
 const TABS: { key: Tab; glyph: string }[] = [
   { key: "Diary", glyph: "▭" },
@@ -37,11 +48,62 @@ const COLORS = {
   light: "#FFF7EA",
 };
 
-export function AskerHomeScreen({ onSignOut, onNavigateToOwner }: Props) {
+export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant, idToken, ownerUid }: Props) {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 900;
-  const [activeTab, setActiveTab] = useState<Tab>("Ask");
+  const [activeTab, setActiveTab] = useState<Tab>("Diary");
+  const [pageTurn] = useState(() => new Animated.Value(1));
+  const [isTurningPage, setIsTurningPage] = useState(false);
   const [question, setQuestion] = useState("");
+  const [accessStatus, setAccessStatus] = useState("unknown");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [answer, setAnswer] = useState<AskResult>();
+  const [sharedEntries, setSharedEntries] = useState<SharedEntrySummary[]>([]);
+  const [selectedEntry, setSelectedEntry] = useState<SharedEntrySummary>();
+
+  useEffect(() => {
+    if (!idToken || !ownerUid) return;
+    void getLegacyStatus(idToken, ownerUid).then((result) => setAccessStatus(result.status)).catch(() => setAccessStatus("unavailable"));
+  }, [idToken, ownerUid]);
+
+  async function requestAccess() {
+    if (!idToken || !ownerUid) return;
+    setBusy(true); setMessage("");
+    try { const result = await requestLegacyAccess(idToken, ownerUid); setAccessStatus(result.status); setMessage("Access request sent to the owner."); }
+    catch (error) { setMessage(error instanceof Error ? error.message : "Could not request access."); }
+    finally { setBusy(false); }
+  }
+
+  async function submitQuestion() {
+    if (!question.trim() || !idToken || !ownerUid) return;
+    setBusy(true); setMessage("");
+    try {
+      const result = await askBackend(idToken, ownerUid, question.trim());
+      setAnswer(result); setQuestion("");
+      if (result.status !== "success") setMessage(result.error?.message ?? "No permitted memory was available to answer this question.");
+      if (result.status === "success" && result.selectedEntryIds?.length) {
+        const summaries = await Promise.all(result.selectedEntryIds.map(async (entryId, index) => {
+          const accessLevel = result.accessLevels?.[entryId] ?? "summary";
+          const citationDate = result.citations?.[index]?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? "Shared memory";
+          if (accessLevel === "existence") return { id: entryId, date: citationDate, accessLevel, summary: null };
+          try {
+            const projection = await getRecipientEntrySummary(idToken, ownerUid, entryId);
+            return { id: entryId, date: citationDate, accessLevel, summary: projection.accessGranted ? projection.summary : null };
+          } catch {
+            return { id: entryId, date: citationDate, accessLevel, summary: null };
+          }
+        }));
+        setSharedEntries((current) => {
+          const byId = new Map(current.map((entry) => [entry.id, entry]));
+          summaries.forEach((entry) => byId.set(entry.id, entry));
+          return [...byId.values()].sort((a, b) => b.date.localeCompare(a.date));
+        });
+      }
+    }
+    catch (error) { setMessage(error instanceof Error ? error.message : "Could not ask Eternita."); }
+    finally { setBusy(false); }
+  }
 
   return (
     <View style={styles.screen}>
@@ -93,6 +155,33 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner }: Props) {
             </View>
           </View>
 
+          {activeTab === "Diary" ? (
+            <View style={styles.diaryPage}>
+              <View style={styles.titleBlock}>
+                <Text style={styles.pageTitle}>My Diary</Text>
+                <Text style={styles.subtitle}>Entries shared with you</Text>
+              </View>
+              <Text style={styles.sectionTitle}>Shared entries: {sharedEntries.length}</Text>
+              {sharedEntries.length ? sharedEntries.map((entry) => (
+                <Pressable key={entry.id} onPress={() => setSelectedEntry(entry)} style={styles.summaryCard} accessibilityRole="button" accessibilityLabel={`Open shared entry summary ${entry.date}`}>
+                  <View style={styles.summaryHeading}>
+                    <Text style={styles.summaryDate}>{entry.date}</Text>
+                    <Text style={styles.summaryTag}>SHARED</Text>
+                    <MaterialCommunityIcons name="lock-outline" size={18} color={COLORS.accent} />
+                  </View>
+                  <Text numberOfLines={3} style={styles.summaryText}>{entry.summary ?? (entry.accessLevel === "existence" ? "This entry mentions you. The owner has not allowed you to read it." : "The entry summary is unavailable. Check your connection or ask the owner about access.")}</Text>
+                  <Text style={styles.readOnly}>Read-only. Only the owner can edit or delete entries.</Text>
+                </Pressable>
+              )) : (
+                <View style={styles.diaryEmpty}>
+                  <MaterialCommunityIcons name="book-open-page-variant-outline" size={25} color={COLORS.accent} />
+                  <Text style={styles.emptyTitle}>No shared entry summaries yet</Text>
+                  <Text style={styles.emptyCopy}>Ask about a memory first. Any entries returned by Eternita will appear here as read-only summaries.</Text>
+                  <Pressable onPress={() => setActiveTab("Ask")} style={styles.diaryAskButton}><Text style={styles.diaryAskText}>Ask about a memory</Text></Pressable>
+                </View>
+              )}
+            </View>
+          ) : <>
           <View style={styles.titleBlock}>
             <Text style={styles.pageTitle}>Ask Eternita</Text>
             <Text style={styles.subtitle}>
@@ -108,7 +197,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner }: Props) {
           >
             <View style={styles.accessHeading}>
               <Text style={styles.lockGlyph}>⌑</Text>
-              <Text style={styles.accessTitle}>Access is locked</Text>
+              <Text style={styles.accessTitle}>{accessStatus === "active" || accessStatus === "released" ? "Access is active" : `Access is ${accessStatus}`}</Text>
               <View style={styles.statusBadge}>
                 <Text style={styles.statusText}>PRIVATE</Text>
               </View>
@@ -117,6 +206,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner }: Props) {
               The owner decides what can be shared. Access is available only
               when the owner’s rules allow it and legacy access is active.
             </Text>
+            {accessStatus !== "active" && accessStatus !== "released" ? <Pressable onPress={requestAccess} disabled={busy} style={styles.askButton}><Text style={styles.askButtonText}>{busy ? "Please wait…" : "Request access"}</Text></Pressable> : null}
           </View>
 
           <View style={styles.askSection}>
@@ -135,23 +225,24 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner }: Props) {
               ]}
             />
             <Pressable
-              disabled
+              disabled={busy || (accessStatus !== "active" && accessStatus !== "released") || !question.trim()}
+              onPress={submitQuestion}
               style={({ pressed }) => [
                 styles.askButton,
                 isDesktop && styles.desktopAskButton,
                 (!question.trim() || pressed) && styles.askButtonMuted,
               ]}
               accessibilityRole="button"
-              accessibilityState={{ disabled: true }}
-              accessibilityLabel="Ask a question, unavailable in this preview"
+              accessibilityLabel="Ask a question"
             >
               <Text style={styles.askButtonText}>Ask a question</Text>
               <Text style={styles.askButtonGlyph}>➤</Text>
             </Pressable>
             <Text style={styles.previewNote}>
-              Preview only — questions are not sent to an AI or connected to a
-              diary.
+              Questions are answered only from entries permitted by the owner.
             </Text>
+            {busy ? <Text style={styles.previewNote}>Working…</Text> : null}
+            {message ? <Text accessibilityRole="alert" style={styles.previewNote}>{message}</Text> : null}
           </View>
 
           <View
@@ -182,11 +273,28 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner }: Props) {
                 isDesktop && styles.desktopEmptyCopy,
               ]}
             >
-              No diary entries are available in this preview. Eternita never
-              shares private memories by default.
+              {answer?.status === "success" ? answer.answer : "Eternita never shares private memories by default."}
             </Text>
+            {answer?.citations?.length ? <Text style={styles.emptyCopy}>Sources: {answer.citations.join(" ")}</Text> : null}
           </View>
+          </>}
         </ScrollView>
+
+        <Modal transparent visible={Boolean(selectedEntry)} animationType="fade" onRequestClose={() => setSelectedEntry(undefined)}>
+          <View style={styles.summaryBackdrop}>
+            <View style={styles.summaryModal}>
+              <View style={styles.summaryHeading}>
+                <Text style={styles.summaryDate}>{selectedEntry?.date} (SHARED)</Text>
+                <MaterialCommunityIcons name="lock-outline" size={20} color={COLORS.accent} />
+              </View>
+              <Text style={styles.summaryText}>{selectedEntry?.summary ?? (selectedEntry?.accessLevel === "existence" ? "This entry mentions you. The owner has not allowed you to read it." : "The entry summary is unavailable. Check your connection or ask the owner about access.")}</Text>
+              <Text style={styles.readOnly}>Read-only. Only the owner can edit or delete entries.</Text>
+              <Pressable onPress={() => setSelectedEntry(undefined)} style={styles.summaryClose}><Text style={styles.summaryCloseText}>Close</Text></Pressable>
+            </View>
+          </View>
+        </Modal>
+
+        {isTurningPage ? <BookPageFlip progress={pageTurn} /> : null}
 
         <View style={styles.bottomDock}>
           {TABS.map((tab) => {
@@ -194,8 +302,17 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner }: Props) {
             return (
               <Pressable
                 key={tab.key}
-                onPress={() => setActiveTab(tab.key)}
-                style={styles.tabItem}
+                onPress={() => {
+                  if (tab.key === activeTab || isTurningPage) return;
+                  setIsTurningPage(true);
+                  pageTurn.setValue(0);
+                  Animated.timing(pageTurn, { toValue: 0.5, duration: 330, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }).start(({ finished }) => {
+                    if (!finished) return;
+                    setActiveTab(tab.key);
+                    Animated.timing(pageTurn, { toValue: 1, duration: 330, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }).start(() => setIsTurningPage(false));
+                  });
+                }}
+                style={[styles.tabItem, isActive && styles.tabItemActive]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: isActive }}
               >
@@ -209,6 +326,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner }: Props) {
             );
           })}
         </View>
+        {onOpenAssistant ? <AssistantLauncher onPress={onOpenAssistant} /> : null}
       </View>
   );
 }
@@ -221,6 +339,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
   },
   scrollContent: {
+    width: "100%",
+    maxWidth: 1440,
+    alignSelf: "center",
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 96,
@@ -458,6 +579,20 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
     textAlign: "center",
   },
+  diaryPage: { flex: 1, gap: 12, paddingBottom: 14 },
+  summaryCard: { paddingHorizontal: 13, paddingVertical: 11, gap: 7, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, backgroundColor: "#FFB56A" },
+  summaryHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
+  summaryDate: { flex: 1, color: "#B62F20", fontFamily: "Georgia", fontSize: 11, fontWeight: "700" },
+  summaryTag: { color: COLORS.ink, fontFamily: "Georgia", fontSize: 8, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2 },
+  summaryText: { color: COLORS.ink, fontFamily: "Georgia", fontSize: 13, lineHeight: 18 },
+  readOnly: { color: COLORS.muted, fontFamily: "Georgia", fontSize: 10, lineHeight: 14 },
+  diaryEmpty: { alignItems: "center", justifyContent: "center", gap: 8, minHeight: 180, padding: 18, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, backgroundColor: COLORS.card },
+  diaryAskButton: { minHeight: 34, paddingHorizontal: 14, alignItems: "center", justifyContent: "center", borderRadius: 18, backgroundColor: "#D9903F" },
+  diaryAskText: { color: COLORS.ink, fontFamily: "Georgia", fontSize: 11, fontWeight: "700" },
+  summaryBackdrop: { flex: 1, justifyContent: "flex-end", alignItems: "center", backgroundColor: "rgba(30,15,5,0.78)", padding: 10 },
+  summaryModal: { width: "100%", maxWidth: 560, padding: 15, gap: 10, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, backgroundColor: COLORS.background },
+  summaryClose: { minHeight: 39, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: COLORS.ink, borderRadius: 20, backgroundColor: "#DF9547" },
+  summaryCloseText: { color: COLORS.light, fontFamily: "EternitaDisplayBold", fontSize: 14 },
   bottomDock: {
     position: "absolute",
     left: 0,
@@ -476,10 +611,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   tabItem: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
     gap: 2,
-    minWidth: 46,
+    minWidth: 0,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: "transparent",
+    borderRadius: 18,
+  },
+  tabItemActive: {
+    backgroundColor: COLORS.card,
+    borderColor: COLORS.border,
   },
   tabGlyph: {
     fontSize: 18,

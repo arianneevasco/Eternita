@@ -7,7 +7,9 @@ type ApiRequestOptions = {
 export class ApiError extends Error {
   constructor(
     message: string,
-    public readonly status: number
+    public readonly status: number,
+    public readonly code?: string,
+    public readonly errors?: unknown
   ) {
     super(message);
     this.name = "ApiError";
@@ -96,9 +98,12 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
+    const details = payload && typeof payload === "object" ? payload : undefined;
     throw new ApiError(
       getResponseMessage(payload) ?? "Backend request failed.",
-      response.status
+      response.status,
+      details && "code" in details && typeof details.code === "string" ? details.code : undefined,
+      details && "errors" in details ? details.errors : undefined
     );
   }
 

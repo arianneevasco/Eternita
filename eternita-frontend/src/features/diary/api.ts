@@ -39,9 +39,11 @@ export type CreateEntryInput = Pick<
 export type EditEntryInput = Partial<EntryContent>;
 
 export interface DiaryEntry extends EntryContent {
-  id: string;
-  entryId?: string;
-  writingMode?: WritingMode;
+  entryId: string;
+  id?: string;
+  sequence?: number;
+  ownerUid?: string;
+  publishedAt?: BackendTimestamp;
   finalText: string;
   isHidden: boolean;
   currentVersion: number;
@@ -51,8 +53,28 @@ export interface DiaryEntry extends EntryContent {
   updatedAt: BackendTimestamp;
 }
 
+export type RecipientEntrySummary = {
+  accessGranted: true;
+  summary: string;
+} | {
+  accessGranted: false;
+  message: string;
+};
+
+export function getRecipientEntrySummary(
+  idToken: string,
+  ownerUid: string,
+  entryId: string,
+): Promise<RecipientEntrySummary> {
+  const query = new URLSearchParams({ ownerUid, access: "summary" });
+  return apiRequest<RecipientEntrySummary>(
+    `/entries/${encodeURIComponent(entryId)}?${query}`,
+    { idToken },
+  );
+}
+
 export interface EntryVersion {
-  id: string;
+  versionId: string;
   entryId: string;
   version: number;
   content: EntryContent;
@@ -108,6 +130,13 @@ export function getEntry(
   );
 }
 
+export type OwnerEntryCheck = DiaryEntry | { accessGranted: false; message: string };
+
+/** Fetching an owner entry runs the backend's chain-integrity guard first. */
+export function checkOwnerEntryChain(idToken: string, entryId: string): Promise<OwnerEntryCheck> {
+  return apiRequest<OwnerEntryCheck>(`/entries/${encodeURIComponent(entryId)}`, { idToken });
+}
+
 export function editEntry(
   idToken: string,
   entryId: string,
@@ -127,8 +156,8 @@ export function setEntryFavorite(
   idToken: string,
   entryId: string,
   isFavorite: boolean
-): Promise<{ id: string; isFavorite: boolean }> {
-  return apiRequest<{ id: string; isFavorite: boolean }>(
+): Promise<{ entryId: string; isFavorite: boolean }> {
+  return apiRequest<{ entryId: string; isFavorite: boolean }>(
     `/entries/${encodeURIComponent(entryId)}/favorite`,
     {
       method: "PATCH",
@@ -141,8 +170,8 @@ export function setEntryFavorite(
 export function hideEntry(
   idToken: string,
   entryId: string
-): Promise<{ id: string; isHidden: boolean }> {
-  return apiRequest<{ id: string; isHidden: boolean }>(
+): Promise<{ entryId: string; isHidden: boolean }> {
+  return apiRequest<{ entryId: string; isHidden: boolean }>(
     `/entries/${encodeURIComponent(entryId)}`,
     { method: "DELETE", idToken }
   );
@@ -151,8 +180,8 @@ export function hideEntry(
 export function listEntryVersions(
   idToken: string,
   entryId: string
-): Promise<{ versions: EntryVersion[] }> {
-  return apiRequest<{ versions: EntryVersion[] }>(
+): Promise<EntryVersion[]> {
+  return apiRequest<EntryVersion[]>(
     `/entries/${encodeURIComponent(entryId)}/versions`,
     { idToken }
   );

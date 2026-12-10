@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Pressable,
+  Animated,
+  Easing,
   Modal,
   ScrollView,
   StyleSheet,
@@ -10,11 +12,14 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { BookPageFlip } from "../../components/BookPageFlip";
+import { AssistantLauncher } from "../../components/AssistantLauncher";
 import { ApiError } from "../../api/client";
 import {
   createEntry,
   listEntries,
   publishEntry,
+  setEntryFavorite,
   type CreateEntryInput,
   type DiaryEntry,
   type WritingMode,
@@ -45,17 +50,23 @@ export type DiaryEntryItem = {
   tags?: string[];
   starred?: boolean;
   isDraft?: boolean;
+  mood?: number;
+  sequence?: number;
+  previousHash?: string;
+  entryHash?: string;
 };
 
 type Props = {
   onSignOut: () => void;
   onNavigateToAsker: () => void;
   idToken?: string;
+  ownerUid?: string;
   entries?: DiaryEntryItem[];
   onOpenEntry?: (entry: DiaryEntryItem) => void;
   onSelectTab?: (tab: BottomTab) => void;
   previewMode?: boolean;
   onOpenRegister?: () => void;
+  onOpenAssistant?: () => void;
 };
 
 const CATEGORIES: CategoryFilter[] = [
@@ -96,11 +107,13 @@ export function OwnerHomeScreen({
   onSignOut,
   onNavigateToAsker,
   idToken,
+  ownerUid,
   entries: externalEntries,
   onOpenEntry,
   onSelectTab,
   previewMode = false,
   onOpenRegister,
+  onOpenAssistant,
 }: Props) {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 900;
@@ -110,6 +123,9 @@ export function OwnerHomeScreen({
   const [selectedCategory, setSelectedCategory] =
     useState<CategoryFilter>("All");
   const [activeTab, setActiveTab] = useState<BottomTab>("Diary");
+  const [pageTurn] = useState(() => new Animated.Value(1));
+  const [isTurningPage, setIsTurningPage] = useState(false);
+  const [flippingPageContent, setFlippingPageContent] = useState<React.ReactNode>();
   const [selectedJournal, setSelectedJournal] =
     useState<JournalCategory>("Personal");
   const [selectedFeeling, setSelectedFeeling] =
@@ -221,6 +237,7 @@ export function OwnerHomeScreen({
         aiTone: selectedFeeling === "Peace" ? "moon" : "sparkle",
         tags: normalizeEntryTags(entryTags),
         isDraft: true,
+        mood: FEELINGS.find((feeling) => feeling.label === selectedFeeling)?.mood,
       };
       setEntries((currentEntries) => [...currentEntries, localEntry]);
       setEntryText("");
@@ -279,92 +296,25 @@ export function OwnerHomeScreen({
     }
   };
 
-  const handleTabPress = (tab: BottomTab) => {
-    setActiveTab(tab);
-    onSelectTab?.(tab);
+  const handleFavoriteEntry = async () => {
+    if (!requestToken || !selectedEntry || previewMode || externalEntries) return;
+    setIsUpdatingEntry(true);
+    setErrorMessage("");
+    try {
+      const result = await setEntryFavorite(requestToken, selectedEntry.id, !selectedEntry.starred);
+      const updated = { ...selectedEntry, starred: result.isFavorite };
+      setEntries((current) => current.map((entry) => entry.id === updated.id ? updated : entry));
+      setSelectedEntry(updated);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "We could not update your favorite. Please try again.");
+    } finally {
+      setIsUpdatingEntry(false);
+    }
   };
 
-  return (
-    <View style={styles.screen}>
-        <ScrollView
-          contentContainerStyle={[
-            styles.scrollContent,
-            isDesktop && styles.desktopScrollContent,
-          ]}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Top Header */}
-          <View style={styles.topBar}>
-            <View style={[styles.brandGroup, isCompact && styles.compactBrandGroup]}>
-              <MaterialCommunityIcons name="book-open-page-variant-outline" size={isCompact ? 21 : 27} color={COLORS.inkBrown} />
-              <Text style={[styles.brand, isCompact && styles.compactBrand]}>
-                Eternita
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.headerControls,
-                isCompact && styles.compactHeaderControls,
-              ]}
-            >
-              <View
-                style={[
-                  styles.roleSwitch,
-                  isCompact && styles.compactRoleSwitch,
-                ]}
-              >
-                <Pressable
-                  style={[
-                    styles.roleSegment,
-                    isCompact && styles.compactRoleSegment,
-                    styles.roleActive,
-                  ]}
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.roleText, styles.roleTextActive]}>
-                    OWNER
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={onNavigateToAsker}
-                  style={[
-                    styles.roleSegment,
-                    isCompact && styles.compactRoleSegment,
-                  ]}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.roleText}>ASKER</Text>
-                </Pressable>
-              </View>
-
-              <Pressable
-                onPress={onNavigateToAsker}
-                style={[
-                  styles.iconCircle,
-                  isCompact && styles.compactSwitchIcon,
-                ]}
-                accessibilityLabel="Switch mode"
-                accessibilityRole="button"
-              >
-                <MaterialCommunityIcons name="swap-horizontal" size={16} color={COLORS.inkBrown} />
-              </Pressable>
-
-              <Pressable
-                onPress={onSignOut}
-                style={[
-                  styles.iconCircle,
-                  isCompact && styles.compactIconCircle,
-                ]}
-                accessibilityLabel="Sign out"
-                accessibilityRole="button"
-              >
-                <MaterialCommunityIcons name="power" size={15} color={COLORS.inkBrown} />
-              </Pressable>
-            </View>
-          </View>
-
-          {activeTab === "Write" ? (
+  function renderTabContent(tab: BottomTab) {
+    return (
+tab === "Write" ? (
             <View
               style={[
                 styles.writeForm,
@@ -616,7 +566,7 @@ export function OwnerHomeScreen({
                 ⚖ The Letter of Wishes is a personal message, not a legal will.
               </Text>
             </View>
-          ) : activeTab === "Diary" ? (
+          ) : tab === "Diary" ? (
             <>
               <View style={styles.titleBlock}>
                 <Text style={styles.pageTitle}>My Diary</Text>
@@ -741,13 +691,123 @@ export function OwnerHomeScreen({
             </>
           ) : (
             <OwnerAuxiliaryScreen
-              screen={activeTab}
+              screen={tab}
               entries={activeData}
               idToken={requestToken}
+              ownerUid={ownerUid}
               onOpenRegister={onOpenRegister}
             />
-          )}
+          )
+    );
+  }
+
+  const handleTabPress = (tab: BottomTab) => {
+    if (tab === activeTab || isTurningPage) return;
+    setIsTurningPage(true);
+    setFlippingPageContent(renderTabContent(activeTab));
+    pageTurn.setValue(0);
+    Animated.timing(pageTurn, {
+      toValue: 0.5,
+      duration: 330,
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: false,
+    }).start(({ finished }) => {
+      if (!finished) return;
+      setActiveTab(tab);
+      onSelectTab?.(tab);
+      Animated.timing(pageTurn, {
+        toValue: 1,
+        duration: 330,
+        easing: Easing.inOut(Easing.cubic),
+        useNativeDriver: false,
+      }).start(() => { setIsTurningPage(false); setFlippingPageContent(undefined); });
+    });
+  };
+
+  return (
+    <View style={styles.screen}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            isDesktop && styles.desktopScrollContent,
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Top Header */}
+          <View style={styles.topBar}>
+            <View style={[styles.brandGroup, isCompact && styles.compactBrandGroup]}>
+              <MaterialCommunityIcons name="book-open-page-variant-outline" size={isCompact ? 21 : 27} color={COLORS.inkBrown} />
+              <Text style={[styles.brand, isCompact && styles.compactBrand]}>
+                Eternita
+              </Text>
+            </View>
+
+            <View
+              style={[
+                styles.headerControls,
+                isCompact && styles.compactHeaderControls,
+              ]}
+            >
+              <View
+                style={[
+                  styles.roleSwitch,
+                  isCompact && styles.compactRoleSwitch,
+                ]}
+              >
+                <Pressable
+                  style={[
+                    styles.roleSegment,
+                    isCompact && styles.compactRoleSegment,
+                    styles.roleActive,
+                  ]}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.roleText, styles.roleTextActive]}>
+                    OWNER
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={onNavigateToAsker}
+                  style={[
+                    styles.roleSegment,
+                    isCompact && styles.compactRoleSegment,
+                  ]}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.roleText}>ASKER</Text>
+                </Pressable>
+              </View>
+
+              <Pressable
+                onPress={onNavigateToAsker}
+                style={[
+                  styles.iconCircle,
+                  isCompact && styles.compactSwitchIcon,
+                ]}
+                accessibilityLabel="Switch mode"
+                accessibilityRole="button"
+              >
+                <MaterialCommunityIcons name="swap-horizontal" size={16} color={COLORS.inkBrown} />
+              </Pressable>
+
+              <Pressable
+                onPress={onSignOut}
+                style={[
+                  styles.iconCircle,
+                  isCompact && styles.compactIconCircle,
+                ]}
+                accessibilityLabel="Sign out"
+                accessibilityRole="button"
+              >
+                <MaterialCommunityIcons name="power" size={15} color={COLORS.inkBrown} />
+              </Pressable>
+            </View>
+          </View>
+
+          {renderTabContent(activeTab)}
         </ScrollView>
+
+        {isTurningPage ? <BookPageFlip progress={pageTurn} top={isCompact ? 44 : 52} bottom={76}>{flippingPageContent}</BookPageFlip> : null}
 
         <Modal
           transparent
@@ -778,6 +838,12 @@ export function OwnerHomeScreen({
                   </Text>
                 ) : null}
               </ScrollView>
+              {!previewMode && !externalEntries ? (
+                <Pressable onPress={handleFavoriteEntry} disabled={isUpdatingEntry || !requestToken} style={styles.favoriteButton} accessibilityRole="button">
+                  <MaterialCommunityIcons name={selectedEntry?.starred ? "star" : "star-outline"} size={18} color={COLORS.inkBrown} />
+                  <Text style={styles.modalButtonText}>{selectedEntry?.starred ? "Remove favorite" : "Add to favorites"}</Text>
+                </Pressable>
+              ) : null}
               {selectedEntry?.isDraft ? (
                 <View style={styles.modalActions}>
                   <Pressable
@@ -809,8 +875,9 @@ export function OwnerHomeScreen({
               <Pressable
                 key={tab.key}
                 onPress={() => handleTabPress(tab.key)}
-                style={styles.tabItem}
+                style={[styles.tabItem, isActive && styles.tabItemActive]}
                 accessibilityRole="button"
+                accessibilityState={{ selected: isActive }}
               >
                 <MaterialCommunityIcons name={({ Diary: "book-outline", Write: "pencil-outline", Ask: "star-four-points", Star: "brightness-5", Legacy: "timer-sand", Vault: "link-variant" } as const)[tab.key]} size={21} color={isActive ? COLORS.activeBrown : "#8C5B2B"} />
                 <Text
@@ -822,6 +889,7 @@ export function OwnerHomeScreen({
             );
           })}
         </View>
+        {onOpenAssistant ? <AssistantLauncher onPress={onOpenAssistant} /> : null}
       </View>
   );
 }
@@ -897,6 +965,10 @@ function mapBackendEntry(entry: DiaryEntry): DiaryEntryItem {
     tags: entry.tags,
     starred: entry.isFavorite,
     isDraft: entry.isDraft ?? true,
+    mood: entry.mood,
+    sequence: entry.sequence,
+    previousHash: entry.previousHash,
+    entryHash: entry.entryHash,
   };
 }
 
@@ -933,6 +1005,9 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bgWarm,
   },
   scrollContent: {
+    width: "100%",
+    maxWidth: 1440,
+    alignSelf: "center",
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 96,
@@ -1361,11 +1436,32 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     paddingHorizontal: 6,
   },
+  favoriteButton: {
+    minHeight: 42,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: COLORS.chipBorder,
+    borderRadius: 22,
+    backgroundColor: COLORS.cardPressed,
+  },
   tabItem: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
     gap: 2,
-    minWidth: 46,
+    minWidth: 0,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: "transparent",
+    borderRadius: 18,
+  },
+  tabItemActive: {
+    backgroundColor: COLORS.cardCream,
+    borderColor: COLORS.chipBorder,
   },
   tabGlyph: {
     fontSize: 18,

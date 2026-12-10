@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { SignInScreen } from "../screens/SignInScreen";
 import { getFirebaseAuth } from "../features/account/firebase";
 import { signInWithEmailAndPassword } from "firebase/auth";
-import { getCurrentProfile } from "../features/account/api";
+import { getCurrentProfile, isProfileNotRegistered } from "../features/account/api";
 
 export default function SignInRoute() {
   const router = useRouter();
@@ -14,13 +14,20 @@ export default function SignInRoute() {
           email,
           password,
         );
-        const profile = await getCurrentProfile(await credential.user.getIdToken());
-        if (profile.role !== "owner") {
-          throw new Error("This account is not registered as an owner.");
+        let profile;
+        try {
+          profile = await getCurrentProfile(await credential.user.getIdToken());
+        } catch (error) {
+          if (isProfileNotRegistered(error)) {
+            router.replace("/register?role=recipient");
+            return;
+          }
+          throw error;
         }
-        router.replace("/owner");
+        router.replace(profile.role === "owner" ? "/owner" : "/asker");
       }}
       onRegister={() => router.push("/register")}
+      onJoinInvite={() => router.push("/register?role=recipient")}
     />
   );
 }

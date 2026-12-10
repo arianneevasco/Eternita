@@ -1,16 +1,24 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
-import { createInvite, type Invite } from "../../features/people/api";
+import { askBackend, getMoodCalendar, getOnThisDay, type AskResult, type MoodDay, type OnThisDayEntry } from "../../features/api-auxiliary";
+import { checkOwnerEntryChain } from "../../features/diary/api";
+import { LegacyModeScreen } from "./LegacyModeScreen";
 import type { DiaryEntryItem } from "./OwnerHomeScreen";
 
 type Screen = "Ask" | "Star" | "Legacy" | "Vault";
-type Props = { screen: Screen; entries: DiaryEntryItem[]; idToken?: string; onOpenRegister?: () => void };
+type Props = { screen: Screen; entries: DiaryEntryItem[]; idToken?: string; ownerUid?: string; onOpenRegister?: () => void };
 const ink = "#48280E";
 const edge = "#684016";
 const orange = "#FFAB58";
 const card = "#E09A4D";
-const months = ["2026-10", "2026-01", "2025-03", "2025-02", "2024-03"];
+function recentMonths(count = 12) {
+  const now = new Date();
+  return Array.from({ length: count }, (_, index) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  });
+}
 const moods = [
   { label: "Soft care", icon: "star-four-points" as const },
   { label: "Happiness", icon: "weather-sunny" as const },
@@ -26,30 +34,61 @@ function Card({ children, style }: { children: ReactNode; style?: object }) {
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
-export function OwnerAuxiliaryScreen({ screen, entries, idToken, onOpenRegister }: Props) {
+export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid }: Props) {
   const { width } = useWindowDimensions();
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("I answer only from entries you are allowed to see, I cite their dates, and I never pretend to be Maria.");
-  const [month, setMonth] = useState(months[0]);
+  const [answer, setAnswer] = useState("");
+  const [month, setMonth] = useState(recentMonths(1)[0]);
   const [selectedDay, setSelectedDay] = useState(11);
-  const [name, setName] = useState("");
-  const [handle, setHandle] = useState("");
-  const [invite, setInvite] = useState<Invite>();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [policy, setPolicy] = useState("default_mode(light_fix).");
-  const [compiled, setCompiled] = useState(false);
   const [pretendDate, setPretendDate] = useState("2027-12-01");
+  const [aiResult, setAiResult] = useState<AskResult>();
+  const [moodDays, setMoodDays] = useState<MoodDay[]>([]);
+  const [onThisDay, setOnThisDay] = useState<OnThisDayEntry[]>([]);
+  const [calendarError, setCalendarError] = useState("");
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultMessage, setVaultMessage] = useState("");
+  const [vaultDemoTampered, setVaultDemoTampered] = useState(false);
+  const [vaultRemoteTampered, setVaultRemoteTampered] = useState(false);
+
+  const availableMonths = useMemo(() => {
+    const entryMonths = entries.map((entry) => entry.date.slice(0, 7)).filter((value) => /^\d{4}-\d{2}$/.test(value));
+    return [...new Set([...entryMonths, ...recentMonths()])].sort((a, b) => b.localeCompare(a));
+  }, [entries]);
+  const calendarMonth = availableMonths.includes(month) ? month : availableMonths[0] ?? month;
+  const chainEntries = useMemo(() => entries.filter((entry) => !entry.isDraft).sort((a, b) => (a.sequence ?? Number.MAX_SAFE_INTEGER) - (b.sequence ?? Number.MAX_SAFE_INTEGER)), [entries]);
+
+
+  useEffect(() => {
+    if (!idToken || screen !== "Star") return;
+    const [year, monthNumber] = calendarMonth.split("-").map(Number);
+    const start = `${calendarMonth}-01`;
+    const end = `${calendarMonth}-${String(new Date(year, monthNumber, 0).getDate()).padStart(2, "0")}`;
+    let current = true;
+    void Promise.all([getMoodCalendar(idToken, start, end), getOnThisDay(idToken)])
+      .then(([calendar, memories]) => {
+        if (!current) return;
+        setCalendarError("");
+        setMoodDays(calendar.days);
+        setOnThisDay(memories.entries);
+      })
+      .catch((error: unknown) => {
+        if (current) setCalendarError(error instanceof Error ? error.message : "Could not load mood insights.");
+      });
+    return () => { current = false; };
+  }, [calendarMonth, idToken, screen]);
 
   const firstOfMonth = useMemo(() => {
-    const [year, mon] = month.split("-").map(Number);
+    const [year, mon] = calendarMonth.split("-").map(Number);
     return new Date(year, mon - 1, 1);
-  }, [month]);
+  }, [calendarMonth]);
   const days = useMemo(() => {
     const firstDay = firstOfMonth.getDay();
     const count = new Date(firstOfMonth.getFullYear(), firstOfMonth.getMonth() + 1, 0).getDate();
     const previousCount = new Date(firstOfMonth.getFullYear(), firstOfMonth.getMonth(), 0).getDate();
-    return Array.from({ length: 35 }, (_, index) => {
+    const cellCount = Math.ceil((firstDay + count) / 7) * 7;
+    return Array.from({ length: cellCount }, (_, index) => {
       const date = index - firstDay + 1;
       if (date < 1) return { date: previousCount + date, outside: true };
       if (date > count) return { date: date - count, outside: true };
@@ -57,41 +96,55 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, onOpenRegister 
     });
   }, [firstOfMonth]);
 
-  async function registerPerson() {
-    if (!idToken) {
-      setMessage("Registration is available when connected to the owner account.");
-      return;
-    }
-    if (!name.trim() || !handle.trim()) {
-      setMessage("Enter their name and a unique handle.");
-      return;
-    }
-    setBusy(true);
+  async function verifyVault() {
+    if (!idToken) { setVaultMessage("Sign in to verify the hash chain."); return; }
+    if (!chainEntries.length) { setVaultMessage("There are no published entries to verify yet."); return; }
+    setVaultBusy(true); setVaultMessage("");
     try {
-      const result = await createInvite(idToken, { name: name.trim(), handle: handle.trim().replace(/^@/, "").toLowerCase() });
-      setInvite(result);
-      setMessage("Invite created. Share this code with the person you trust.");
-    } catch {
-      setMessage("We could not create the invite. Check the details and try again.");
-    } finally {
-      setBusy(false);
-    }
+      const latest = chainEntries[chainEntries.length - 1];
+      const result = await checkOwnerEntryChain(idToken, latest.id);
+      if ("accessGranted" in result && result.accessGranted === false) {
+        setVaultRemoteTampered(true);
+        setVaultMessage("The backend could not verify this chain. It is locked for safety; this screen cannot restore a real chain.");
+      } else {
+        setVaultRemoteTampered(false);
+        setVaultMessage("Chain intact. Nothing was changed.");
+      }
+    } catch (error) {
+      setVaultMessage(error instanceof Error ? error.message : "Could not verify the hash chain.");
+    } finally { setVaultBusy(false); }
+  }
+
+  function runVaultTamperDemo() {
+    setVaultRemoteTampered(false);
+    setVaultDemoTampered(true);
+    setVaultMessage("Demo only: Block #1 does not match its hash. No saved entry was changed.");
+  }
+
+  function restoreVaultDemo() {
+    setVaultDemoTampered(false);
+    setVaultMessage("Demo restored. No saved entry was changed.");
   }
 
   if (screen === "Ask") {
-    function askQuestion() {
+    async function askQuestion() {
       if (!question.trim()) return;
-      setAnswer(`I can only answer from entries you are allowed to see. There is no matching entry in this local preview for “${question.trim()}”.`);
-      setQuestion("");
+      if (!idToken || !ownerUid) { setMessage("Sign in to the owner account and connect the backend to ask."); return; }
+      setBusy(true); setMessage("");
+      try { const result = await askBackend(idToken, ownerUid, question.trim()); setAiResult(result); setAnswer(result.status === "success" ? result.answer : result.error?.message ?? "No permitted memory was available to answer this question."); setQuestion(""); }
+      catch (error) { setMessage(error instanceof Error ? error.message : "Could not ask Eternita. Try again."); }
+      finally { setBusy(false); }
     }
     return <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>Ask Eternita</Text>
       <View style={styles.legal}><MaterialCommunityIcons name="scale-balance" size={15} color="#8E2118" /><Text style={styles.legalText}>Not a legal will. Philippine law has formal requirements for wills.</Text></View>
       <Text style={styles.asking}>Asking as the <Text style={{ color: "#438BD5" }}>owner</Text> vault is <Text style={{ color: "#8951A2" }}>Sealed</Text>. Pretend today is:</Text>
       <View style={styles.dateSwitch}>{["2027-12-01", "2028-03-01"].map((date) => <Pressable key={date} onPress={() => setPretendDate(date)} style={[styles.dateOption, pretendDate === date && styles.dateSelected]}><Text style={[styles.body, pretendDate === date && styles.dateSelectedText]}>{date}</Text></Pressable>)}</View>
-      <Card style={styles.answerCard}><Text style={styles.body}>{answer}</Text></Card>
-      <Pressable onPress={() => setAnswer("There is no entry in the local preview that answers “Did he think about me?”.") } style={styles.suggestion}><Text style={styles.body}>Did he think about me?</Text></Pressable>
-      <View style={styles.askInputRow}><TextInput value={question} onChangeText={setQuestion} placeholder="Ask question....." placeholderTextColor="#755332" style={styles.askInput} onSubmitEditing={askQuestion} returnKeyType="send"/><Pressable onPress={askQuestion} accessibilityLabel="Send question"><MaterialCommunityIcons name="send" size={18} color={ink} /></Pressable></View>
+      <Card style={styles.answerCard}><Text style={styles.body}>{answer || "I answer only from entries you are allowed to see, cite their dates, and never pretend to be someone else."}</Text></Card>
+      <Pressable onPress={() => setQuestion("Did he think about me?")} style={styles.suggestion}><Text style={styles.body}>Did he think about me?</Text></Pressable>
+      <View style={styles.askInputRow}><TextInput value={question} onChangeText={setQuestion} placeholder="Ask question....." placeholderTextColor="#755332" style={styles.askInput} onSubmitEditing={askQuestion} returnKeyType="send"/><Pressable onPress={askQuestion} disabled={busy} accessibilityLabel="Send question"><MaterialCommunityIcons name="send" size={18} color={ink} /></Pressable></View>
+      {busy ? <Text style={styles.caption}>Asking Eternita…</Text> : null}{message ? <Text accessibilityRole="alert" style={styles.caption}>{message}</Text> : null}
+      {aiResult?.citations?.length ? <Text style={styles.caption}>Sources: {aiResult.citations.join(" ")}</Text> : null}
       <View style={styles.speechRow}><View style={styles.mic}><MaterialCommunityIcons name="microphone" size={17} color={ink} /></View><Text style={styles.caption}>Speech-to-text keeps the raw transcript and a cleaned copy.</Text></View>
     </ScrollView>;
   }
@@ -111,37 +164,36 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, onOpenRegister 
       <View style={styles.emotionCard}>{moods.map((mood) => <Pressable key={mood.label} style={styles.emotionItem}>{mood.icon ? <MaterialCommunityIcons name={mood.icon} size={23} color={ink} /> : <Saturn small />}<Text style={styles.emotionLabel}>{mood.label}</Text></Pressable>)}</View>
       <Text style={[styles.title, styles.moodTitle]}>Mood Insight</Text>
       <Text style={styles.sectionTitle}>Monthly Mood Calendar</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.months}>{months.map((item) => <Pressable key={item} onPress={() => { setMonth(item); setSelectedDay(11); }} style={[styles.monthChip, month === item && styles.monthChipSelected]}><Text style={styles.monthText}>{item}</Text></Pressable>)}</ScrollView>
-      <View style={styles.calendar}>{["Sun", "Mon", "Tues", "Wed", "Thur", "Fri", "Sat"].map((day) => <View key={day} style={styles.weekday}><Text style={styles.weekdayText}>{day}</Text></View>)}{days.map((day, index) => <Pressable key={index} disabled={day.outside} onPress={() => setSelectedDay(day.date)} style={[styles.calendarDay, !day.outside && selectedDay === day.date && styles.calendarDaySelected]}><Text style={[styles.calendarDate, day.outside && styles.calendarOutside]}>{day.date}</Text>{!day.outside && day.date === 11 ? <MaterialCommunityIcons name="star-four-points" size={15} color="#65C8FF" style={styles.dayMoodIcon} /> : null}</Pressable>)}</View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.months}>{availableMonths.map((item) => <Pressable key={item} onPress={() => { setMonth(item); setSelectedDay(11); }} style={[styles.monthChip, calendarMonth === item && styles.monthChipSelected]}><Text style={styles.monthText}>{item}</Text></Pressable>)}</ScrollView>
+      <View style={styles.calendar}>{["Sun", "Mon", "Tues", "Wed", "Thur", "Fri", "Sat"].map((day) => <View key={day} style={styles.weekday}><Text style={styles.weekdayText}>{day}</Text></View>)}{days.map((day, index) => { const dateKey = `${calendarMonth}-${String(day.date).padStart(2, "0")}`; const hasMood = !day.outside && (idToken ? moodDays.some((item) => item.date === dateKey && item.entries.length > 0) : entries.some((item) => item.date === dateKey)); const mood = moodDays.find((item) => item.date === dateKey)?.entries[0]?.mood ?? entries.find((item) => item.date === dateKey)?.mood; return <Pressable key={index} disabled={day.outside} onPress={() => setSelectedDay(day.date)} style={[styles.calendarDay, !day.outside && selectedDay === day.date && styles.calendarDaySelected]}><Text style={[styles.calendarDate, day.outside && styles.calendarOutside]}>{day.date}</Text>{hasMood ? <MaterialCommunityIcons name={mood !== undefined && mood <= 2 ? "moon-waning-crescent" : "star-four-points"} size={15} color="#65C8FF" style={styles.dayMoodIcon} /> : null}</Pressable>; })}</View>
+      {calendarError ? <Text accessibilityRole="alert" style={styles.caption}>{calendarError}</Text> : null}
+      {onThisDay.length ? <Card><Text style={styles.sectionTitle}>On This Day</Text>{onThisDay.map((item) => <Text key={item.entryId} style={styles.body}>{item.entryDate} · {item.title || "A memory"}{item.journal ? ` · ${item.journal}` : ""}</Text>)}</Card> : null}
     </ScrollView>;
   }
 
-  if (screen === "Legacy") {
-    return <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>Legacy Mode</Text>
-      <Text style={styles.sectionTitle}>Second User: None</Text>
-      <View style={styles.statusCard}><Text style={styles.italic}>No one is registered yet. Nobody can see anything.</Text></View>
-      <Pressable style={styles.registerButton} onPress={onOpenRegister ?? (() => setMessage("Scroll down to register a trusted person."))}><Text style={styles.buttonText}>+Register Second User</Text></Pressable>
-      <Text style={styles.sectionTitle}>How to register someone Safely</Text>
-      <Card style={styles.safetyCard}><Text style={styles.body}>• Pick someone you trust and say how they are related. Eternita suggests a starting access level.{"\n"}• Start with the least access. You can add more before the death trigger.{"\n"}• Prefer summaries over full reads for sensitive topics.{"\n"}• Use release dates for letters, so they open only when you choose.{"\n"}• Add deny rules for private topics. Deny always beats allow.{"\n"}• They verify their identity (ID digits and face) the first time they sign in.{"\n"}• After the death trigger the policy is frozen and they can only read, never edit.</Text></Card>
-      <Text style={styles.sectionTitle}>Death Trigger</Text>
-      <Card><Text style={styles.body}>After it, the policy is frozen and second user may ask question.</Text><Pressable style={styles.outlineButton} onPress={() => setMessage("Death trigger simulation is unavailable in UI preview.")}><Text style={styles.buttonTextDark}>Fire trigger (Simulate)</Text></Pressable></Card>
-      <Pressable style={styles.policyHeading} onPress={() => setCompiled(false)}><Text style={styles.buttonText}>▾ Advance Policy Text And Prolog Facts</Text><Text style={styles.captionLight}>Registering or editing a second user rewrites this text.</Text></Pressable>
-      <View style={styles.policyPanel}><TextInput value={policy} onChangeText={setPolicy} multiline style={styles.policyInput} /><Pressable style={styles.compileButton} onPress={() => setCompiled(true)}><Text style={styles.buttonText}>Compile</Text></Pressable>{compiled ? <><Text style={styles.sectionTitle}>Compiled Facts</Text><Text style={styles.body}>default_mode(light_fix).</Text></> : null}</View>
-      <Text style={styles.sectionTitle}>Second User</Text><Text style={styles.titleSmall}>Register a trusted person</Text>
-      <TextInput value={name} onChangeText={setName} placeholder="Full name (use an invented name)" placeholderTextColor="#755332" style={styles.formInput} />
-      <TextInput value={handle} onChangeText={setHandle} placeholder="Email or Phone" placeholderTextColor="#755332" style={styles.formInput} />
-      <Text style={styles.body}>Fill sample: Maria Dela Cruz</Text><Text style={styles.sectionTitle}>Relationship</Text><View style={styles.relationship}><Text style={styles.captionLight}>Trusted person</Text></View>
-      <Card><Text style={styles.smallLabel}>SUGGESTED ACCESS</Text><Text style={styles.body}>A person you trust. Start with the least access: they learn that entries mentioning them exist, read summaries of family entries, and receive your letter on its date. Business notes stay hidden. Add more only if you need to.</Text></Card>
-      <Text style={styles.sectionTitle}>What they may see</Text><Card><Text style={styles.smallLabel}>SUGGESTED ACCESS</Text><Text style={styles.body}>A person you trust. Start with the least access: they learn that entries mentioning them exist, read summaries of family entries, and receive your letter on its date. Business notes stay hidden. Add more only if you need to.</Text></Card>
-      <Pressable onPress={registerPerson} disabled={busy} style={styles.registerButton}><Text style={styles.buttonText}>{busy ? "Registering…" : "Register Second User"}</Text></Pressable>
-      {invite ? <Card><Text style={styles.sectionTitle}>Invite code</Text><Text style={styles.body}>{invite.code}</Text></Card> : null}{message ? <Text style={styles.caption}>{message}</Text> : null}
-    </ScrollView>;
-  }
+  if (screen === "Legacy") return <LegacyModeScreen entries={entries} idToken={idToken} ownerUid={ownerUid} />;
 
   return <ScrollView contentContainerStyle={styles.content}>
     <Text style={styles.title}>Vault</Text>
-    <Card style={styles.hashCard}><Text style={styles.sectionTitle}>Hash chain: {entries.length + 3} blocks</Text><Text style={styles.body}>Start with the least access. You can add more before the death trigger.</Text></Card>
+    <Card style={styles.hashCard}>
+      <Text style={styles.sectionTitle}>Hash chain: {chainEntries.length} blocks</Text>
+      <Text style={styles.body}>Entries are append-only. An edit adds a new version and a delete adds a tombstone, so the original stays in the chain.</Text>
+      <View style={styles.hashRows}>
+        {chainEntries.slice(0, 6).map((entry, index) => {
+          const blockNumber = entry.sequence ?? index + 1;
+          const hash = entry.entryHash ?? "hash unavailable";
+          const shownHash = vaultDemoTampered && index === 0 ? `${hash.slice(0, 8)}...` : hash.slice(0, 14);
+          return <View key={entry.id} style={styles.hashRow}><Text numberOfLines={1} style={styles.hashLabel}>#{blockNumber} {entry.date} ({entry.category.toUpperCase()})</Text><Text style={[styles.hashValue, vaultDemoTampered && index === 0 && styles.hashCorrupt]}>{shownHash}</Text></View>;
+        })}
+        {chainEntries.length > 6 ? <Text style={styles.caption}>Showing 6 of {chainEntries.length} published blocks.</Text> : null}
+        {!chainEntries.length ? <Text style={styles.caption}>Published blocks will appear here.</Text> : null}
+      </View>
+    </Card>
+    <View style={styles.vaultActions}>
+      <Pressable disabled={vaultBusy} onPress={verifyVault} style={[styles.verifyButton, vaultBusy && styles.vaultDisabled]}><Text style={styles.buttonText}>{vaultBusy ? "Verifying..." : "Verify"}</Text></Pressable>
+      <Pressable onPress={runVaultTamperDemo} style={styles.tamperButton}><Text style={styles.buttonText}>Tamper test</Text></Pressable>
+    </View>
+    {vaultMessage ? <View style={[styles.vaultNotice, (vaultDemoTampered || vaultRemoteTampered) && styles.vaultNoticeError]}><Text style={styles.body}>{vaultMessage}</Text>{vaultDemoTampered ? <Pressable onPress={restoreVaultDemo} style={styles.restoreButton}><Text style={styles.buttonText}>Restore</Text></Pressable> : null}</View> : null}
     <Text style={styles.sectionTitle}>The 3 parts of the AI</Text>
     <Card style={styles.aiCard}><Text style={styles.body}><Text style={styles.bold}>Model</Text> · Gemini 2.5 Flash{"\n"}<Text style={styles.bold}>Tools</Text> · search_entries, check_access, fetch_entry, cite_formatter{"\n"}<Text style={styles.bold}>Instructions</Text> · use only permitted entries, cite dates, quote real words, never pretend to be Ramon, say so when there is no record</Text></Card>
     <Text style={styles.sectionTitle}>Paradigm per component</Text>
@@ -150,7 +202,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, onOpenRegister 
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 106, gap: 7 },
+  content: { width: "100%", maxWidth: 1120, alignSelf: "center", paddingHorizontal: 12, paddingTop: 10, paddingBottom: 106, gap: 7 },
   title: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 30, lineHeight: 38 },
   titleSmall: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 23, lineHeight: 29 },
   sectionTitle: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 15, lineHeight: 19 },
@@ -217,6 +269,18 @@ const styles = StyleSheet.create({
   relationship: { alignSelf: "flex-start", paddingHorizontal: 14, paddingVertical: 5, backgroundColor: "#A76520", borderRadius: 14 },
   smallLabel: { color: ink, fontFamily: "Georgia", fontWeight: "700", fontSize: 9 },
   hashCard: { minHeight: 116 },
+  hashRows: { gap: 0, marginTop: 2, borderTopWidth: 1, borderColor: "#A96D31" },
+  hashRow: { minHeight: 19, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 3, borderBottomWidth: 1, borderColor: "#A96D31" },
+  hashLabel: { flex: 1, color: ink, fontFamily: "Georgia", fontSize: 9 },
+  hashValue: { color: "#7B3C17", fontFamily: "Georgia", fontSize: 8 },
+  hashCorrupt: { color: "#C02D21", textDecorationLine: "line-through" },
+  vaultActions: { flexDirection: "row", gap: 10 },
+  verifyButton: { flex: 1, minHeight: 35, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "#466EC0", borderRadius: 14, backgroundColor: "#A76020" },
+  tamperButton: { flex: 1, minHeight: 35, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "#B5261D", borderRadius: 14, backgroundColor: "#E94743" },
+  restoreButton: { minHeight: 35, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "#466EC0", borderRadius: 14, backgroundColor: "#A76020", marginTop: 3 },
+  vaultDisabled: { opacity: 0.55 },
+  vaultNotice: { padding: 10, gap: 7, borderWidth: 1, borderColor: edge, borderRadius: 10, backgroundColor: card },
+  vaultNoticeError: { borderColor: "#B52D23", backgroundColor: "#E79B58" },
   aiCard: { paddingHorizontal: 16 },
   paradigmCard: { minHeight: 113 },
 });

@@ -15,12 +15,14 @@ type Props = {
   username?: string;
   onSignIn: (email: string, password: string) => Promise<void>;
   onRegister: () => void;
+  onJoinInvite?: () => void;
 };
 
 export function SignInScreen({
   username: initialUsername = "",
   onSignIn,
   onRegister,
+  onJoinInvite,
 }: Props) {
   const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState("");
@@ -134,6 +136,10 @@ export function SignInScreen({
               Register
             </Text>
           </Text>
+          {onJoinInvite ? <Text style={styles.registerPrompt}>
+            Have an invite code?{" "}
+            <Text accessibilityRole="link" onPress={onJoinInvite} style={styles.link}>Join as Asker</Text>
+          </Text> : null}
 
         </View>
       </View>

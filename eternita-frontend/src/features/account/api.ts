@@ -1,4 +1,4 @@
-import { apiRequest } from "../../api/client";
+import { ApiError, apiRequest } from "../../api/client";
 
 export type UserRole = "owner" | "recipient";
 
@@ -34,4 +34,11 @@ export function registerOwner(
 
 export function getCurrentProfile(idToken: string): Promise<UserProfile> {
   return apiRequest<UserProfile>("/auth/me", { idToken });
+}
+
+export function isProfileNotRegistered(error: unknown): boolean {
+  return error instanceof ApiError && (
+    error.status === 404 ||
+    (error.status === 200 && error.message.toLowerCase().includes("register an alaala profile first"))
+  );
 }

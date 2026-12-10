@@ -7,10 +7,12 @@ import {
   onIdTokenChanged,
   signOut,
 } from "../features/account/firebase";
+import { getCurrentProfile } from "../features/account/api";
 
 export default function OwnerHomeRoute() {
   const router = useRouter();
   const [idToken, setIdToken] = useState<string>();
+  const [uid, setUid] = useState<string>();
   const [authReady, setAuthReady] = useState(false);
 
   useEffect(() => {
@@ -24,8 +26,14 @@ export default function OwnerHomeRoute() {
         }
         try {
           const token = await user.getIdToken();
+          const profile = await getCurrentProfile(token);
+          if (profile.role !== "owner") {
+            router.replace("/asker");
+            return;
+          }
           if (!active) return;
           setIdToken(token);
+          setUid(user.uid);
           setAuthReady(true);
         } catch {
           await signOut(getFirebaseAuth());
@@ -52,12 +60,14 @@ export default function OwnerHomeRoute() {
   return (
     <OwnerHomeScreen
       idToken={idToken}
+      ownerUid={uid}
       onSignOut={async () => {
         await signOut(getFirebaseAuth());
         router.replace("/sign-in");
       }}
       onNavigateToAsker={() => router.replace("/asker")}
       onOpenRegister={() => router.push("/second-user-preview")}
+      onOpenAssistant={() => router.push("/assistant")}
     />
   );
 }

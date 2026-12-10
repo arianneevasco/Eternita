@@ -16,6 +16,7 @@ export default function UiPreviewRoute() {
       onSignOut={() => router.replace("/")}
       onNavigateToAsker={() => router.replace("/asker")}
       onOpenRegister={() => router.push("/second-user-preview")}
+      onOpenAssistant={() => router.push("/assistant")}
     />
   );
 }
