@@ -13,6 +13,7 @@ import { MoodCalendarQueryDto } from "./mood-calendar-query.dto";
 import { getWritingModeStrategy, isWritingMode, resolveWritingMode } from "../pipeline/writing-modes";
 import { CHAIN_INTEGRITY, type ChainIntegrityVerifier, verifyFirestoreChain } from "./chain-integrity";
 import { writeActivityInTransaction } from "../activity/activity.service";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 @Injectable()
 export class DiaryService {
@@ -57,7 +58,7 @@ export class DiaryService {
   }
 
   async createEntry(ownerUid: string, dto: CreateEntryDto) {
-    const writingMode = await resolveWritingMode(dto.writingMode, async () => {
+    const writingMode = await resolveWritingMode(async () => {
       const policy = await this.policyStorage?.getActivePolicy(ownerUid);
       return (policy as { compiledPolicy?: { defaultMode?: unknown } } | null)?.compiledPolicy?.defaultMode;
     });
@@ -127,12 +128,12 @@ export class DiaryService {
           .where("entryType", "==", "LETTERENTRY")
           .where("recipientId", "==", (entryData as any).recipientId)
           .where("title", "==", entryData.title));
-        if (duplicates.docs.length) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
+        if (duplicates.docs.length) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: CLIENT_MESSAGES.DUPLICATE_LETTER });
         const legacyItems = await transaction.get(this.db.collection("users").doc(ownerUid).collection("legacyItems")
           .where("itemType", "==", "LETTEROFWISHES").where("title", "==", entryData.title));
         for (const item of legacyItems.docs) {
           const link = await transaction.get(item.ref.collection("recipients").doc((entryData as any).recipientId));
-          if (link.exists && link.data()?.active === true) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
+          if (link.exists && link.data()?.active === true) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: CLIENT_MESSAGES.DUPLICATE_LETTER });
         }
       }
 
@@ -348,9 +349,9 @@ export class DiaryService {
       }
 
       const originalText = dto.originalText ?? currentEntry.originalText;
-      const writingMode = dto.writingMode ?? (isWritingMode(currentEntry.writingMode)
+      const writingMode = isWritingMode(currentEntry.writingMode)
         ? currentEntry.writingMode
-        : "verbatim");
+        : "verbatim";
       const modeResult = getWritingModeStrategy(writingMode).apply(originalText);
 
       const nextVersion = (currentEntry.currentVersion ?? 1) + 1;
@@ -363,7 +364,7 @@ export class DiaryService {
           .where("recipientId", "==", nextRecipientId)
           .where("title", "==", nextTitle));
         if (duplicates.docs.some((document) => document.id !== entryId)) {
-          throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
+          throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: CLIENT_MESSAGES.DUPLICATE_LETTER });
         }
       }
       const activityReference = currentEntry.entryType === "LETTERENTRY"
@@ -562,7 +563,7 @@ export class DiaryService {
   private alreadyPublishedConflict(): ConflictException {
     return new ConflictException({
       code: "ENTRY_ALREADY_PUBLISHED",
-      message: "This entry has already been published.",
+      message: CLIENT_MESSAGES.ENTRY_ALREADY_PUBLISHED,
     });
   }
 

@@ -17,6 +17,7 @@ import {
 const MODES: WritingMode[] = [
   "verbatim",
   "lightfix",
+  "light_fix" as WritingMode,
   "review",
 ];
 
@@ -188,7 +189,12 @@ export function parsePolicy(
 
     advance();
 
-    const value = name();
+    const valueToken = peek();
+    if (!isWord(valueToken) && valueToken.type !== "STRING") {
+      fail("Expected a name or quoted topic", valueToken.line, valueToken.column, "name or string");
+    }
+    const value = valueToken.value;
+    advance();
 
     return {
       type: "see",
@@ -247,6 +253,11 @@ export function parsePolicy(
     expectWord("when");
     expectWord("date");
 
+    let comparison: ">=" | "on" = "on";
+    if (peek().type === "SYMBOL" && peek().value === ">=") {
+      comparison = ">=";
+      advance();
+    }
     const dateToken = peek();
 
     if (dateToken.type !== "DATE") {
@@ -254,12 +265,12 @@ export function parsePolicy(
     }
 
     advance();
-
     return {
       type: "release",
       title,
       to: recipient,
       on: dateToken.value,
+      comparison,
       line,
     };
   }
@@ -270,10 +281,21 @@ export function parsePolicy(
     expectWord("transfer");
     expectWord("custody");
     expectWord("to");
-
+    const recipient = name();
+    let condition: CustodyStatement["condition"];
+    if (peek().value === "if") {
+      advance(); expectWord("trustee"); expectWord("unavailable"); expectWord("for");
+      const duration = peek();
+      if (duration.type !== "NUMBER" || !/^\d+$/.test(duration.value)) {
+        fail("Expected a duration in days", duration.line, duration.column, "number of days");
+      }
+      advance(); expectWord("days");
+      condition = { kind: "trustee-unavailable", days: Number(duration.value) };
+    }
     return {
       type: "custody",
-      to: name(),
+      to: recipient,
+      ...(condition ? { condition } : {}),
       line,
     };
   }
@@ -284,6 +306,7 @@ export function parsePolicy(
     expectWord("default");
     expectWord("writing");
     expectWord("mode");
+    if (peek().type === "SYMBOL" && peek().value === ":") advance();
 
     const token = peek();
 
@@ -299,7 +322,7 @@ export function parsePolicy(
 
     return {
       type: "mode",
-      mode: token.value as WritingMode,
+      mode: (token.value === "light_fix" ? "lightfix" : token.value) as WritingMode,
       line,
     };
   }

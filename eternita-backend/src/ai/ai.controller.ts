@@ -45,7 +45,7 @@ export class AiController {
   @ApiOperation({ summary: "Ask a question grounded in policy-permitted entries" })
   @ApiBody({ schema: { type: "object", additionalProperties: false, required: ["ownerUid", "question"], properties: { ownerUid: { type: "string", minLength: 1 }, question: { type: "string", minLength: 1, maxLength: 4000 }, promptCategory: { type: "string", maxLength: 100 } } } })
   async askQuestion(
-    @Req() request: { uid: string },
+    @Req() request: { uid: string; res?: { status(code: number): unknown } },
     @Body(new ZodValidationPipe(aiAskSchema)) body: AiAskBody,
   ) {
     const startedAt = Date.now();
@@ -58,6 +58,7 @@ export class AiController {
     try {
       const ownerSnapshot = await getDb().collection("users").doc(body.ownerUid).get();
       if (!ownerSnapshot.exists || ownerSnapshot.data()?.role !== "owner") {
+        request.res?.status(404);
         return this.denied(requesterUid, body, selectedEntries, modelName, startedAt, scanSize);
       }
       await this.chainIntegrity.assertFirestoreChainValid(body.ownerUid);
@@ -70,14 +71,15 @@ export class AiController {
       }
 
       if (isAboutAskerQuestion(body.question)) {
-        const search = await this.aiTools.execute("search_entries", { aboutAsker: true, limit: 500 }, toolContext);
+        const search = await this.aiTools.execute("search_entries", { aboutAsker: true, limit: 50 }, toolContext);
         scanSize = search.scannedCount;
         const matches = search.permittedEntries;
-        if (matches.length === 0) {
+        const permittedEntryCount = search.permittedEntryCount ?? matches.length;
+        if (permittedEntryCount === 0) {
           return this.denied(requesterUid, body, [], modelName, startedAt, scanSize);
         }
-        const answer = `There ${matches.length === 1 ? "is" : "are"} ${matches.length} permitted ${matches.length === 1 ? "entry" : "entries"} about you.`;
-        await this.writeLog(requesterUid, body, matches, modelName, "success", startedAt, undefined, undefined, scanSize);
+        const answer = `There ${permittedEntryCount === 1 ? "is" : "are"} ${permittedEntryCount} permitted ${permittedEntryCount === 1 ? "entry" : "entries"} about you.`;
+        await this.writeLog(requesterUid, body, matches, modelName, "success", startedAt, undefined, undefined, scanSize, permittedEntryCount);
         return { answer, status: "success", error: null, citations: [], selectedEntryIds: [], accessLevels: {} };
       }
 
@@ -190,6 +192,7 @@ export class AiController {
     error?: unknown,
     tokenUsage?: unknown,
     scanSize = 0,
+    permittedEntryCount?: number,
   ): Promise<void> {
     try {
       await this.aiUseLog.writeLog({
@@ -205,6 +208,7 @@ export class AiController {
         responseStatus,
         latencyMs: Date.now() - startedAt,
         scanSize,
+        permittedEntryCount,
         error: error instanceof Error ? error.name : error ? "Unknown AI error" : undefined,
       });
     } catch {

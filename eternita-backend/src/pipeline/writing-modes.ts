@@ -73,13 +73,10 @@ export function isWritingMode(value: unknown): value is WritingMode {
   return typeof value === "string" && WRITING_MODES.some((mode) => mode === value);
 }
 
-/** Resolve a request override or policy default; missing/broken policy falls back to verbatim. */
+/** Resolve the owner's policy default; missing/broken policy falls back to verbatim. */
 export async function resolveWritingMode(
-  requestedMode: WritingMode | undefined,
   loadPolicyDefault: () => Promise<unknown>,
 ): Promise<WritingMode> {
-  if (requestedMode !== undefined) return requestedMode;
-
   try {
     const policyDefault = await loadPolicyDefault();
     return isWritingMode(policyDefault) ? policyDefault : "verbatim";

@@ -150,6 +150,42 @@ export class PolicyStorageService {
     };
   }
 
+  async updatePolicy(ownerUid: string, policyId: string, policyText: string) {
+    const db = getDb();
+    const identityMap = await this.getPolicyIdentityMap(ownerUid, policyText);
+    const entries = await db.collection("users").doc(ownerUid).collection("entries").get();
+    const compiled = compilePolicy(policyText, entries.docs.map((document) => ({
+      entryId: document.id,
+      people: (document.data().people as string[] | undefined) ?? [],
+      tags: (document.data().tags as string[] | undefined) ?? [],
+    })), identityMap, { knownPeople: new Set(Object.keys(identityMap)) });
+    const ownerReference = db.collection("users").doc(ownerUid);
+    const policyReference = ownerReference.collection("policies").doc(policyId);
+    await db.runTransaction(async (transaction) => {
+      const owner = await transaction.get(ownerReference);
+      const policy = await transaction.get(policyReference);
+      if (owner.data()?.deceased === true) throw new ConflictException("Policies cannot be changed after the death trigger.");
+      if (!policy.exists) throw new NotFoundException("Policy not found");
+      if (policy.data()?.status !== "active") throw new ConflictException("Only an active policy can be updated.");
+      transaction.update(policyReference, { policyText, compiledFacts: compiled.facts, compiledPolicy: compiled, updatedAt: new Date() });
+    });
+    return { policyId, ownerUid, policyText, compiledFacts: compiled.facts, status: "active" };
+  }
+
+  async deletePolicy(ownerUid: string, policyId: string) {
+    const db = getDb();
+    const ownerReference = db.collection("users").doc(ownerUid);
+    const policyReference = ownerReference.collection("policies").doc(policyId);
+    await db.runTransaction(async (transaction) => {
+      const owner = await transaction.get(ownerReference);
+      const policy = await transaction.get(policyReference);
+      if (owner.data()?.deceased === true) throw new ConflictException("Policies cannot be changed after the death trigger.");
+      if (!policy.exists) throw new NotFoundException("Policy not found");
+      transaction.delete(policyReference);
+    });
+    return { policyId, deleted: true };
+  }
+
   async getLatestFrozenPolicy(ownerUid: string) {
     const snapshot = await getDb()
       .collection("users")
@@ -176,7 +212,10 @@ export class PolicyStorageService {
       .collection("policies")
       .doc(policyId);
     await db.runTransaction(async (transaction) => {
+      const ownerReference = db.collection("users").doc(ownerUid);
+      const owner = await transaction.get(ownerReference);
       const snapshot = await transaction.get(policyReference);
+      if (owner.data()?.deceased === true) throw new ConflictException("Policies cannot be changed after the death trigger.");
       if (!snapshot.exists) throw new NotFoundException("Policy not found");
       const now = new Date();
       transaction.update(policyReference, {

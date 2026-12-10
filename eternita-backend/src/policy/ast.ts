@@ -20,12 +20,14 @@ export interface ReleaseStatement {
   title: string;
   to: string;
   on: string;
+  comparison: ">=" | "on";
   line: number;
 }
 
 export interface CustodyStatement {
   type: "custody";
   to: string;
+  condition?: { kind: "trustee-unavailable"; days: number };
   line: number;
 }
 

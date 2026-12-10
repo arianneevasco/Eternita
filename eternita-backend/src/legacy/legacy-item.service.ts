@@ -5,6 +5,7 @@ import { LegacyService } from "./legacy.service";
 import { CreateLetterOfWishesDto, EditLetterOfWishesDto } from "./legacy-item.dto";
 import { isLetterReleaseDateReached, LETTER_RELEASE_CLOCK } from "../diary/letter-release-date";
 import { LETTER_OF_WISHES_DISCLAIMER_V1, LETTER_OF_WISHES_DISCLAIMER_VERSION } from "../config/disclaimer.constants";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 @Injectable()
 export class LegacyItemService {
@@ -174,7 +175,7 @@ export class LegacyItemService {
       .where("entryType", "==", "LETTERENTRY").where("title", "==", title));
     for (const entry of entries.docs) {
       if (entry.data().recipientId && recipientIds.includes(entry.data().recipientId)) {
-        throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
+        throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: CLIENT_MESSAGES.DUPLICATE_LETTER });
       }
     }
     const items = await transaction.get(this.db.collection("users").doc(ownerUid).collection("legacyItems").where("itemType", "==", "LETTEROFWISHES").where("title", "==", title));
@@ -182,7 +183,7 @@ export class LegacyItemService {
       if (item.id === excludingItemId) continue;
       for (const recipientId of recipientIds) {
         const link = await transaction.get(item.ref.collection("recipients").doc(recipientId));
-        if (link.exists && link.data()?.active === true) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: "A letter with this title is already assigned to this recipient." });
+        if (link.exists && link.data()?.active === true) throw new ConflictException({ code: "DUPLICATE_LETTER_TITLE_RECIPIENT", message: CLIENT_MESSAGES.DUPLICATE_LETTER });
       }
     }
   }

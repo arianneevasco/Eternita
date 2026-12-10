@@ -15,6 +15,7 @@ export interface AiUseLogInput {
   responseStatus: "success" | "denied" | "error";
   latencyMs: number;
   scanSize?: number;
+  permittedEntryCount?: number;
   error?: string;
   operation?: "ask" | "weekly_summary" | "monthly_summary" | "life_story_summary";
   period?: { startDate: string; endDate: string } | null;

@@ -73,6 +73,41 @@ test("emits deterministic Prolog facts for every statement type and loads them",
   expect(resultFromProlog).toEqual({ allowed: true });
 });
 
+test("repeated compilation preserves identical fact values and ordering", () => {
+  const entries = [
+    { entryId: "entry_family", tags: ["family"] },
+    { entryId: "entry_travel", tags: ["travel"] },
+  ];
+  const first = compilePolicy(policy, entries).facts;
+  const second = compilePolicy(policy, entries).facts;
+  expect(first).toEqual(second);
+  expect(first).toHaveLength(second.length);
+});
+
+test("compiled policy facts load and answer existence, summary, and full queries", async () => {
+  const result = compilePolicy(
+    `protocol maria:
+  may see existence of entries tagged health
+  may read summary of entries tagged family
+  may read full of entries tagged travel`,
+    [
+      { entryId: "health_entry", tags: ["health"] },
+      { entryId: "family_entry", tags: ["family"] },
+      { entryId: "travel_entry", tags: ["travel"] },
+    ],
+  );
+  for (const [entry, level] of [
+    ["health_entry", "existence"],
+    ["family_entry", "summary"],
+    ["travel_entry", "full"],
+  ]) {
+    await expect(evaluatePolicy({
+      facts: result.facts.join("\n"),
+      query: `access_allowed(maria, ${entry}, ${level}).`,
+    })).resolves.toEqual({ allowed: true });
+  }
+});
+
 test("rejects unknown protocol and custody people when registry validation is enabled", () => {
   const knownPeople = new Set(["maria"]);
   expect(() => compilePolicy(

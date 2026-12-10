@@ -58,7 +58,7 @@ describe('policy grammar', () => {
     const statements = ast.protocols[0].statements;
 
     expect(statements[0]).toEqual({ type: 'see', allow: false, kind: 'summary', by: 'tag', value: 'family', line: 2 });
-    expect(statements[1]).toEqual({ type: 'release', title: 'To my daughter', to: 'maria', on: '2040-05-01', line: 3 });
+    expect(statements[1]).toEqual({ type: 'release', title: 'To my daughter', to: 'maria', on: '2040-05-01', comparison: 'on', line: 3 });
     expect(statements[2]).toEqual({ type: 'custody', to: 'juan', line: 4 });
     expect(statements[3]).toEqual({ type: 'mode', mode: 'lightfix', line: 5 });
   });

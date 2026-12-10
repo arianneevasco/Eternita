@@ -200,6 +200,14 @@ jest.setTimeout(30_000);
       deceased: true,
       deathConfirmedAt: ownerSnapshot.data()?.deathConfirmedAt.toDate().toISOString(),
     });
+    const triggerStatus = await request(app.getHttpServer()).get("/auth/death-trigger")
+      .set("x-test-uid", owner).expect(200);
+    expect(triggerStatus.body).toMatchObject({
+      state: "confirmed",
+      triggerDate: ownerSnapshot.data()?.deathConfirmedAt.toDate().toISOString(),
+    });
+    await request(app.getHttpServer()).get("/auth/death-trigger")
+      .set("x-test-uid", beneficiary).expect(403);
 
     const visibleEntry = await request(app.getHttpServer()).get("/entries/visible")
       .query({ ownerUid: owner, access: "full" }).set("x-test-uid", beneficiary).expect(200);
@@ -219,6 +227,32 @@ jest.setTimeout(30_000);
       .set("x-test-uid", owner)
       .send({ policyText: "protocol recipient:\n  may read full of entries tagged family" })
       .expect(409);
+    await request(app.getHttpServer()).patch(`/policies/${policyId}`)
+      .set("x-test-uid", owner)
+      .send({ policyText: "protocol recipient:\n  may read summary of entries tagged family" })
+      .expect(409);
+    await request(app.getHttpServer()).delete(`/policies/${policyId}`)
+      .set("x-test-uid", owner).expect(409);
+    await request(app.getHttpServer()).post(`/policies/${policyId}/freeze`)
+      .set("x-test-uid", owner).expect(409);
+  });
+
+  it("allows policy create, update, freeze, and delete before the trigger", async () => {
+    const owner = uid("owner-before-trigger");
+    await seedOwner(owner);
+    await getDb().collection("users").doc("recipient").set({ uid: "recipient", role: "recipient", handle: "recipient" }, { merge: true });
+    const created = await request(app.getHttpServer()).post("/policies")
+      .set("x-test-uid", owner)
+      .send({ policyText: "protocol recipient:\n  may read full of entries tagged family" })
+      .expect(201);
+    await request(app.getHttpServer()).patch(`/policies/${created.body.policyId}`)
+      .set("x-test-uid", owner)
+      .send({ policyText: "protocol recipient:\n  may read summary of entries tagged family" })
+      .expect(200);
+    await request(app.getHttpServer()).post(`/policies/${created.body.policyId}/freeze`)
+      .set("x-test-uid", owner).expect(201);
+    await request(app.getHttpServer()).delete(`/policies/${created.body.policyId}`)
+      .set("x-test-uid", owner).expect(200);
   });
 
   it("recovers a due report with a fresh worker instance after a simulated restart", async () => {
