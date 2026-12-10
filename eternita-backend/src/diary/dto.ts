@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 export const entryContentSchema = z.object({
   title: z.string().min(1).max(200),
@@ -25,14 +26,14 @@ export type EditEntryDto = z.infer<typeof editEntrySchema>;
 export const futureMessageSchema = entryContentSchema.extend({
   title: z.string().trim().min(1).max(200),
   recipientId: z.string().min(1).max(128),
-  releaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidDateOnly, "Invalid calendar date.").optional(),
-}).refine((value) => value.isDraft !== false, { message: "Future messages must be created as drafts." });
+  releaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidDateOnly, CLIENT_MESSAGES.INVALID_CALENDAR_DATE).optional(),
+}).refine((value) => value.isDraft !== false, { message: CLIENT_MESSAGES.FUTURE_MESSAGES_MUST_BE_DRAFTS });
 export type FutureMessageDto = z.infer<typeof futureMessageSchema>;
 
 export const editFutureMessageSchema = editEntrySchema.extend({
   title: z.string().trim().min(1).max(200).optional(),
   recipientId: z.string().min(1).max(128).optional(),
-  releaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidDateOnly, "Invalid calendar date.").optional(),
+  releaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidDateOnly, CLIENT_MESSAGES.INVALID_CALENDAR_DATE).optional(),
 });
 export type EditFutureMessageDto = z.infer<typeof editFutureMessageSchema>;
 

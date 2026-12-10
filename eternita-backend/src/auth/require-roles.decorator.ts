@@ -1,6 +1,7 @@
 import { UseGuards } from "@nestjs/common";
 import { ApiExtension, ApiForbiddenResponse, ApiNotFoundResponse } from "@nestjs/swagger";
 import { AccountRole, REQUIRED_ROLES, RoleGuard } from "./role.guard";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 export function RequireRoles(...roles: AccountRole[]) {
   return (target: object, propertyKey: string | symbol, descriptor: PropertyDescriptor) => {
@@ -14,7 +15,7 @@ export function RequireRoles(...roles: AccountRole[]) {
         example: {
           statusCode: 403,
           code: "FORBIDDEN",
-          message: "You are not authorized to perform this action.",
+          message: CLIENT_MESSAGES.FORBIDDEN,
         },
       },
     })(target, propertyKey, descriptor);
@@ -24,7 +25,7 @@ export function RequireRoles(...roles: AccountRole[]) {
         example: {
           statusCode: 404,
           code: "NOT_FOUND",
-          message: "The requested resource was not found.",
+          message: CLIENT_MESSAGES.NOT_FOUND,
         },
       },
     })(target, propertyKey, descriptor);

@@ -5,6 +5,7 @@ import {
   PipeTransform,
 } from "@nestjs/common";
 import { ZodSchema } from "zod";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 @Injectable()
 export class ZodValidationPipe implements PipeTransform {
@@ -21,7 +22,7 @@ export class ZodValidationPipe implements PipeTransform {
 
     if (!result.success) {
       throw new BadRequestException({
-        message: "Invalid request data",
+        message: CLIENT_MESSAGES.INVALID_REQUEST_DATA,
         errors: {
           ...result.error.flatten().fieldErrors,
           ...(result.error.flatten().formErrors.length

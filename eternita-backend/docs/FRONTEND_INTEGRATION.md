@@ -158,15 +158,14 @@ Both fields are trimmed non-empty strings, max 100. Success 201: `{inviteId,code
 | `people`, `tags` | optional arrays of strings matching `^[a-z][a-z0-9_]{0,30}$`; default `[]` |
 | `isFavorite` | optional boolean |
 | `isDraft` | optional boolean; default `true` |
-| `writingMode` | optional `verbatim`, `lightfix`, or `review`; default `verbatim` |
 
 Example:
 
 ```json
-{"title":"A memory","originalText":"The original diary entry.","journal":"Personal","entryDate":"2026-11-28","entryTime":"14:30","mood":4,"people":[],"tags":[],"isDraft":true,"writingMode":"verbatim"}
+{"title":"A memory","originalText":"The original diary entry.","journal":"Personal","entryDate":"2026-11-28","entryTime":"14:30","mood":4,"people":[],"tags":[],"isDraft":true}
 ```
 
-Success 201 returns an entry object with `entryId,ownerUid,title,originalText,journal,entryDate,entryTime,mood,people,tags,isFavorite,isDraft,writingMode,finalText,isHidden,currentVersion,previousHash,entryHash,createdAt,updatedAt`; `releaseDate` is present if supplied. Published entries also have `publishedAt` and `sequence`.
+Success 201 returns an entry object with `entryId,ownerUid,title,originalText,journal,entryDate,entryTime,mood,people,tags,isFavorite,isDraft,finalText,isHidden,currentVersion,previousHash,entryHash,createdAt,updatedAt`; `releaseDate` is present if supplied. The writing mode is selected from the owner's active policy and is not an entry-create field. Published entries also have `publishedAt` and `sequence`.
 
 **`GET /entries`**: no body or query; success 200 is an array of `{entryId,...storedEntryFields}`, newest first.
 
@@ -186,7 +185,7 @@ Other entry routes:
 
 ### Future messages
 
-`POST /entries/future-messages` creates a `LETTERENTRY` draft. Body fields are the ordinary entry fields (`title`, `originalText`, `journal`, `entryDate`, `entryTime`, `mood`, optional `people`, `tags`, `writingMode`) plus required `recipientId` and optional date-only `releaseDate`. A missing release date means the message is never released. Creation is always a draft; publish separately. Duplicate title-recipient pairs return HTTP 409 with `{statusCode:409,code:"DUPLICATE_LETTER_TITLE_RECIPIENT",message}`.
+`POST /entries/future-messages` creates a `LETTERENTRY` draft. Body fields are the ordinary entry fields (`title`, `originalText`, `journal`, `entryDate`, `entryTime`, `mood`, optional `people`, `tags`) plus required `recipientId` and optional date-only `releaseDate`. A missing release date means the message is never released. Creation is always a draft; publish separately. Duplicate title-recipient pairs return HTTP 409 with `{statusCode:409,code:"DUPLICATE_LETTER_TITLE_RECIPIENT",message}`.
 
 `GET /entries/future-messages` lists the authenticated owner's future messages. `PATCH /entries/future-messages/:entryId` edits a draft; `POST /entries/future-messages/:entryId/publish` publishes it into the existing append-only entry hash chain. Recipient reads use the existing `GET /entries/:entryId?ownerUid=<ownerUid>&access=<level>` route and policy-checked projection; the caller must be the stored recipient and have an active grant plus explicit policy allow. Hidden, draft, revoked, frozen-policy-denied, and not-yet-released messages remain unavailable.
 

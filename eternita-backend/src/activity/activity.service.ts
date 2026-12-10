@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { getDb } from "../config/firebase";
 import { ActivityQueryDto } from "./activity.dto";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 /** Fields that may be persisted for each activity kind. Keep this metadata-only. */
 export interface ActivityDetailsByAction {
@@ -146,7 +147,7 @@ export class ActivityService {
     let startIndex = 0;
     if (query.cursor) {
       const cursorIndex = items.findIndex(({ item }) => item.activityId === query.cursor);
-      if (cursorIndex < 0) throw new BadRequestException("Invalid activity cursor.");
+      if (cursorIndex < 0) throw new BadRequestException(CLIENT_MESSAGES.INVALID_ACTIVITY_CURSOR);
       startIndex = cursorIndex + 1;
     }
     const page = items.slice(startIndex, startIndex + query.limit);

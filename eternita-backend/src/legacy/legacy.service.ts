@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { writeActivityInTransaction } from "../activity/activity.service";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 export type LegacyRequestStatus =
   | "pending"
@@ -62,7 +63,7 @@ export class LegacyService {
 
   async requestLegacyAccess(ownerUid: string, requesterUid: string): Promise<LegacyRequestSafeResult> {
     if (requesterUid === ownerUid) {
-      throw new BadRequestException("A user cannot request legacy access to their own diary.");
+      throw new BadRequestException(CLIENT_MESSAGES.OWNER_CANNOT_REQUEST_OWN_DIARY);
     }
 
     return this.db.runTransaction(async (transaction) => {
@@ -80,7 +81,7 @@ export class LegacyService {
       });
 
       if (duplicate) {
-        throw new ConflictException("An active or pending legacy request already exists.");
+        throw new ConflictException(CLIENT_MESSAGES.LEGACY_REQUEST_EXISTS);
       }
 
       const requestReference = this.db
@@ -202,7 +203,7 @@ export class LegacyService {
       );
 
       if (matches.empty) {
-        throw new NotFoundException("Legacy request not found.");
+        throw new NotFoundException(CLIENT_MESSAGES.LEGACY_REQUEST_NOT_FOUND);
       }
 
       const document = matches.docs[0];
@@ -212,11 +213,11 @@ export class LegacyService {
         : data.requesterUid === authenticatedUid;
 
       if (!authorized) {
-        throw new ForbiddenException("You are not authorized to change this legacy request.");
+        throw new ForbiddenException(CLIENT_MESSAGES.LEGACY_REQUEST_FORBIDDEN);
       }
 
       if (!allowedStatuses.includes(data.status)) {
-        throw new ConflictException(`Cannot transition legacy request from ${data.status} to ${nextStatus}.`);
+        throw new ConflictException(CLIENT_MESSAGES.LEGACY_REQUEST_INVALID_TRANSITION(data.status, nextStatus));
       }
 
       const now = Timestamp.now();

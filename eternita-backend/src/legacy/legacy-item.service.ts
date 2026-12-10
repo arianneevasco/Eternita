@@ -27,7 +27,7 @@ export class LegacyItemService {
     await this.db.runTransaction(async (transaction) => {
       await this.assertNoDuplicatePairs(transaction, ownerUid, dto.title, recipientIds);
       const owner = await transaction.get(this.db.collection("users").doc(ownerUid));
-      if (owner.data()?.deceased === true) throw new ConflictException("Legacy items cannot be changed after the death trigger.");
+      if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.LEGACY_ITEMS_AFTER_DEATH);
       transaction.create(itemReference, {
         itemId: itemReference.id,
         ownerUid,
@@ -63,11 +63,11 @@ export class LegacyItemService {
     const itemReference = this.itemRef(ownerUid, itemId);
     await this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(itemReference);
-      if (!snapshot.exists || snapshot.data()?.itemType !== "LETTEROFWISHES") throw new NotFoundException("Letter of Wishes not found.");
+      if (!snapshot.exists || snapshot.data()?.itemType !== "LETTEROFWISHES") throw new NotFoundException(CLIENT_MESSAGES.LETTER_WISHES_NOT_FOUND);
       const current = snapshot.data() as Record<string, any>;
-      if (current.isDraft !== true) throw new ConflictException("Published Letters of Wishes cannot be edited.");
+      if (current.isDraft !== true) throw new ConflictException(CLIENT_MESSAGES.PUBLISHED_LETTER_WISHES_EDIT);
       const owner = await transaction.get(this.db.collection("users").doc(ownerUid));
-      if (owner.data()?.deceased === true) throw new ConflictException("Legacy items cannot be changed after the death trigger.");
+      if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.LEGACY_ITEMS_AFTER_DEATH);
       const title = dto.title ?? current.title;
       const recipientIds = dto.recipientIds ? [...new Set(dto.recipientIds)] : current.recipientIds as string[];
       await this.assertNoDuplicatePairs(transaction, ownerUid, title, recipientIds, itemId);
@@ -100,15 +100,15 @@ export class LegacyItemService {
   }
 
   async publishLetterOfWishes(ownerUid: string, itemId: string, acknowledged: boolean, version: string) {
-    if (!acknowledged || version !== LETTER_OF_WISHES_DISCLAIMER_VERSION) throw new ForbiddenException("You must acknowledge the current Letter of Wishes disclaimer before publishing.");
+    if (!acknowledged || version !== LETTER_OF_WISHES_DISCLAIMER_VERSION) throw new ForbiddenException(CLIENT_MESSAGES.LETTER_WISHES_ACK_REQUIRED);
     const itemReference = this.itemRef(ownerUid, itemId);
     await this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(itemReference);
-      if (!snapshot.exists || snapshot.data()?.itemType !== "LETTEROFWISHES") throw new NotFoundException("Letter of Wishes not found.");
+      if (!snapshot.exists || snapshot.data()?.itemType !== "LETTEROFWISHES") throw new NotFoundException(CLIENT_MESSAGES.LETTER_WISHES_NOT_FOUND);
       const item = snapshot.data() as Record<string, any>;
-      if (item.isDraft !== true) throw new ConflictException("Letter of Wishes is already published.");
+      if (item.isDraft !== true) throw new ConflictException(CLIENT_MESSAGES.LETTER_WISHES_ALREADY_PUBLISHED);
       const owner = await transaction.get(this.db.collection("users").doc(ownerUid));
-      if (owner.data()?.deceased === true) throw new ConflictException("Legacy items cannot be changed after the death trigger.");
+      if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.LEGACY_ITEMS_AFTER_DEATH);
       const now = Timestamp.now();
       transaction.update(itemReference, { isDraft: false, publishedAt: now, updatedAt: now, disclaimerVersion: version, acknowledgedAt: now });
       this.writeActivity(transaction, ownerUid, ownerUid, "letterOfWishesPublished", { itemId, recipientIds: item.recipientIds ?? [], disclaimerVersion: version });
@@ -121,9 +121,9 @@ export class LegacyItemService {
     const now = Timestamp.now();
     await this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(ref);
-      if (!snapshot.exists || snapshot.data()?.itemType !== "LETTEROFWISHES") throw new NotFoundException("Letter of Wishes not found.");
+      if (!snapshot.exists || snapshot.data()?.itemType !== "LETTEROFWISHES") throw new NotFoundException(CLIENT_MESSAGES.LETTER_WISHES_NOT_FOUND);
       const owner = await transaction.get(this.db.collection("users").doc(ownerUid));
-      if (owner.data()?.deceased === true) throw new ConflictException("Legacy items cannot be changed after the death trigger.");
+      if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.LEGACY_ITEMS_AFTER_DEATH);
       transaction.update(ref, { isHidden: true, updatedAt: now });
       this.writeActivity(transaction, ownerUid, ownerUid, "letterOfWishesHidden", { itemId });
     });
@@ -146,7 +146,7 @@ export class LegacyItemService {
   async getLetterOfWishes(requesterUid: string, ownerUid: string, itemId: string) {
     const ref = this.itemRef(ownerUid, itemId);
     const snapshot = await ref.get();
-    const unavailable = () => ({ accessGranted: false, message: "Letter not available.", ...this.disclaimer });
+    const unavailable = () => ({ accessGranted: false, message: CLIENT_MESSAGES.LETTER_NOT_AVAILABLE, ...this.disclaimer });
     if (!snapshot.exists) return unavailable();
     const item = snapshot.data() as Record<string, any>;
     if (item.itemType !== "LETTEROFWISHES") return unavailable();

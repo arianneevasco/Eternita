@@ -1,6 +1,7 @@
 import { FunctionCallingConfigMode, GoogleGenAI, type Content } from "@google/genai";
 import { Injectable } from "@nestjs/common";
 import { GEMINI_MODEL_ID } from "./gemini.config";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 import { AI_TOOL_DECLARATIONS, type AiToolExecution } from "./ai-tools.service";
 import type { PermittedEntry } from "./access-context";
 import {
@@ -79,7 +80,7 @@ export class GeminiService {
         if (calls.length === 0) {
           const extracted = extractGeminiResponse(response);
           return {
-            answer: permittedById.size > 0 ? extracted.answer : "I cannot answer because no permitted records are available.",
+            answer: permittedById.size > 0 ? extracted.answer : CLIENT_MESSAGES.NEUTRAL_AI_DENIAL,
             tokenUsage: extracted.tokenUsage,
             modelName: GEMINI_MODEL_ID,
             permittedEntries: [...permittedById.values()],
@@ -103,7 +104,7 @@ export class GeminiService {
             scannedCount = Math.max(scannedCount, execution.scannedCount);
             for (const entry of execution.permittedEntries) permittedById.set(entry.entryId, entry);
           } catch {
-            output = { error: "This operation is unavailable." };
+            output = { error: CLIENT_MESSAGES.OPERATION_UNAVAILABLE };
           }
           functionResponses.push({
             functionResponse: {

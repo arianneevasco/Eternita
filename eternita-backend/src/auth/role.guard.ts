@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { getDb } from "../config/firebase";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 import "reflect-metadata";
 
 export type AccountRole = "owner" | "recipient";
@@ -25,7 +26,7 @@ export class RoleGuard implements CanActivate {
     if (!request.uid) throw new ForbiddenException();
 
     const profile = await getDb().collection("users").doc(request.uid).get();
-    if (!profile.exists) throw new NotFoundException("Profile not found.");
+    if (!profile.exists) throw new NotFoundException(CLIENT_MESSAGES.PROFILE_NOT_FOUND);
 
     const role = profile.data()?.role;
     if (!requiredRoles.includes(role)) throw new ForbiddenException();

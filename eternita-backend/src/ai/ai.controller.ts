@@ -15,16 +15,17 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
 import { CHAIN_INTEGRITY, type ChainIntegrityVerifier } from "../diary/chain-integrity";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 const aiAskSchema = z.object({
-  ownerUid: z.string().trim().min(1, "ownerUid is required"),
-  question: z.string().trim().min(1, "question is required").max(4_000, "question is too long"),
-  promptCategory: z.string().trim().max(100, "promptCategory is too long").optional(),
+  ownerUid: z.string().trim().min(1, CLIENT_MESSAGES.AI_OWNER_UID_REQUIRED),
+  question: z.string().trim().min(1, CLIENT_MESSAGES.AI_QUESTION_REQUIRED).max(4_000, CLIENT_MESSAGES.AI_QUESTION_TOO_LONG),
+  promptCategory: z.string().trim().max(100, CLIENT_MESSAGES.AI_PROMPT_CATEGORY_TOO_LONG).optional(),
 }).strict();
 
 type AiAskBody = z.infer<typeof aiAskSchema>;
 
-const NEUTRAL_DENIAL = "I cannot answer because no permitted records are available.";
+const NEUTRAL_DENIAL = CLIENT_MESSAGES.NEUTRAL_AI_DENIAL;
 
 @Controller("ai")
 @UseGuards(AuthGuard)
@@ -154,7 +155,7 @@ export class AiController {
         status: "error",
         error: {
           code,
-          message: "The AI service could not complete the request.",
+          message: CLIENT_MESSAGES.AI_REQUEST_FAILED,
         },
         citations: [],
         selectedEntryIds: [],

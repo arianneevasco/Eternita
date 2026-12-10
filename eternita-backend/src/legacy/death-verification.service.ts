@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 export const DEATH_REPORT_POLL_INTERVAL_MS = 5_000;
 export const DEATH_REPORT_CLAIM_LEASE_MS = 30_000;
@@ -48,25 +49,25 @@ export class DeathVerificationService implements OnModuleInit, OnModuleDestroy {
 
   async submitDeathReport(ownerUid: string, submittedByUid: string) {
     if (ownerUid === submittedByUid) {
-      throw new ForbiddenException("The owner cannot submit a death report for themselves.");
+      throw new ForbiddenException(CLIENT_MESSAGES.DEATH_REPORT_SELF);
     }
 
     return this.db.runTransaction(async (transaction) => {
       const ownerReference = this.db.collection("users").doc(ownerUid);
       const ownerSnapshot = await transaction.get(ownerReference);
       if (ownerSnapshot.exists && ownerSnapshot.data()?.deceased === true) {
-        throw new ConflictException("This owner is already marked deceased.");
+        throw new ConflictException(CLIENT_MESSAGES.OWNER_ALREADY_DECEASED);
       }
 
       const grants = await transaction.get(ownerReference.collection("legacyRequests").where("requesterUid", "==", submittedByUid));
       const eligible = grants.docs.some((document) => ["active", "released"].includes(document.data().status));
       if (!eligible) {
-        throw new ForbiddenException("An active legacy grant is required to submit a death report.");
+        throw new ForbiddenException(CLIENT_MESSAGES.DEATH_REPORT_REQUIRES_GRANT);
       }
 
       const reports = await transaction.get(ownerReference.collection("deathReports").where("submittedByUid", "==", submittedByUid));
       if (reports.docs.some((document) => ["pending", "confirmed"].includes(document.data().status))) {
-        throw new ConflictException("An active death report already exists for this beneficiary.");
+        throw new ConflictException(CLIENT_MESSAGES.DEATH_REPORT_ALREADY_ACTIVE);
       }
 
       const reportReference = ownerReference.collection("deathReports").doc();
