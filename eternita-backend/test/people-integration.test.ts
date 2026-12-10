@@ -519,12 +519,21 @@ protocol recipient:
       .expect(400);
   });
 
-  it("rejects unknown owner targets before grant or entry access", async () => {
-    await request(app.getHttpServer())
+  it("returns the same neutral response for an unknown owner as for no grant", async () => {
+    await seedEntry("owner", unique("no-grant"));
+    await seedPolicy("owner");
+
+    const missing = await request(app.getHttpServer())
       .post("/ai/ask")
       .set("x-test-uid", "recipient")
       .send({ ownerUid: unique("missing-owner"), question: "question" })
-      .expect(404);
+      .expect(201);
+    const noGrant = await request(app.getHttpServer())
+      .post("/ai/ask")
+      .set("x-test-uid", "recipient")
+      .send({ ownerUid: "owner", question: "question" })
+      .expect(201);
+    expect(missing.body).toEqual(noGrant.body);
   });
 
   it("rejects unauthenticated AI requests", async () => {
