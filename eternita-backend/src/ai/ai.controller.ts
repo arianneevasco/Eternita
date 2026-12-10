@@ -59,7 +59,6 @@ export class AiController {
     try {
       const ownerSnapshot = await getDb().collection("users").doc(body.ownerUid).get();
       if (!ownerSnapshot.exists || ownerSnapshot.data()?.role !== "owner") {
-        request.res?.status(404);
         return this.denied(requesterUid, body, selectedEntries, modelName, startedAt, scanSize);
       }
       await this.chainIntegrity.assertFirestoreChainValid(body.ownerUid);

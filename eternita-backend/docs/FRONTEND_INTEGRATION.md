@@ -165,7 +165,7 @@ Example:
 {"title":"A memory","originalText":"The original diary entry.","journal":"Personal","entryDate":"2026-11-28","entryTime":"14:30","mood":4,"people":[],"tags":[],"isDraft":true}
 ```
 
-Success 201 returns an entry object with `entryId,ownerUid,title,originalText,journal,entryDate,entryTime,mood,people,tags,isFavorite,isDraft,finalText,isHidden,currentVersion,previousHash,entryHash,createdAt,updatedAt`; `releaseDate` is present if supplied. The writing mode is selected from the owner's active policy and is not an entry-create field. Published entries also have `publishedAt` and `sequence`.
+Success 201 returns an entry object with `entryId,ownerUid,title,originalText,journal,entryDate,entryTime,mood,people,tags,isFavorite,isDraft,finalText,isHidden,currentVersion,previousHash,entryHash,createdAt,updatedAt`; `releaseDate` is present if supplied. The owner's policy default writing mode is used when the request does not supply `writingMode`; a valid per-entry request value overrides that default. Published entries also have `publishedAt` and `sequence`.
 
 **`GET /entries`**: no body or query; success 200 is an array of `{entryId,...storedEntryFields}`, newest first.
 
