@@ -185,7 +185,7 @@ Other entry routes:
 
 ### Future messages
 
-`POST /entries/future-messages` creates a `LETTERENTRY` draft. Body fields are the ordinary entry fields (`title`, `originalText`, `journal`, `entryDate`, `entryTime`, `mood`, optional `people`, `tags`) plus required `recipientId` and optional date-only `releaseDate`. A missing release date means the message is never released. Creation is always a draft; publish separately. Duplicate title-recipient pairs return HTTP 409 with `{statusCode:409,code:"DUPLICATE_LETTER_TITLE_RECIPIENT",message}`.
+`POST /entries/future-messages` creates a `LETTERENTRY` draft. Body fields are the ordinary entry fields (`title`, `originalText`, `journal`, `entryDate`, `entryTime`, `mood`, optional `people`, `tags`, `writingMode`) plus required `recipientId` and optional date-only `releaseDate`. A missing release date means the message is never released. Creation is always a draft; publish separately. Duplicate title-recipient pairs return HTTP 409 with `{statusCode:409,code:"DUPLICATE_LETTER_TITLE_RECIPIENT",message}`.
 
 `GET /entries/future-messages` lists the authenticated owner's future messages. `PATCH /entries/future-messages/:entryId` edits a draft; `POST /entries/future-messages/:entryId/publish` publishes it into the existing append-only entry hash chain. Recipient reads use the existing `GET /entries/:entryId?ownerUid=<ownerUid>&access=<level>` route and policy-checked projection; the caller must be the stored recipient and have an active grant plus explicit policy allow. Hidden, draft, revoked, frozen-policy-denied, and not-yet-released messages remain unavailable.
 

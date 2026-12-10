@@ -149,7 +149,7 @@ jest.setTimeout(30_000);
     }
   });
 
-  it("uses the owner policy as the source of truth and falls back without a policy", async () => {
+  it("uses a per-entry writing mode when selected, otherwise the policy default, and falls back without a policy", async () => {
     const policyOwner = unique("owner-policy-mode");
     await getDb().collection("users").doc(policyOwner).collection("policies").doc("active")
       .set({ status: "active", createdAt: new Date(), compiledPolicy: { defaultMode: "lightfix" } });
@@ -163,12 +163,12 @@ jest.setTimeout(30_000);
     expect(policyDefault.body.writingMode).toBe("lightfix");
     expect(policyDefault.body.finalText).toBe("Maria visited baguio.");
 
-    const ignoredRequestMode = await request(app.getHttpServer()).post("/entries")
+    const perEntryMode = await request(app.getHttpServer()).post("/entries")
       .set("x-test-uid", policyOwner)
       .send({ ...entryBody(), originalText, writingMode: "review" })
       .expect(201);
-    expect(ignoredRequestMode.body.writingMode).toBe("lightfix");
-    expect(ignoredRequestMode.body.finalText).toBe("Maria visited baguio.");
+    expect(perEntryMode.body.writingMode).toBe("review");
+    expect(perEntryMode.body.finalText).toBe(originalText);
 
     const noPolicyOwner = unique("owner-no-policy");
     const fallback = await request(app.getHttpServer()).post("/entries")
