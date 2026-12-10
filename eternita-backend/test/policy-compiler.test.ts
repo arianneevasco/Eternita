@@ -105,6 +105,11 @@ test("compiled policy facts load and answer existence, summary, and full queries
       facts: result.facts.join("\n"),
       query: `access_allowed(maria, ${entry}, ${level}).`,
     })).resolves.toEqual({ allowed: true });
+
+    await expect(evaluatePolicy({
+      facts: result.facts.join("\n"),
+      query: `access_allowed(juan, ${entry}, ${level}).`,
+    })).resolves.toEqual({ allowed: false });
   }
 });
 

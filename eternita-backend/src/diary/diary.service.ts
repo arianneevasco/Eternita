@@ -62,6 +62,7 @@ export class DiaryService {
       const policy = await this.policyStorage?.getActivePolicy(ownerUid);
       return (policy as { compiledPolicy?: { defaultMode?: unknown } } | null)?.compiledPolicy?.defaultMode;
     });
+    // Use the owner's policy default only when this request does not provide a valid per-entry override.
     const writingMode = isWritingMode(dto.writingMode) ? dto.writingMode : policyDefault;
     const modeResult = getWritingModeStrategy(writingMode).apply(dto.originalText);
     const entryReference = this.db

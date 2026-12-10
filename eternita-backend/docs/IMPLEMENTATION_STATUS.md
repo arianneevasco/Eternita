@@ -186,7 +186,7 @@ Create schema (`POST /entries`) and edit schema (`PATCH /entries/:entryId`) use 
 | `people`, `tags` | optional | optional | array of `^[a-z][a-z0-9_]{0,30}$`, default `[]` on create |
 | `isFavorite` | optional | optional | boolean, default false; create service stores false |
 | `isDraft` | optional | optional | boolean, default true |
-| `writingMode` | optional | optional | `verbatim`, `lightfix`, `review`; default `verbatim` |
+| `writingMode` | optional | optional | `verbatim`, `lightfix`, `review`; the owner's policy default applies when omitted, and a per-entry request value overrides it (fallback `verbatim` when no policy default exists) |
 
 | Route | Request | Success response | Errors / storage / tests |
 |---|---|---|---|

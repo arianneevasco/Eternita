@@ -2,6 +2,7 @@ import { AccessDenied } from '../../src/common/access-denied';
 import { describe, expect, it, jest } from '@jest/globals';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import * as ts from 'typescript';
 jest.mock('@nestjs/common', () => ({
   ArgumentsHost: class {}, Catch: () => (target: unknown) => target,
   ExceptionFilter: class {}, HttpException: class extends Error {},
@@ -16,17 +17,50 @@ import { CLIENT_MESSAGES } from '../../src/config/error-messages.constants';
 describe('typed domain errors', () => {
   it('keeps literal HttpException messages out of source files', () => {
     const sourceRoot = join(process.cwd(), 'src');
-    const scan = (directory: string): string[] => readdirSync(directory, { withFileTypes: true })
-      .flatMap((entry) => {
-        const path = join(directory, entry.name);
-        if (entry.isDirectory()) return scan(path);
-        if (!entry.isFile() || !entry.name.endsWith('.ts') || path.endsWith(join('config', 'error-messages.constants.ts'))) return [];
-        const source = readFileSync(path, 'utf8');
-        return [...source.matchAll(/new\s+\w*(?:Http)?Exception\s*\(\s*(?:(['"`])|{[\s\S]{0,300}?\bmessage\s*:\s*(['"`]))/g)]
-          .map((match) => `${path}: ${match[0]}`);
-      });
+    // Allowlist only developer-facing exception text here; each entry must state why it is not user-facing.
+    const developerOnlyAllowlist: Array<{ file: string; line: number; reason: string }> = [];
+    const findings: Array<{ file: string; line: number; source: string }> = [];
+    const visitDirectory = (directory: string) => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const file = join(directory, entry.name);
+        if (entry.isDirectory()) {
+          visitDirectory(file);
+          continue;
+        }
+        if (!entry.isFile() || !entry.name.endsWith('.ts') || file.endsWith(join('config', 'error-messages.constants.ts'))) continue;
 
-    expect(scan(sourceRoot)).toEqual([]);
+        const text = readFileSync(file, 'utf8');
+        const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+        const inspect = (node: ts.Node) => {
+          if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && /Exception$/.test(node.expression.text)) {
+            const firstArgument = node.arguments?.[0];
+            let inlineMessage: ts.Node | undefined;
+            if (firstArgument && (ts.isStringLiteral(firstArgument) || ts.isNoSubstitutionTemplateLiteral(firstArgument))) {
+              inlineMessage = firstArgument;
+            } else if (firstArgument && ts.isObjectLiteralExpression(firstArgument)) {
+              inlineMessage = firstArgument.properties.find((property) =>
+                ts.isPropertyAssignment(property)
+                && ((ts.isIdentifier(property.name) && property.name.text === 'message')
+                  || (ts.isStringLiteral(property.name) && property.name.text === 'message'))
+                && (ts.isStringLiteral(property.initializer) || ts.isNoSubstitutionTemplateLiteral(property.initializer)),
+              );
+            }
+            if (inlineMessage) {
+              const { line } = sourceFile.getLineAndCharacterOfPosition(inlineMessage.getStart(sourceFile));
+              findings.push({ file, line: line + 1, source: inlineMessage.getText(sourceFile) });
+            }
+          }
+          ts.forEachChild(node, inspect);
+        };
+        inspect(sourceFile);
+      }
+    };
+    visitDirectory(sourceRoot);
+
+    const unexpected = findings.filter((finding) => !developerOnlyAllowlist.some((allowed) =>
+      allowed.file === finding.file && allowed.line === finding.line && Boolean(allowed.reason.trim()),
+    ));
+    expect(unexpected).toEqual([]);
   });
 
   it('maps each typed failure to a catalog message without protected content', () => {

@@ -10,7 +10,7 @@ The model does not receive an entry list at the beginning of a request. It recei
 
 ### `search_entries`
 
-Input: `{ query?: string, limit?: number, aboutAsker?: boolean }` (`limit` defaults to 20 and is bounded by 50). The search scans at most 500 visible, published candidates and applies the access filter before returning results. The query is evaluated only against the projection the asker may see. `aboutAsker` is a server-supported identity match which returns only policy-permitted entries.
+Input: `{ query?: string, limit?: number, aboutAsker?: boolean }` (`limit` defaults to 20; both the input schema and model declaration constrain it to 1–50). The search independently scans up to 500 visible, published candidates. Its returned `entries` array is capped by `limit`, but the permitted-entry count and scan-size metadata remain based on the complete filtered candidate set (up to 500), not the result cap. The query is evaluated only against the projection the asker may see. `aboutAsker` is a server-supported identity match which returns only policy-permitted entries.
 
 Output: `{ entries: PermittedEntry[] }`. An existence-level result contains only its entry ID, date, access level, and citation; summary-level results add title and summary; full-level results add content and the fields allowed for full access. Hidden, draft, unreleased, denied, and un-evaluable candidates are omitted.
 
@@ -18,13 +18,13 @@ Output: `{ entries: PermittedEntry[] }`. An existence-level result contains only
 
 Input: `{ entryId: string }`.
 
-Output: `{ entryId: string, accessLevel: "existence" | "summary" | "full" | "denied", citation?: string, entryDate?: string }`. A denial includes the requested `entryId` and `accessLevel: "denied"`. The tool calls `PolicyEvaluationService.evaluateAccess`, which evaluates the compiled policy through the Prolog evaluator. It tries full, then summary, then existence. This operation returns no entry body.
+Output: `{ entryId: string, accessLevel: "existence" | "summary" | "full" | "denied", citation?: string, entryDate?: string }`. Every denial is exactly `{ entryId, accessLevel: "denied" }`, including when the entry is absent, hidden, draft, unreleased, not granted, or denied by policy. The tool calls `PolicyEvaluationService.evaluateAccess`, which evaluates the compiled policy through the Prolog evaluator. It tries full, then summary, then existence. This operation returns no entry body.
 
 ### `get_entry`
 
 Input: `{ entryId: string }`.
 
-Output: `{ entryId, accessLevel, citation, entryDate?, title?, summary?, content? }`, projected to the strongest level allowed by a fresh access check. If the entry does not exist or access is not allowed, the result is `{ entryId, accessLevel: "denied" }`. It calls the diary viewer access gate after checking policy, so content is never returned on a denial or an authorization race.
+Output: `{ entryId, accessLevel, citation, entryDate?, title?, summary?, content? }`, projected to the strongest level allowed by a fresh access check. If the entry does not exist or access is not allowed, the result is exactly `{ entryId, accessLevel: "denied" }`. It calls the diary viewer access gate after checking policy, so content is never returned on a denial or an authorization race.
 
 ## Ask flow
 

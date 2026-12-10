@@ -66,7 +66,7 @@ export const AI_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       type: Type.OBJECT,
       properties: {
         query: { type: Type.STRING, description: "Optional search phrase. Search is restricted to fields the asker is permitted to see." },
-        limit: { type: Type.INTEGER, description: "Maximum number of permitted matches (1-50)." },
+        limit: { type: Type.INTEGER, minimum: 1, maximum: 50, description: "Maximum number of permitted matches (1-50)." },
         aboutAsker: { type: Type.BOOLEAN, description: "Use true only when asked whether the owner wrote about the authenticated asker." },
       },
     },
