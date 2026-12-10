@@ -164,7 +164,9 @@ export function compilePolicy(
           throw new Error(`Line ${statement.line}: unknown person "${recipient}" in custody transfer`);
         }
 
-        // Custody is a declaration, not an implicit permission grant.
+        // Custody is a declaration, not an implicit permission grant. The AST
+        // preserves statement.condition, but conditions are not enforced yet;
+        // this fact is currently unconditional.
         facts.push(`custody_transfer(${prologAtom(identityMap[recipient] ?? recipient)}).`);
 
         custodyDeclarations.push({

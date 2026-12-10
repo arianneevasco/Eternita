@@ -3,6 +3,7 @@ import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import { AppModule } from "./app.module";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { HttpExceptionFilter } from "./common/http-exception.filter";
+import { CLIENT_MESSAGES } from "./config/error-messages.constants";
 
 const LOCAL_EXPO_ORIGINS = ["http://localhost:8081", "http://localhost:19006"];
 
@@ -33,7 +34,7 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
       transform: true,
       exceptionFactory: (validationErrors) => new BadRequestException({
-        message: "Invalid request data",
+        message: CLIENT_MESSAGES.INVALID_REQUEST_DATA,
         errors: Object.fromEntries(validationErrors.map((error) => [
           error.property,
           Object.values(error.constraints ?? {}),

@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
-const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidDateOnly, "Invalid calendar date.");
+const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isValidDateOnly, CLIENT_MESSAGES.INVALID_CALENDAR_DATE);
 
 export const weeklySummarySchema = z.object({
   ownerUid: z.string().trim().min(1).max(128).optional(),

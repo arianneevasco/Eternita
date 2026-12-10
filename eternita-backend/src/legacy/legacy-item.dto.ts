@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const [year, month, day] = value.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-}, "Invalid calendar date.").optional();
+}, CLIENT_MESSAGES.INVALID_CALENDAR_DATE).optional();
 
 export const createLetterOfWishesSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -23,7 +24,7 @@ export const editLetterOfWishesSchema = z.object({
   recipientIds: z.array(z.string().min(1).max(128)).min(1).max(50).optional(),
   people: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,30}$/)).optional(),
   tags: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,30}$/)).optional(),
-}).refine((value) => Object.keys(value).length > 0, { message: "At least one field must be supplied." });
+}).refine((value) => Object.keys(value).length > 0, { message: CLIENT_MESSAGES.LETTER_WISHES_FIELD_REQUIRED });
 export type EditLetterOfWishesDto = z.infer<typeof editLetterOfWishesSchema>;
 
 export const publishLetterOfWishesSchema = z.object({

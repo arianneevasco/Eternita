@@ -4,6 +4,7 @@ import { getDb } from "../config/firebase";
 import { writeActivityInTransaction } from "../activity/activity.service";
 import { compilePolicy } from "./compiler";
 import { parsePolicy } from "./parser";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 @Injectable()
 export class PolicyStorageService {
@@ -47,7 +48,7 @@ export class PolicyStorageService {
       const ownerReference = db.collection("users").doc(ownerUid);
       const ownerSnapshot = await transaction.get(ownerReference);
       if (ownerSnapshot.data()?.deceased === true) {
-        throw new ConflictException("Policies cannot be changed after the death trigger.");
+        throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
       }
 
       const activePolicies = await transaction.get(
@@ -122,7 +123,7 @@ export class PolicyStorageService {
         throw new AmbiguousName(reference);
       }
       if (matches.size === 1) return [reference, matches.docs[0].id] as const;
-      throw new BadRequestException(`Unknown person "${reference}" referenced by policy.`);
+      throw new BadRequestException(CLIENT_MESSAGES.UNKNOWN_POLICY_PERSON(reference));
     }));
 
     return Object.fromEntries(resolved);
@@ -164,9 +165,9 @@ export class PolicyStorageService {
     await db.runTransaction(async (transaction) => {
       const owner = await transaction.get(ownerReference);
       const policy = await transaction.get(policyReference);
-      if (owner.data()?.deceased === true) throw new ConflictException("Policies cannot be changed after the death trigger.");
-      if (!policy.exists) throw new NotFoundException("Policy not found");
-      if (policy.data()?.status !== "active") throw new ConflictException("Only an active policy can be updated.");
+      if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
+      if (!policy.exists) throw new NotFoundException(CLIENT_MESSAGES.POLICY_NOT_FOUND);
+      if (policy.data()?.status !== "active") throw new ConflictException(CLIENT_MESSAGES.POLICY_NOT_ACTIVE);
       transaction.update(policyReference, { policyText, compiledFacts: compiled.facts, compiledPolicy: compiled, updatedAt: new Date() });
     });
     return { policyId, ownerUid, policyText, compiledFacts: compiled.facts, status: "active" };
@@ -179,8 +180,8 @@ export class PolicyStorageService {
     await db.runTransaction(async (transaction) => {
       const owner = await transaction.get(ownerReference);
       const policy = await transaction.get(policyReference);
-      if (owner.data()?.deceased === true) throw new ConflictException("Policies cannot be changed after the death trigger.");
-      if (!policy.exists) throw new NotFoundException("Policy not found");
+      if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
+      if (!policy.exists) throw new NotFoundException(CLIENT_MESSAGES.POLICY_NOT_FOUND);
       transaction.delete(policyReference);
     });
     return { policyId, deleted: true };
@@ -215,8 +216,8 @@ export class PolicyStorageService {
       const ownerReference = db.collection("users").doc(ownerUid);
       const owner = await transaction.get(ownerReference);
       const snapshot = await transaction.get(policyReference);
-      if (owner.data()?.deceased === true) throw new ConflictException("Policies cannot be changed after the death trigger.");
-      if (!snapshot.exists) throw new NotFoundException("Policy not found");
+      if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
+      if (!snapshot.exists) throw new NotFoundException(CLIENT_MESSAGES.POLICY_NOT_FOUND);
       const now = new Date();
       transaction.update(policyReference, {
         status: "frozen",

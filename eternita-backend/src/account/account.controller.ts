@@ -19,6 +19,7 @@ import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
 import { getDeathReportState } from "./trigger-state";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 import { writeActivityInTransaction } from "../activity/activity.service";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -37,7 +38,7 @@ export class AccountController {
   async deathTriggerStatus(@Req() request: any) {
     const db = getDb();
     const snapshot = await db.collection("users").doc(request.uid).get();
-    if (!snapshot.exists) throw new NotFoundException("Profile not found.");
+    if (!snapshot.exists) throw new NotFoundException(CLIENT_MESSAGES.PROFILE_NOT_FOUND);
     const profile = snapshot.data() ?? {};
     const confirmedAt = profile.deathConfirmedAt;
     const triggerDate = confirmedAt && typeof confirmedAt.toDate === "function"
@@ -97,10 +98,10 @@ export class AccountController {
     } catch (error) {
       const code = (error as { code?: string })?.code;
       if (code === "auth/email-already-exists") {
-        throw new ConflictException("An account with this email already exists.");
+        throw new ConflictException(CLIENT_MESSAGES.EMAIL_ALREADY_EXISTS);
       }
       if (code === "auth/invalid-email" || code === "auth/weak-password") {
-        throw new BadRequestException("The email or password is invalid.");
+        throw new BadRequestException(CLIENT_MESSAGES.INVALID_CREDENTIALS);
       }
       throw error;
     }
@@ -217,13 +218,13 @@ export class AccountController {
     const userRef = db.collection("users").doc(request.uid);
     const snapshot = await userRef.get();
 
-    if (!snapshot.exists) throw new NotFoundException("Profile not found.");
+    if (!snapshot.exists) throw new NotFoundException(CLIENT_MESSAGES.PROFILE_NOT_FOUND);
     const profile = snapshot.data() as Record<string, any>;
     if (profile.role !== "owner") {
-      throw new ForbiddenException("Only owners can update owner profile settings.");
+      throw new ForbiddenException(CLIENT_MESSAGES.OWNER_PROFILE_ONLY);
     }
     if (body.displayName === undefined && body.reminderTime === undefined && body.autoLockMinutes === undefined) {
-      throw new BadRequestException({ message: "Invalid request data", errors: { body: ["At least one field is required"] } });
+      throw new BadRequestException({ message: CLIENT_MESSAGES.INVALID_REQUEST, errors: { body: [CLIENT_MESSAGES.FIELD_REQUIRED] } });
     }
 
     const settings = {
@@ -239,7 +240,7 @@ export class AccountController {
     const now = new Date();
     await db.runTransaction(async (transaction) => {
       const current = await transaction.get(userRef);
-      if (!current.exists) throw new NotFoundException("Profile not found.");
+      if (!current.exists) throw new NotFoundException(CLIENT_MESSAGES.PROFILE_NOT_FOUND);
       transaction.update(userRef, {
         ...(body.displayName !== undefined ? { name: body.displayName } : {}),
         settings,

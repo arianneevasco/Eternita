@@ -12,13 +12,14 @@ import { selectMonthlyEntries } from "./memory-summary-selection";
 import { getManilaMonthPeriod, getManilaWeekPeriod, type SummaryPeriod } from "./memory-summary-period";
 import { Inject } from "@nestjs/common";
 import { CHAIN_INTEGRITY, type ChainIntegrityVerifier } from "../diary/chain-integrity";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 export { getManilaMonthPeriod, getManilaWeekPeriod } from "./memory-summary-period";
 export { selectMonthlyEntries } from "./memory-summary-selection";
 
 export const SUMMARY_CANDIDATE_LIMIT = AI_ENTRY_SCAN_LIMIT;
-const NOTHING_TO_SUMMARIZE = "Nothing to summarize.";
-const SUMMARY_ERROR = "I cannot summarize this request right now.";
+const NOTHING_TO_SUMMARIZE = CLIENT_MESSAGES.NOTHING_TO_SUMMARIZE;
+const SUMMARY_ERROR = CLIENT_MESSAGES.SUMMARY_REQUEST_FAILED;
 
 @Injectable()
 export class MemorySummaryService {
@@ -92,7 +93,7 @@ export class MemorySummaryService {
       return {
         summary: SUMMARY_ERROR,
         status: "error" as const,
-        error: { code: "AI_BACKEND_ERROR", message: "The AI service could not complete the request." },
+        error: { code: "AI_BACKEND_ERROR", message: CLIENT_MESSAGES.AI_REQUEST_FAILED },
         citations: [],
         period,
       };

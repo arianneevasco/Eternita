@@ -255,6 +255,22 @@ jest.setTimeout(30_000);
       .set("x-test-uid", owner).expect(200);
   });
 
+  it("refuses recipients on policy update and delete", async () => {
+    const owner = uid("owner-policy-role");
+    const recipient = uid("recipient-policy-role");
+    await seedOwner(owner);
+    await getDb().collection("users").doc(recipient).set({ uid: recipient, role: "recipient", handle: uid("handle") });
+    const policyId = await seedPolicy(owner);
+
+    await request(app.getHttpServer()).patch(`/policies/${policyId}`)
+      .set("x-test-uid", recipient)
+      .send({ policyText: "protocol recipient:\n  may read summary of entries tagged family" })
+      .expect(403);
+    await request(app.getHttpServer()).delete(`/policies/${policyId}`)
+      .set("x-test-uid", recipient)
+      .expect(403);
+  });
+
   it("recovers a due report with a fresh worker instance after a simulated restart", async () => {
     const due = await submitDueReport();
     const restartedWorker = new DeathVerificationServiceClass(getDb());

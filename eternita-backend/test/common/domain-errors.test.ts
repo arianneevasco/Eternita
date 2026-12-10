@@ -1,5 +1,7 @@
 import { AccessDenied } from '../../src/common/access-denied';
 import { describe, expect, it, jest } from '@jest/globals';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 jest.mock('@nestjs/common', () => ({
   ArgumentsHost: class {}, Catch: () => (target: unknown) => target,
   ExceptionFilter: class {}, HttpException: class extends Error {},
@@ -12,6 +14,21 @@ import { HttpExceptionFilter } from '../../src/common/http-exception.filter';
 import { CLIENT_MESSAGES } from '../../src/config/error-messages.constants';
 
 describe('typed domain errors', () => {
+  it('keeps literal HttpException messages out of source files', () => {
+    const sourceRoot = join(process.cwd(), 'src');
+    const scan = (directory: string): string[] => readdirSync(directory, { withFileTypes: true })
+      .flatMap((entry) => {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) return scan(path);
+        if (!entry.isFile() || !entry.name.endsWith('.ts') || path.endsWith(join('config', 'error-messages.constants.ts'))) return [];
+        const source = readFileSync(path, 'utf8');
+        return [...source.matchAll(/new\s+\w*(?:Http)?Exception\s*\(\s*(?:(['"`])|{[\s\S]{0,300}?\bmessage\s*:\s*(['"`]))/g)]
+          .map((match) => `${path}: ${match[0]}`);
+      });
+
+    expect(scan(sourceRoot)).toEqual([]);
+  });
+
   it('maps each typed failure to a catalog message without protected content', () => {
     const filter = new HttpExceptionFilter();
     const cases = [

@@ -47,13 +47,13 @@ export class DiaryService {
 
   async editFutureMessage(ownerUid: string, entryId: string, dto: EditFutureMessageDto) {
     const entry = await this.getEntry(ownerUid, entryId);
-    if (!entry || entry.entryType !== "LETTERENTRY") throw new NotFoundException("Future message not found.");
+    if (!entry || entry.entryType !== "LETTERENTRY") throw new NotFoundException(CLIENT_MESSAGES.FUTURE_MESSAGE_NOT_FOUND);
     return this.editEntry(ownerUid, ownerUid, entryId, dto as EditEntryDto);
   }
 
   async publishFutureMessage(ownerUid: string, entryId: string) {
     const entry = await this.getEntry(ownerUid, entryId);
-    if (!entry || entry.entryType !== "LETTERENTRY") throw new NotFoundException("Future message not found.");
+    if (!entry || entry.entryType !== "LETTERENTRY") throw new NotFoundException(CLIENT_MESSAGES.FUTURE_MESSAGE_NOT_FOUND);
     return this.publishDraft(ownerUid, ownerUid, entryId);
   }
 
@@ -322,7 +322,7 @@ export class DiaryService {
 
   async editEntry(requesterUid: string, ownerUid: string, entryId: string, dto: EditEntryDto) {
     if (requesterUid !== ownerUid) {
-      throw new ForbiddenException("Only the owner can edit an entry.");
+      throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_EDIT_ENTRY);
     }
     const entryReference = this.db
       .collection("users")
@@ -340,12 +340,12 @@ export class DiaryService {
     return this.db.runTransaction(async (transaction) => {
       const entrySnapshot = await transaction.get(entryReference);
       if (!entrySnapshot.exists) {
-        throw new ForbiddenException("Only the owner can edit an entry.");
+        throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_EDIT_ENTRY);
       }
 
       const currentEntry = entrySnapshot.data() as Record<string, any>;
       if (currentEntry.isDraft !== true) {
-        throw new ConflictException("Published entries cannot be edited because that would invalidate the hash chain.");
+        throw new ConflictException(CLIENT_MESSAGES.PUBLISHED_ENTRY_EDIT);
       }
 
       const originalText = dto.originalText ?? currentEntry.originalText;
@@ -401,7 +401,7 @@ export class DiaryService {
 
   async setFavorite(requesterUid: string, ownerUid: string, entryId: string, isFavorite: boolean) {
     if (requesterUid !== ownerUid) {
-      throw new ForbiddenException("Only the owner can favorite an entry.");
+      throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_FAVORITE);
     }
     const entryReference = this.db
       .collection("users")
@@ -410,7 +410,7 @@ export class DiaryService {
       .doc(entryId);
     await this.db.runTransaction(async (transaction) => {
       const entrySnapshot = await transaction.get(entryReference);
-      if (!entrySnapshot.exists) throw new ForbiddenException("Only the owner can favorite an entry.");
+      if (!entrySnapshot.exists) throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_FAVORITE);
       const now = new Date();
       transaction.update(entryReference, { isFavorite, updatedAt: now });
       writeActivityInTransaction(transaction, ownerUid, requesterUid, {
@@ -422,7 +422,7 @@ export class DiaryService {
 
   async hideEntry(requesterUid: string, ownerUid: string, entryId: string) {
     if (requesterUid !== ownerUid) {
-      throw new ForbiddenException("Only the owner can hide an entry.");
+      throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_HIDE);
     }
     const entryReference = this.db
       .collection("users")
@@ -431,7 +431,7 @@ export class DiaryService {
       .doc(entryId);
     await this.db.runTransaction(async (transaction) => {
       const entrySnapshot = await transaction.get(entryReference);
-      if (!entrySnapshot.exists) throw new ForbiddenException("Only the owner can hide an entry.");
+      if (!entrySnapshot.exists) throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_HIDE);
       const entry = entrySnapshot.data() as Record<string, any>;
       const now = new Date();
       transaction.update(entryReference, { isHidden: true, updatedAt: now });
@@ -465,7 +465,7 @@ export class DiaryService {
 
   async publishDraft(requesterUid: string, ownerUid: string, entryId: string) {
     if (requesterUid !== ownerUid) {
-      throw new ForbiddenException("Only the owner can publish an entry.");
+      throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_PUBLISH);
     }
     const entryReference = this.db
       .collection("users")
@@ -488,13 +488,13 @@ export class DiaryService {
         const lastEntriesSnapshot = await transaction.get(publishedEntries);
 
         if (!entrySnapshot.exists) {
-          throw new ForbiddenException("Only the owner can publish an entry.");
+          throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_PUBLISH);
         }
 
         const entry = entrySnapshot.data() as Record<string, any>;
 
         if (entry.ownerUid !== ownerUid) {
-          throw new ForbiddenException("Only the owner can publish an entry.");
+          throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_PUBLISH);
         }
         if (entry.isDraft !== true) {
           throw this.alreadyPublishedConflict();

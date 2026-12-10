@@ -3,7 +3,7 @@ import { AuthGuard } from "../auth/auth.guard";
 import { PolicyStorageService } from "./policy-storage.service";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { z } from "zod";
-import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiForbiddenResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
 
 const createPolicySchema = z.object({
@@ -40,6 +40,11 @@ export class PolicyController {
 
   @Patch(":policyId")
   @RequireRoles("owner")
+  @ApiOperation({ summary: "Update an active owner policy" })
+  @ApiBody({ schema: { type: "object", required: ["policyText"], properties: { policyText: { type: "string", minLength: 1, maxLength: 100000 } } } })
+  @ApiOkResponse({ description: "Updated policy and compiled facts" })
+  @ApiForbiddenResponse({ description: "Only owners may update policies" })
+  @ApiNotFoundResponse({ description: "Policy not found" })
   async updatePolicy(@Req() request: any, @Param("policyId") policyId: string,
     @Body(new ZodValidationPipe(createPolicySchema)) body: { policyText: string }) {
     return this.policyStorage.updatePolicy(request.uid, policyId, body.policyText);
@@ -47,6 +52,10 @@ export class PolicyController {
 
   @Delete(":policyId")
   @RequireRoles("owner")
+  @ApiOperation({ summary: "Delete an owner policy" })
+  @ApiOkResponse({ description: "Policy deleted" })
+  @ApiForbiddenResponse({ description: "Only owners may delete policies" })
+  @ApiNotFoundResponse({ description: "Policy not found" })
   async deletePolicy(@Req() request: any, @Param("policyId") policyId: string) {
     return this.policyStorage.deletePolicy(request.uid, policyId);
   }
