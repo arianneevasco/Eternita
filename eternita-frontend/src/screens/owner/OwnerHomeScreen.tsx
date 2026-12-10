@@ -78,28 +78,11 @@ const FEELINGS: { label: Feeling; glyph: string; mood: number }[] = [
   { label: "Pride", glyph: "❂", mood: 5 },
   { label: "Peace", glyph: "☾", mood: 3 },
 ];
-const WRITING_MODES: {
-  label: WritingModeOption;
-  value: WritingMode;
-  description: string;
-}[] = [
-  {
-    label: "Real Life",
-    value: "lightfix",
-    description: "Writing help is a preview; your original stays unchanged.",
-  },
-  {
-    label: "Stay as it is",
-    value: "verbatim",
-    description: "Saved exactly as you wrote or said it.",
-  },
-  {
-    label: "Review",
-    value: "review",
-    description: "Suggestions are not generated in this preview.",
-  },
+const WRITING_MODES: { label: WritingModeOption; value: WritingMode; description: string }[] = [
+  { label: "Real Life", value: "lightfix", description: "Writing help is a preview; your original stays unchanged." },
+  { label: "Stay as it is", value: "verbatim", description: "Saved exactly as you wrote or said it." },
+  { label: "Review", value: "review", description: "Suggestions are not generated in this preview." },
 ];
-
 const BOTTOM_TABS: { key: BottomTab; label: string; glyph: string }[] = [
   { key: "Diary", label: "Diary", glyph: "▭" },
   { key: "Write", label: "Write", glyph: "✎" },
@@ -218,8 +201,8 @@ export function OwnerHomeScreen({
       entryDate,
       entryTime: getLocalTime(),
       mood: feeling.mood,
-      tags: normalizeEntryTags(entryTags),
       writingMode: mode.value,
+      tags: normalizeEntryTags(entryTags),
       isDraft: true,
     };
 
@@ -480,39 +463,16 @@ export function OwnerHomeScreen({
                   {WRITING_MODES.map((mode) => {
                     const selected = selectedMode === mode.label;
                     return (
-                      <Pressable
-                        key={mode.label}
-                        onPress={() => setSelectedMode(mode.label)}
-                        style={[
-                          styles.modeOption,
-                          selected && styles.modeSelected,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                      >
-                        <Text
-                          style={[
-                            styles.modeText,
-                            selected && styles.modeTextSelected,
-                          ]}
-                        >
-                          {mode.label}
-                        </Text>
+                      <Pressable key={mode.label} onPress={() => setSelectedMode(mode.label)}
+                        style={[styles.modeOption, selected && styles.modeSelected]}
+                        accessibilityRole="button" accessibilityState={{ selected }}>
+                        <Text style={[styles.modeText, selected && styles.modeTextSelected]}>{mode.label}</Text>
                       </Pressable>
                     );
                   })}
                 </View>
-                <Text
-                  style={[
-                    styles.modeDescription,
-                    isDesktop && styles.desktopModeDescription,
-                  ]}
-                >
-                  {
-                    WRITING_MODES.find(
-                      (mode) => mode.label === selectedMode
-                    )?.description
-                  }
+                <Text style={[styles.modeDescription, isDesktop && styles.desktopModeDescription]}>
+                  {WRITING_MODES.find((mode) => mode.label === selectedMode)?.description}
                 </Text>
               </View>
 
@@ -1147,42 +1107,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.inkBrown,
   },
-  modeSelector: {
-    flexDirection: "row",
-    borderWidth: 1.3,
-    borderColor: COLORS.chipBorder,
-    borderRadius: 8,
-    overflow: "hidden",
-  },
-  modeOption: {
-    flex: 1,
-    minHeight: 32,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
-    backgroundColor: "#E8A868",
-  },
-  modeSelected: {
-    backgroundColor: COLORS.activeBrown,
-  },
-  modeText: {
-    fontFamily: "Georgia",
-    fontSize: 12,
-    color: COLORS.inkBrown,
-    textAlign: "center",
-  },
-  modeTextSelected: {
-    color: "#FFF7EA",
-  },
-  modeDescription: {
-    fontFamily: "Georgia",
-    fontSize: 11,
-    color: COLORS.inkMuted,
-  },
-  desktopModeDescription: {
-    fontSize: 10,
-    lineHeight: 12,
-  },
+  modeSelector: { flexDirection: "row", borderWidth: 1.3, borderColor: COLORS.chipBorder, borderRadius: 8, overflow: "hidden" },
+  modeOption: { flex: 1, minHeight: 32, alignItems: "center", justifyContent: "center", paddingHorizontal: 4, backgroundColor: "#E8A868" },
+  modeSelected: { backgroundColor: COLORS.activeBrown },
+  modeText: { fontFamily: "Georgia", fontSize: 12, color: COLORS.inkBrown, textAlign: "center" },
+  modeTextSelected: { color: "#FFF7EA" },
+  modeDescription: { fontFamily: "Georgia", fontSize: 11, color: COLORS.inkMuted },
+  desktopModeDescription: { fontSize: 10, lineHeight: 12 },
   entryInput: {
     minHeight: 140,
     borderWidth: 1.4,

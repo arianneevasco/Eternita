@@ -17,7 +17,7 @@ export interface EntryContent {
   tags: string[];
   isFavorite: boolean;
   isDraft: boolean;
-  writingMode: WritingMode;
+  writingMode?: WritingMode;
 }
 
 export type CreateEntryInput = Pick<
@@ -41,6 +41,7 @@ export type EditEntryInput = Partial<EntryContent>;
 export interface DiaryEntry extends EntryContent {
   id: string;
   entryId?: string;
+  writingMode?: WritingMode;
   finalText: string;
   isHidden: boolean;
   currentVersion: number;
