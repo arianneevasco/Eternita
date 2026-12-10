@@ -29,6 +29,24 @@ const sessionStartedSchema = z.object({ sessionId: z.string().uuid() }).strict()
 @Controller("auth")
 @ApiTags("Authentication and profile")
 export class AccountController {
+  @Get("death-trigger")
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Get the authenticated owner's death trigger status" })
+  @RequireRoles("owner")
+  @UseGuards(AuthGuard)
+  async deathTriggerStatus(@Req() request: any) {
+    const db = getDb();
+    const snapshot = await db.collection("users").doc(request.uid).get();
+    if (!snapshot.exists) throw new NotFoundException("Profile not found.");
+    const profile = snapshot.data() ?? {};
+    const confirmedAt = profile.deathConfirmedAt;
+    const triggerDate = confirmedAt && typeof confirmedAt.toDate === "function"
+      ? confirmedAt.toDate().toISOString()
+      : confirmedAt instanceof Date ? confirmedAt.toISOString() : null;
+    const state = await getDeathReportState(db, request.uid, profile.deceased === true);
+    return { state: state.deathReportState, triggerDate, confirmAfter: state.confirmAfter };
+  }
+
   @Post("session-started")
   @UseGuards(AuthGuard)
   @ApiBearerAuth()

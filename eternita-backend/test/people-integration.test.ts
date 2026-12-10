@@ -661,6 +661,7 @@ protocol recipient:
     expect(geminiCalls).toHaveLength(0);
     const logs = await getDb().collection("users").doc(ownerUid).collection("aiUseLogs").get();
     expect(logs.docs.some((doc) => doc.data().scanSize === 500)).toBe(true);
+    expect(logs.docs.some((doc) => doc.data().permittedEntryCount === 500)).toBe(true);
   });
 
   it("returns count-only results for permitted entries matching the asker's profile identity", async () => {

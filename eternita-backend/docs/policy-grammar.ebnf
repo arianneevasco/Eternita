@@ -56,10 +56,11 @@ Statement = SeeStatement | ReleaseStatement | CustodyStatement | ModeStatement ;
 
 (* see() *)
 SeeStatement = "may", [ "not" ], AccessVerb, InformationKind,
-               "of", "entries", TopicCondition, Name ;
+               "of", "entries", TopicCondition, TopicValue ;
 AccessVerb = "see" | "read" ;
 InformationKind = "existence" | "summary" | "full" ;
 TopicCondition = "mentioning" | "tagged" ;
+TopicValue = Name | StringToken ;
 (* Exact lexer/parser note: `not` is NOT in the lexer's Keyword set. The parser
    checks only peek().value === "not" here (without checking token type), so a
    NAME token `not` is accepted, as is any other token whose value is exactly
@@ -74,7 +75,7 @@ TopicCondition = "mentioning" | "tagged" ;
    a valid Identifier. In the actual parser, that recipient is then checked by
    name() and must equal this protocol's Name exactly. *)
 ReleaseStatement = "release", "letter", ReleaseTitle,
-                   "to", Name, "when", "date", Date ;
+                   "to", Name, "when", "date", [ ">=" ], Date ;
 ReleaseTitle = ReleaseTitleToken, { ReleaseTitleToken } ;
 ReleaseTitleToken = any token other than EOF, selected so that it does not
                     begin the delimiter sequence "to", WordToken, "when" ;
@@ -90,11 +91,12 @@ WordToken = KeywordToken | NameToken ;
    the title. *)
 
 (* custody() *)
-CustodyStatement = "transfer", "custody", "to", Name ;
+CustodyStatement = "transfer", "custody", "to", Name,
+                   [ "if", "trustee", "unavailable", "for", NumberToken, "days" ] ;
 
 (* mode() *)
-ModeStatement = "default", "writing", "mode", WritingMode ;
-WritingMode = "verbatim" | "lightfix" | "review" ;
+ModeStatement = "default", "writing", "mode", [ ":" ], WritingMode ;
+WritingMode = "verbatim" | "lightfix" | "light_fix" | "review" ;
 
 (* name() and shared parser predicates. `expectWord(x)` accepts only a
    KEYWORD-or-NAME token whose value equals x exactly; `expectColon()` accepts

@@ -22,7 +22,7 @@ export interface AiToolContext {
 
 export const searchEntriesInputSchema = z.object({
   query: z.string().trim().max(500).optional(),
-  limit: z.number().int().min(1).max(500).optional(),
+  limit: z.number().int().min(1).max(50).optional(),
   aboutAsker: z.boolean().optional(),
 }).strict();
 export type SearchEntriesInput = z.infer<typeof searchEntriesInputSchema>;
@@ -54,6 +54,8 @@ export interface AiToolExecution {
   /** Internal only: used for citations/logging and never sent as tool metadata. */
   permittedEntries: PermittedEntry[];
   scannedCount: number;
+  /** Total permitted matches before the model-facing result limit is applied. */
+  permittedEntryCount?: number;
 }
 
 export const AI_TOOL_DECLARATIONS: FunctionDeclaration[] = [
@@ -64,7 +66,7 @@ export const AI_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       type: Type.OBJECT,
       properties: {
         query: { type: Type.STRING, description: "Optional search phrase. Search is restricted to fields the asker is permitted to see." },
-        limit: { type: Type.INTEGER, description: "Maximum number of permitted matches (1-500)." },
+        limit: { type: Type.INTEGER, description: "Maximum number of permitted matches (1-50)." },
         aboutAsker: { type: Type.BOOLEAN, description: "Use true only when asked whether the owner wrote about the authenticated asker." },
       },
     },
@@ -153,7 +155,7 @@ export class AiToolsService {
     await this.chainIntegrity.assertFirestoreChainValid(context.ownerUid);
     const grant = await this.getGrant(context);
     if (context.requesterUid !== context.ownerUid && !grant.active) {
-      return { output: { entries: [] }, permittedEntries: [], scannedCount: 0 };
+      return { output: { entries: [] }, permittedEntries: [], scannedCount: 0, permittedEntryCount: 0 };
     }
 
     const snapshot = await getDb().collection("users").doc(context.ownerUid).collection("entries")
@@ -189,15 +191,21 @@ export class AiToolsService {
       }
     }
 
-    permitted = permitted.slice(0, input.limit ?? 20);
-    return { output: { entries: permitted }, permittedEntries: permitted, scannedCount: snapshot.size };
+    const permittedEntryCount = permitted.length;
+    const returnedEntries = permitted.slice(0, input.limit ?? 20);
+    return {
+      output: { entries: returnedEntries },
+      permittedEntries: returnedEntries,
+      scannedCount: snapshot.size,
+      permittedEntryCount,
+    };
   }
 
   private async checkAccessTool(context: AiToolContext, input: CheckAccessInput): Promise<AiToolExecution> {
     const result = await this.checkAccess(context, input.entryId);
     const { permittedEntry: _internal, ...output } = result;
     return {
-      output: result.accessLevel === "denied" ? { accessLevel: "denied" } : output,
+      output: result.accessLevel === "denied" ? { entryId: input.entryId, accessLevel: "denied" } : output,
       permittedEntries: [],
       scannedCount: 0,
     };
@@ -206,7 +214,7 @@ export class AiToolsService {
   private async getEntryTool(context: AiToolContext, input: GetEntryInput): Promise<AiToolExecution> {
     const checked = await this.checkAccess(context, input.entryId);
     if (checked.accessLevel === "denied") {
-      return { output: { accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
+      return { output: { entryId: input.entryId, accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
     }
 
     try {
@@ -214,7 +222,7 @@ export class AiToolsService {
         context.requesterUid, context.ownerUid, input.entryId, checked.accessLevel,
       );
       if (projection.accessGranted !== true) {
-        return { output: { accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
+        return { output: { entryId: input.entryId, accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
       }
       const permittedEntry = checked.permittedEntry!;
       const result: ToolEntry = {
@@ -229,7 +237,7 @@ export class AiToolsService {
       return { output: result as unknown as Record<string, unknown>, permittedEntries: [permittedEntry], scannedCount: 1 };
     } catch (error) {
       if (error instanceof AccessDenied) {
-        return { output: { accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
+        return { output: { entryId: input.entryId, accessLevel: "denied" }, permittedEntries: [], scannedCount: 0 };
       }
       throw error;
     }

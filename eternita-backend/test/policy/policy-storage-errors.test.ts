@@ -33,6 +33,9 @@ const parse: any = parsePolicy;
 beforeEach(() => {
   mockQ.get.mockReset();
   mockQ.update.mockReset();
+  mockTx.get.mockReset();
+  mockTx.update.mockReset();
+  mockTx.create.mockReset();
   parse.mockReset();
 });
 
@@ -62,14 +65,18 @@ describe("policy lookups", () => {
 
 describe("freezePolicy", () => {
   it("throws NotFound for a missing policy", async () => {
-    mockTx.get.mockResolvedValue({ exists: false });
+    mockTx.get
+      .mockResolvedValueOnce({ data: () => ({ deceased: false }) })
+      .mockResolvedValueOnce({ exists: false });
     await expect(new PolicyStorageService().freezePolicy("alice", "p1"))
       .rejects.toBeInstanceOf(NotFoundException);
     expect(mockQ.update).not.toHaveBeenCalled();
   });
 
   it("freezes an existing policy", async () => {
-    mockTx.get.mockResolvedValue({ exists: true });
+    mockTx.get
+      .mockResolvedValueOnce({ data: () => ({ deceased: false }) })
+      .mockResolvedValueOnce({ exists: true });
     expect(await new PolicyStorageService().freezePolicy("alice", "p1"))
       .toEqual({ policyId: "p1", status: "frozen" });
     expect(mockTx.update.mock.calls[0][1].status).toBe("frozen");

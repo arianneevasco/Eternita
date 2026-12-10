@@ -2,5 +2,14 @@ export const CLIENT_MESSAGES = {
   ACCESS_DENIED: 'This entry is not available.',
   AMBIGUOUS_NAME_OWNER: 'This name matches more than one person. Please clarify.',
   POLICY_SYNTAX_OWNER: 'The policy could not be processed. Please check its format.',
-  TAMPER_DETECTED: "This entry is not available."
+  TAMPER_DETECTED: "This entry is not available.",
+  INVALID_REQUEST: "Invalid request data",
+  UNAUTHORIZED: "Missing, invalid, or expired Firebase ID token.",
+  FORBIDDEN: "You are not authorized to perform this action.",
+  NOT_FOUND: "The requested resource was not found.",
+  CONFLICT: "The request conflicts with the current resource state.",
+  INTERNAL_ERROR: "Internal server error.",
+  INVALID_CREDENTIALS: "The email or password is invalid.",
+  DUPLICATE_LETTER: "A letter with this title is already assigned to this recipient.",
+  ENTRY_ALREADY_PUBLISHED: "This entry has already been published.",
 } as const;

@@ -18,7 +18,7 @@ Output: `{ entries: PermittedEntry[] }`. An existence-level result contains only
 
 Input: `{ entryId: string }`.
 
-Output: `{ entryId: string, accessLevel: "existence" | "summary" | "full" | "denied", citation?: string, entryDate?: string }`. The tool calls `PolicyEvaluationService.evaluateAccess`, which evaluates the compiled policy through the Prolog evaluator. It tries full, then summary, then existence. This operation returns no entry body.
+Output: `{ entryId: string, accessLevel: "existence" | "summary" | "full" | "denied", citation?: string, entryDate?: string }`. A denial includes the requested `entryId` and `accessLevel: "denied"`. The tool calls `PolicyEvaluationService.evaluateAccess`, which evaluates the compiled policy through the Prolog evaluator. It tries full, then summary, then existence. This operation returns no entry body.
 
 ### `get_entry`
 

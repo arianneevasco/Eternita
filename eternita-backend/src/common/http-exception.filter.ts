@@ -85,9 +85,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       return {
         statusCode: status,
         code: "VALIDATION_ERROR",
-        message: suppliedMessage === "The email or password is invalid."
+        message: suppliedMessage === CLIENT_MESSAGES.INVALID_CREDENTIALS
           ? suppliedMessage
-          : "Invalid request data",
+          : CLIENT_MESSAGES.INVALID_REQUEST,
         ...(errors && Object.keys(errors).length ? { errors } : {}),
       };
     }
@@ -95,19 +95,19 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const responseByStatus: Record<number, Pick<ErrorBody, "code" | "message">> = {
       [HttpStatus.UNAUTHORIZED]: {
         code: "UNAUTHORIZED",
-        message: "Missing, invalid, or expired Firebase ID token.",
+        message: CLIENT_MESSAGES.UNAUTHORIZED,
       },
       [HttpStatus.FORBIDDEN]: {
         code: "FORBIDDEN",
-        message: "You are not authorized to perform this action.",
+        message: CLIENT_MESSAGES.FORBIDDEN,
       },
       [HttpStatus.NOT_FOUND]: {
         code: "NOT_FOUND",
-        message: "The requested resource was not found.",
+        message: CLIENT_MESSAGES.NOT_FOUND,
       },
       [HttpStatus.CONFLICT]: {
         code: "CONFLICT",
-        message: "The request conflicts with the current resource state.",
+        message: CLIENT_MESSAGES.CONFLICT,
       },
     };
 
@@ -127,7 +127,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     return {
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
       code: "INTERNAL_SERVER_ERROR",
-      message: "Internal server error.",
+      message: CLIENT_MESSAGES.INTERNAL_ERROR,
     };
   }
 }

@@ -63,24 +63,17 @@ describe("writing mode strategies", () => {
     );
   });
 
-  test("request mode overrides the policy default", async () => {
-    const loadPolicyDefault = jest.fn(async () => "review");
-
-    await expect(resolveWritingMode("lightfix", loadPolicyDefault)).resolves.toBe("lightfix");
-    expect(loadPolicyDefault).not.toHaveBeenCalled();
-  });
-
   test("uses the owner's policy default when request mode is omitted", async () => {
-    await expect(resolveWritingMode(undefined, async () => "review")).resolves.toBe("review");
+    await expect(resolveWritingMode(async () => "review")).resolves.toBe("review");
   });
 
   test("falls back to Verbatim when there is no policy or policy lookup fails", async () => {
-    await expect(resolveWritingMode(undefined, async () => undefined)).resolves.toBe("verbatim");
-    await expect(resolveWritingMode(undefined, async () => { throw new Error("lookup failed"); }))
+    await expect(resolveWritingMode(async () => undefined)).resolves.toBe("verbatim");
+    await expect(resolveWritingMode(async () => { throw new Error("lookup failed"); }))
       .resolves.toBe("verbatim");
   });
 
-  test("DTO rejects unknown request mode values", () => {
+  test("DTO strips request-supplied writing mode so policy remains authoritative", () => {
     const parsed = createEntrySchema.safeParse({
       title: "Test",
       originalText,
@@ -91,6 +84,7 @@ describe("writing mode strategies", () => {
       writingMode: "automatic",
     });
 
-    expect(parsed.success).toBe(false);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data).not.toHaveProperty("writingMode");
   });
 });

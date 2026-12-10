@@ -25,7 +25,6 @@ jest.setTimeout(30_000);
       people: [],
       tags: ["family"],
       isDraft,
-      writingMode: "verbatim",
     };
   }
 
@@ -119,9 +118,11 @@ jest.setTimeout(30_000);
 
     for (const { mode, finalText } of cases) {
       const ownerUid = unique(`owner-${mode}`);
+      await getDb().collection("users").doc(ownerUid).collection("policies").doc("active")
+        .set({ status: "active", createdAt: new Date(), compiledPolicy: { defaultMode: mode } });
       const created = await request(app.getHttpServer()).post("/entries")
         .set("x-test-uid", ownerUid)
-        .send({ ...entryBody(), originalText, writingMode: mode })
+        .send({ ...entryBody(), originalText })
         .expect(201);
 
       expect(created.body.originalText).toBe(originalText);
@@ -148,13 +149,13 @@ jest.setTimeout(30_000);
     }
   });
 
-  it("uses the owner policy default, honors a request override, and falls back without a policy", async () => {
+  it("uses the owner policy as the source of truth and falls back without a policy", async () => {
     const policyOwner = unique("owner-policy-mode");
     await getDb().collection("users").doc(policyOwner).collection("policies").doc("active")
       .set({ status: "active", createdAt: new Date(), compiledPolicy: { defaultMode: "lightfix" } });
 
     const originalText = "  maria visited baguio  ";
-    const { writingMode: _defaultMode, ...requestWithoutMode } = entryBody();
+    const requestWithoutMode = entryBody();
     const policyDefault = await request(app.getHttpServer()).post("/entries")
       .set("x-test-uid", policyOwner)
       .send({ ...requestWithoutMode, originalText })
@@ -162,12 +163,12 @@ jest.setTimeout(30_000);
     expect(policyDefault.body.writingMode).toBe("lightfix");
     expect(policyDefault.body.finalText).toBe("Maria visited baguio.");
 
-    const override = await request(app.getHttpServer()).post("/entries")
+    const ignoredRequestMode = await request(app.getHttpServer()).post("/entries")
       .set("x-test-uid", policyOwner)
       .send({ ...entryBody(), originalText, writingMode: "review" })
       .expect(201);
-    expect(override.body.writingMode).toBe("review");
-    expect(override.body.finalText).toBe(originalText);
+    expect(ignoredRequestMode.body.writingMode).toBe("lightfix");
+    expect(ignoredRequestMode.body.finalText).toBe("Maria visited baguio.");
 
     const noPolicyOwner = unique("owner-no-policy");
     const fallback = await request(app.getHttpServer()).post("/entries")

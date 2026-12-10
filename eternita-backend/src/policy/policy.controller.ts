@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from "@nestjs/common";
 import { AuthGuard } from "../auth/auth.guard";
 import { PolicyStorageService } from "./policy-storage.service";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -36,6 +36,19 @@ export class PolicyController {
   @RequireRoles("owner")
   async getActivePolicy(@Req() request: any) {
     return this.policyStorage.getActivePolicy(request.uid);
+  }
+
+  @Patch(":policyId")
+  @RequireRoles("owner")
+  async updatePolicy(@Req() request: any, @Param("policyId") policyId: string,
+    @Body(new ZodValidationPipe(createPolicySchema)) body: { policyText: string }) {
+    return this.policyStorage.updatePolicy(request.uid, policyId, body.policyText);
+  }
+
+  @Delete(":policyId")
+  @RequireRoles("owner")
+  async deletePolicy(@Req() request: any, @Param("policyId") policyId: string) {
+    return this.policyStorage.deletePolicy(request.uid, policyId);
   }
 
   @Post(":policyId/freeze")

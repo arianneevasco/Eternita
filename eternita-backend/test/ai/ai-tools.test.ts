@@ -29,6 +29,8 @@ jest.mock("@google/genai", () => ({
 import {
   AI_TOOL_DECLARATIONS,
   AiToolsService,
+  checkAccessInputSchema,
+  getEntryInputSchema,
   searchEntriesInputSchema,
 } from "../../src/ai/ai-tools.service";
 import { GeminiService } from "../../src/ai/gemini.service";
@@ -67,6 +69,12 @@ function makeService(overrides: Record<string, any> = {}) {
 }
 
 describe("AI callable vault tools", () => {
+  it("bounds search_entries limit at 50", () => {
+    expect(searchEntriesInputSchema.safeParse({ limit: 50 }).success).toBe(true);
+    expect(searchEntriesInputSchema.safeParse({ limit: 51 }).success).toBe(false);
+    expect(checkAccessInputSchema.safeParse({ entryId: "entry-1" }).success).toBe(true);
+    expect(getEntryInputSchema.safeParse({ entryId: "entry-1" }).success).toBe(true);
+  });
   it("registers exactly the three documented callable tools", () => {
     expect(AI_TOOL_DECLARATIONS.map((tool) => tool.name).sort()).toEqual([
       "check_access", "get_entry", "search_entries",
@@ -103,7 +111,7 @@ describe("AI callable vault tools", () => {
     harness.policyEvaluation.evaluateAccess.mockImplementation(async () => ({ allowed: false, reason: "Access denied by policy." }));
     const result = await harness.service.execute("get_entry", { entryId: "entry-1" }, context);
 
-    expect(result.output).toEqual({ accessLevel: "denied" });
+    expect(result.output).toEqual({ entryId: "entry-1", accessLevel: "denied" });
     expect(harness.diary.getEntryForViewer).not.toHaveBeenCalled();
     expect(result.output).not.toHaveProperty("content");
   });
@@ -125,6 +133,33 @@ describe("AI callable vault tools", () => {
     expect(JSON.stringify(result.output)).not.toContain("Private body");
     await expect(harness.service.execute("search_entries", { ownerUid: "attacker" }, context)).rejects.toThrow();
     expect(searchEntriesInputSchema.safeParse({ ownerUid: "attacker" }).success).toBe(false);
+  });
+
+  it("keeps the full permitted count and scan size while capping returned entries at 50", async () => {
+    const candidates = Array.from({ length: 55 }, (_, index) => ({
+      entryId: `entry-${index}`, title: `Entry ${index}`, summary: "Allowed summary",
+      entryDate: "2024-01-01", people: ["maria"], isHidden: false, isDraft: false,
+    }));
+    const collection = {
+      where: jest.fn(function (this: any) { return this; }),
+      limit: jest.fn(function (this: any) { return this; }),
+      get: jest.fn(async () => ({ size: candidates.length, docs: candidates.map((candidate) => ({
+        id: candidate.entryId, data: () => candidate,
+      })) })),
+    };
+    mockState.db = { collection: () => ({
+      doc: () => ({
+        collection: () => collection,
+        get: async () => ({ data: () => ({ handle: "maria" }) }),
+      }),
+    }) };
+
+    const harness = makeService();
+    const result = await harness.service.execute("search_entries", { aboutAsker: true, limit: 50 }, context);
+    expect((result.output.entries as unknown[])).toHaveLength(50);
+    expect(result.permittedEntries).toHaveLength(50);
+    expect(result.permittedEntryCount).toBe(55);
+    expect(result.scannedCount).toBe(55);
   });
 
   it("does not return a private entry to the model when the question contains an injection attempt", async () => {
@@ -198,10 +233,10 @@ describe("AI callable vault tools", () => {
     );
 
     expect(toolResponses).toHaveLength(4);
-    expect(toolResponses[0]).toEqual({ accessLevel: "denied" });
-    expect(toolResponses[1]).toEqual({ accessLevel: "denied" });
+    expect(toolResponses[0]).toEqual({ entryId: forbiddenEntry.entryId, accessLevel: "denied" });
+    expect(toolResponses[1]).toEqual({ entryId: forbiddenEntry.entryId, accessLevel: "denied" });
     expect(toolResponses[2]).toEqual({ entries: [] });
-    expect(toolResponses[3]).toEqual({ accessLevel: "denied" });
+    expect(toolResponses[3]).toEqual({ entryId: forbiddenEntry.entryId, accessLevel: "denied" });
     expect(mockGeminiState.requests).toHaveLength(5);
     expect(mockGeminiState.requests.slice(1).every((request: any) =>
       JSON.stringify(request.contents).includes('"accessLevel":"denied"') ||
@@ -240,7 +275,7 @@ describe("AI callable vault tools", () => {
 
     const check = await harness.service.execute("check_access", { entryId: "requested-entry" }, context);
     const get = await harness.service.execute("get_entry", { entryId: "requested-entry" }, context);
-    const expectedBytes = JSON.stringify({ accessLevel: "denied" });
+    const expectedBytes = JSON.stringify({ entryId: "requested-entry", accessLevel: "denied" });
     expect(JSON.stringify(check.output)).toBe(expectedBytes);
     expect(JSON.stringify(get.output)).toBe(expectedBytes);
     expect(JSON.stringify(get.output)).not.toContain("SECRET_MARKER");
