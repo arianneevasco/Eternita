@@ -73,7 +73,7 @@ describe("writing mode strategies", () => {
       .resolves.toBe("verbatim");
   });
 
-  test("DTO strips request-supplied writing mode so policy remains authoritative", () => {
+  test("DTO accepts an optional per-entry writing mode", () => {
     const parsed = createEntrySchema.safeParse({
       title: "Test",
       originalText,
@@ -81,10 +81,10 @@ describe("writing mode strategies", () => {
       entryDate: "2026-12-05",
       entryTime: "12:00",
       mood: 3,
-      writingMode: "automatic",
+      writingMode: "review",
     });
 
     expect(parsed.success).toBe(true);
-    if (parsed.success) expect(parsed.data).not.toHaveProperty("writingMode");
+    if (parsed.success) expect(parsed.data.writingMode).toBe("review");
   });
 });

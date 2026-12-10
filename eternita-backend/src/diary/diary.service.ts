@@ -58,10 +58,11 @@ export class DiaryService {
   }
 
   async createEntry(ownerUid: string, dto: CreateEntryDto) {
-    const writingMode = await resolveWritingMode(async () => {
+    const policyDefault = await resolveWritingMode(async () => {
       const policy = await this.policyStorage?.getActivePolicy(ownerUid);
       return (policy as { compiledPolicy?: { defaultMode?: unknown } } | null)?.compiledPolicy?.defaultMode;
     });
+    const writingMode = isWritingMode(dto.writingMode) ? dto.writingMode : policyDefault;
     const modeResult = getWritingModeStrategy(writingMode).apply(dto.originalText);
     const entryReference = this.db
       .collection("users")
