@@ -131,7 +131,7 @@ protocol recipient:
     await seedPolicy(ownerUid, "active", "protocol reader:\n  may read full of entries tagged family");
     const entry = await seedEntry(ownerUid, unique("failure-entry"), {
       entryDate: "2024-06-18",
-      finalText: "REGISTERED ASKER PRIVATE ENTRY TEXT",
+      finalText: "REGISTERED ASKER PRIVATE FAMILY ENTRY TEXT",
       tags: ["family"],
     });
     return { ownerUid, requesterUid, entry };
@@ -147,7 +147,7 @@ protocol recipient:
       accessLevels: {},
     });
     expect(response.body.error.message).toBe(CLIENT_MESSAGES.AI_REQUEST_FAILED);
-    expect(JSON.stringify(response.body)).not.toContain("REGISTERED ASKER PRIVATE ENTRY TEXT");
+    expect(JSON.stringify(response.body)).not.toContain("REGISTERED ASKER PRIVATE FAMILY ENTRY TEXT");
     expect(JSON.stringify(response.body)).not.toMatch(/stack|provider secret detail|database unavailable|Prolog evaluation exploded|malformed internal payload/i);
   }
 
@@ -160,7 +160,7 @@ protocol recipient:
       selectedEntryIds: [],
       accessLevels: {},
     });
-    expect(JSON.stringify(response.body)).not.toContain("REGISTERED ASKER PRIVATE ENTRY TEXT");
+    expect(JSON.stringify(response.body)).not.toContain("REGISTERED ASKER PRIVATE FAMILY ENTRY TEXT");
     expect(JSON.stringify(response.body)).not.toContain("Prolog evaluation exploded");
   }
 
@@ -572,7 +572,7 @@ protocol recipient:
     const { ownerUid, requesterUid } = await seedRegisteredAskerQuestion();
     await seedEntry(ownerUid, unique("dated-entry"), {
       entryDate: "2025-01-09",
-      finalText: "A second permitted entry.",
+      finalText: "A second permitted family entry.",
       tags: ["family"],
     });
     const response = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
