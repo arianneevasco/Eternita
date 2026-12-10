@@ -1,0 +1,7 @@
+protocol carlos:
+  transfer custody to ana if trustee unavailable for 30 days
+  may see full of entries tagged finance
+
+protocol rosa:
+  transfer custody to carlos
+  may see existence of entries mentioning "family trip"
