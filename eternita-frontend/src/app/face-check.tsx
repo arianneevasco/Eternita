@@ -8,7 +8,7 @@ export default function FacePreviewRoute() {
     <FacePreviewScreen
       onContinueOwner={() => router.replace("/owner")}
       onContinueAsker={() => router.replace("/asker")}
-      onBack={() => router.back()}
+      onBack={() => router.canGoBack() ? router.back() : router.replace("/")}
     />
   );
 }

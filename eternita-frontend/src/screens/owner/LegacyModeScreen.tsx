@@ -1,0 +1,287 @@
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useEffect, useMemo, useState } from "react";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { createInvite, listPeople, type Invite, type Person } from "../../features/people/api";
+import { getActivePolicy, savePolicy } from "../../features/api-auxiliary";
+import { createLetterOfWishes, listLettersOfWishes, publishLetterOfWishes, type LetterOfWishes } from "../../features/legacy/api";
+import type { DiaryEntryItem } from "./OwnerHomeScreen";
+
+type Props = { entries: DiaryEntryItem[]; idToken?: string; ownerUid?: string };
+type AccessLevel = "EXISTENCE" | "SUMMARY" | "READ" | "HIDE";
+const ink = "#48280E";
+const border = "#684016";
+const orange = "#FFAB58";
+const card = "#E09A4D";
+
+export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
+  const { width } = useWindowDimensions();
+  const compact = width < 600;
+  const [people, setPeople] = useState<Person[]>([]);
+  const [pendingInvite, setPendingInvite] = useState<Invite>();
+  const [letters, setLetters] = useState<LetterOfWishes[]>([]);
+  const [policy, setPolicy] = useState("");
+
+  const [expanded, setExpanded] = useState(false);
+  const [frozenDemo, setFrozenDemo] = useState(false);
+  const [facts, setFacts] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [policyBusy, setPolicyBusy] = useState(false);
+  const [showWish, setShowWish] = useState(false);
+  const [showRegister, setShowRegister] = useState(false);
+  const [inviteName, setInviteName] = useState("");
+  const [inviteHandle, setInviteHandle] = useState("");
+  const [title, setTitle] = useState("");
+  const [wish, setWish] = useState("");
+  const [releaseDate, setReleaseDate] = useState("");
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const today = new Date();
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const [recipientId, setRecipientId] = useState("");
+  const [publishItem, setPublishItem] = useState<LetterOfWishes>();
+  const [ack, setAck] = useState(false);
+  const [accessPerson, setAccessPerson] = useState<Person>();
+  const [levels, setLevels] = useState<Record<string, AccessLevel>>({});
+  const visiblePendingInvite = pendingInvite && !people.some((person) => person.handle === pendingInvite.handle) ? pendingInvite : undefined;
+  const [calendarYear, calendarMonthNumber] = calendarMonth.split("-").map(Number);
+  const calendarDateCount = new Date(calendarYear, calendarMonthNumber, 0).getDate();
+  const calendarStartOffset = new Date(calendarYear, calendarMonthNumber - 1, 1).getDay();
+  const calendarCells = [...Array(calendarStartOffset).fill(null), ...Array.from({ length: calendarDateCount }, (_, index) => index + 1)];
+
+  function changeCalendarMonth(amount: number) {
+    const next = new Date(calendarYear, calendarMonthNumber - 1 + amount, 1);
+    setCalendarMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`);
+  }
+
+  function chooseReleaseDate(day: number) {
+    setReleaseDate(`${calendarMonth}-${String(day).padStart(2, "0")}`);
+    setShowCalendar(false);
+  }
+
+  useEffect(() => {
+    if (!idToken) return;
+    let current = true;
+    void Promise.all([listPeople(idToken), getActivePolicy(idToken), listLettersOfWishes(idToken)])
+      .then(([personResult, activePolicy, letterResult]) => {
+        if (!current) return;
+        setPeople(personResult.people);
+        setLetters(letterResult);
+        if (activePolicy) {
+          setPolicy(activePolicy.policyText);
+
+          setFacts(JSON.stringify(activePolicy.compiledFacts ?? "", null, 2));
+        }
+      })
+      .catch((error: unknown) => current && setMessage(error instanceof Error ? error.message : "Could not load Legacy Mode."));
+    return () => { current = false; };
+  }, [idToken]);
+
+  useEffect(() => {
+    if (!ownerUid) return;
+    let current = true;
+    const key = `eternita:pending-invite:${ownerUid}`;
+    void AsyncStorage.getItem(key).then((stored) => {
+      if (!current || !stored) return;
+      const invite = JSON.parse(stored) as Invite;
+      if (invite.expiresAt && Date.parse(invite.expiresAt) <= Date.now()) {
+        void AsyncStorage.removeItem(key);
+        return;
+      }
+      setPendingInvite(invite);
+    }).catch(() => undefined);
+    return () => { current = false; };
+  }, [ownerUid]);
+
+  useEffect(() => {
+    if (!ownerUid || !pendingInvite || !people.some((person) => person.handle === pendingInvite.handle)) return;
+    void AsyncStorage.removeItem(`eternita:pending-invite:${ownerUid}`).catch(() => undefined);
+  }, [ownerUid, pendingInvite, people]);
+
+  const tags = useMemo(() => [...new Set(entries.flatMap((entry) => entry.tags ?? []).filter((tag) => /^[a-z][a-z0-9_]{0,30}$/.test(tag)))], [entries]);
+
+  async function compilePolicy() {
+    if (!idToken) return setMessage("Sign in to save the access policy.");
+    if (frozenDemo) return setMessage("The demo policy is frozen. Reset the demo before editing.");
+    setPolicyBusy(true); setMessage("");
+    try {
+      const result = await savePolicy(idToken, policy);
+
+      setFacts(JSON.stringify(result.compiledFacts ?? "", null, 2));
+      setMessage("Policy compiled and saved.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not compile the policy."); }
+    finally { setPolicyBusy(false); }
+  }
+
+  function makePersonPolicy(person: Person) {
+    const personName = person.handle.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^[^a-z]+/, "trusted_person").slice(0, 31) || "trusted_person";
+    const statements = tags.map((tag) => {
+      const access = levels[tag] ?? "SUMMARY";
+      if (access === "HIDE") return "  may not see existence of entries tagged " + tag;
+      if (access === "READ") return "  may read full of entries tagged " + tag;
+      if (access === "EXISTENCE") return "  may see existence of entries tagged " + tag;
+      return "  may read summary of entries tagged " + tag;
+    });
+    if (!statements.length) statements.push("  may see existence of entries mentioning " + personName);
+    statements.push("  default writing mode lightfix");
+    const block = "protocol " + personName + ":\n" + statements.join("\n");
+    const oldBlocks = policy.match(/protocol\s+[a-z][a-z0-9_]{0,30}\s*:[\s\S]*?(?=\n\s*protocol\s+[a-z][a-z0-9_]{0,30}\s*:|$)/gi) ?? [];
+    const keep = oldBlocks.filter((item) => !new RegExp("^protocol\\s+" + personName + "\\s*:", "i").test(item.trim()));
+    return [...keep, block].join("\n\n");
+  }
+
+  async function saveAccess() {
+    if (!idToken || !accessPerson) return;
+    setPolicyBusy(true);
+    try {
+      const nextPolicy = makePersonPolicy(accessPerson);
+      const result = await savePolicy(idToken, nextPolicy);
+      setPolicy(nextPolicy); setFacts(JSON.stringify(result.compiledFacts ?? "", null, 2));
+      setAccessPerson(undefined); setMessage("Access rules saved and compiled.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save access rules."); }
+    finally { setPolicyBusy(false); }
+  }
+
+  async function saveWish() {
+    if (!idToken || !recipientId || !title.trim() || !wish.trim()) return setMessage("Choose a trusted person and complete the title and message.");
+    if (releaseDate && !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) return setMessage("Enter the release date as YYYY-MM-DD.");
+    setBusy(true); setMessage("");
+    try {
+      await createLetterOfWishes(idToken, { title: title.trim(), content: wish.trim(), recipientIds: [recipientId], ...(releaseDate ? { releaseDate } : {}) });
+      setLetters(await listLettersOfWishes(idToken));
+      setShowWish(false); setTitle(""); setWish(""); setReleaseDate("");
+      setMessage("Message saved as a draft. Publish it when you are ready.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save the message."); }
+    finally { setBusy(false); }
+  }
+
+  async function registerPerson() {
+    if (!idToken) return setMessage("Sign in to the owner account before creating an invite.");
+    if (!inviteName.trim() || !inviteHandle.trim()) return setMessage("Enter the trusted person's name and email or phone.");
+    setBusy(true); setMessage("");
+    try {
+      const invite = await createInvite(idToken, { name: inviteName.trim(), handle: inviteHandle.trim().replace(/^@/, "").toLowerCase() });
+      setPendingInvite(invite);
+      if (ownerUid) void AsyncStorage.setItem(`eternita:pending-invite:${ownerUid}`, JSON.stringify(invite)).catch(() => undefined);
+      setShowRegister(false);
+      setMessage("Invite created. Share the code; after they join, use Edit access to apply the access choices.");
+      setInviteName(""); setInviteHandle("");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not create the invite."); }
+    finally { setBusy(false); }
+  }
+
+  async function publishWish() {
+    if (!idToken || !publishItem || !ack) return;
+    setBusy(true);
+    try {
+      await publishLetterOfWishes(idToken, publishItem.itemId, publishItem.disclaimerVersion);
+      setLetters(await listLettersOfWishes(idToken)); setPublishItem(undefined); setAck(false); setMessage("Letter of Wishes published.");
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not publish this letter."); }
+    finally { setBusy(false); }
+  }
+
+  return <ScrollView contentContainerStyle={[styles.content, compact && styles.contentCompact]} keyboardShouldPersistTaps="handled">
+    <Text style={[styles.title, compact && styles.titleCompact]}>Legacy Mode</Text>
+    <Text style={styles.sectionTitle}>Second User: {people.length || (visiblePendingInvite ? 1 : "None")}</Text>
+    {people.length ? people.map((person) => <View key={person.uid} style={styles.personCard}>
+      <View style={styles.personHeading}><View style={{ flex: 1 }}><Text style={styles.personName}>{person.name}</Text><Text style={styles.body}>{person.handle}</Text></View><Text style={styles.badge}>REGISTERED</Text></View>
+      <Text style={styles.body}>... Know that entries mentioning them exist (no content){"\n"}... Summaries of entries mentioning them{"\n"}... Never sees personal entries</Text>
+      <View style={styles.actionRow}><Pressable style={styles.smallAction} onPress={() => { setAccessPerson(person); setLevels({}); }}><Text style={styles.actionText}>Edit access</Text></Pressable><Pressable style={[styles.smallAction, styles.removeAction]} onPress={() => setMessage("Ask the trusted person to leave the connection. Revoking an active grant is not available in the backend API.")}><Text style={styles.actionText}>Tap again to remove</Text></Pressable></View>
+    </View>) : visiblePendingInvite ? <View style={styles.personCard}><View style={styles.personHeading}><View style={{ flex: 1 }}><Text style={styles.personName}>{visiblePendingInvite.name}</Text><Text style={styles.body}>{visiblePendingInvite.handle}</Text></View><Text style={styles.badge}>INVITED</Text></View><Text style={styles.body}>Invite code: {visiblePendingInvite.code}</Text><Text style={styles.body}>Share this code so they can create an Asker account and join.</Text></View> : <View style={styles.emptySecondUser}><Text style={styles.emptyCopy}>No one is registered yet. Nobody can see anything.</Text></View>}
+    <Pressable style={styles.registerButton} onPress={() => { setShowRegister(true); setMessage(""); }}><Text style={styles.primaryText}>+ Register Second User</Text></Pressable>
+    <Text style={styles.sectionTitle}>How to register someone Safely</Text>
+    <View style={styles.infoCard}><Text style={styles.body}>... Pick someone you trust and say how they are related. Eternita suggests a starting access level.{"\n"}... Start with the least access. You can add more before the death trigger.{"\n"}... Prefer summaries over full reads for sensitive topics.{"\n"}... Use release dates for letters, so they open only when you choose.{"\n"}... Add deny rules for private topics. Deny always beats allow.{"\n"}... After the death trigger the policy is frozen and they can only read, never edit.</Text></View>
+    <Text style={styles.sectionTitle}>Death Trigger</Text>
+    <View style={styles.infoCard}><Text style={styles.body}>{frozenDemo ? "After it, the policy is frozen and the second user may ask questions." : "After it, the policy is frozen and the second user may ask questions."}</Text><Pressable style={[styles.triggerButton, frozenDemo && styles.triggerReset]} onPress={() => { setFrozenDemo((value) => !value); setMessage(frozenDemo ? "Demo reset." : "Demo trigger fired. No backend action was sent."); }}><Text style={styles.triggerText}>{frozenDemo ? "Reset Demo" : "Fire trigger (Simulate)"}</Text></Pressable></View>
+    <Pressable style={styles.policyHeading} onPress={() => setExpanded((value) => !value)}><Text style={styles.policyTitle}>{expanded ? "▾" : "▸"} Advanced Policy Text And Prolog Facts</Text><Text style={styles.policyHint}>Registering or editing a second user rewrites these rules.</Text></Pressable>
+    {expanded ? <View style={styles.policyPanel}><TextInput editable={!frozenDemo} value={policy} onChangeText={setPolicy} multiline style={styles.policyInput} placeholder={'protocol trusted_person:\n  may see existence of entries mentioning trusted_person\n  default writing mode lightfix'} placeholderTextColor="#795638" /><Pressable disabled={policyBusy || frozenDemo} style={styles.compileButton} onPress={compilePolicy}><Text style={styles.primaryText}>{policyBusy ? "Compiling..." : "Compile"}</Text></Pressable><Text style={styles.sectionTitle}>Compiled Facts</Text><Text style={styles.facts}>{facts || "No compiled facts yet."}</Text></View> : null}
+    <Text style={styles.sectionTitle}>Future Message and Wishes</Text>
+    {letters.map((letter) => <View key={letter.itemId} style={styles.letterCard}><View style={styles.personHeading}><View style={{ flex: 1 }}><Text style={styles.letterTitle}>✉ {letter.title}</Text><Text style={styles.body}>{letter.releaseDate ? "Opens on " + letter.releaseDate : "Not released yet"}</Text></View><Text style={styles.badge}>{letter.isDraft === false ? "LETTER" : "DRAFT"}</Text></View><Text numberOfLines={2} style={styles.body}>{letter.content}</Text>{letter.isDraft !== false ? <Pressable onPress={() => { setPublishItem(letter); setAck(false); }} style={styles.publishButton}><Text style={styles.primaryText}>Publish letter</Text></Pressable> : null}</View>)}
+    <Pressable style={styles.writeButton} onPress={() => { setShowWish(true); setMessage(""); }}><Text style={styles.primaryText}>+ Write a message or wish</Text></Pressable>
+    <View style={styles.disclaimer}><MaterialCommunityIcons name="scale-balance" size={14} color="#A52D22"/><Text style={styles.disclaimerText}>Not a legal will. Philippine law has formal requirements for wills.</Text></View>
+    {message ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
+
+    <Modal transparent visible={showRegister} animationType="slide" onRequestClose={() => setShowRegister(false)}><View style={styles.backdrop}><View style={[styles.sheet, compact && styles.sheetCompact]}><ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled"><Text style={styles.sectionTitle}>Second User</Text><Text style={styles.sheetTitle}>Register a trusted person</Text><TextInput value={inviteName} onChangeText={setInviteName} placeholder="Full name (use an invented name)" placeholderTextColor="#795638" style={styles.input}/><TextInput value={inviteHandle} onChangeText={setInviteHandle} placeholder="Email or Phone" autoCapitalize="none" placeholderTextColor="#795638" style={styles.input}/><Text style={styles.body}>Fill sample: Maria Dela Cruz</Text><Text style={styles.sectionTitle}>Relationship</Text><View style={[styles.pill, styles.pillSelected]}><Text style={styles.pillText}>Trusted person</Text></View><View style={styles.infoCard}><Text style={styles.badge}>SUGGESTED ACCESS</Text><Text style={styles.body}>Start with the least access. They can learn that entries mentioning them exist, read summaries of family entries, and receive your letter on its date. Business notes stay hidden. Add more only if you need to.</Text></View><Text style={styles.sectionTitle}>What they may see</Text><View style={styles.infoCard}><Text style={styles.body}>Access can be edited after the trusted person joins, because the backend only accepts policy rules for an existing person.</Text>{entries.slice(0, 6).map((entry) => <Text key={entry.id} style={styles.body}>• {entry.date} ({entry.category}) - suggested summary</Text>)}</View><View style={styles.actionRow}><Pressable disabled={busy} onPress={registerPerson} style={styles.saveButton}><Text style={styles.primaryText}>{busy ? "Creating…" : "Register"}</Text></Pressable><Pressable onPress={() => setShowRegister(false)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
+
+    <Modal transparent visible={showWish} animationType="slide" onRequestClose={() => setShowWish(false)}><View style={styles.backdrop}><View style={[styles.sheet, compact && styles.sheetCompact]}><ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled"><Text style={styles.sectionTitle}>Letter of Wishes</Text><Text style={styles.sheetTitle}>Write a message or wish</Text><View style={styles.pills}><Text style={styles.pillSelected}>Letter (open on a date)</Text><Text style={styles.pill}>Final wishes</Text></View><TextInput value={title} onChangeText={setTitle} placeholder="Title, e.g. To my friend" placeholderTextColor="#795638" style={styles.input}/><Text style={styles.sectionTitle}>Who may read it</Text><View style={styles.pills}>{people.length ? people.map((person) => <Pressable key={person.uid} onPress={() => setRecipientId(person.uid)} style={[styles.pill, recipientId === person.uid && styles.pillSelected]}><Text style={styles.pillText}>{person.name}</Text></Pressable>) : <Text style={styles.body}>Register a trusted person first.</Text>}</View><Text style={styles.sectionTitle}>Your message</Text><TextInput multiline value={wish} onChangeText={setWish} placeholder="Dear..." placeholderTextColor="#795638" style={styles.messageInput}/><Text style={styles.sectionTitle}>Opens on</Text><Pressable accessibilityRole="button" accessibilityLabel="Choose release date" onPress={() => { const month = releaseDate.slice(0, 7); if (month) setCalendarMonth(month); setShowCalendar((open) => !open); }} style={styles.dateButton}><Text style={[styles.dateButtonText, !releaseDate && styles.datePlaceholder]}>{releaseDate || "Choose a date"}</Text><MaterialCommunityIcons name="calendar-month-outline" size={20} color={ink}/></Pressable>{showCalendar ? <View style={styles.calendar}><View style={styles.calendarHeader}><Pressable accessibilityLabel="Previous month" onPress={() => changeCalendarMonth(-1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-left" size={22} color={ink}/></Pressable><Text style={styles.calendarMonth}>{new Date(calendarYear, calendarMonthNumber - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Text><Pressable accessibilityLabel="Next month" onPress={() => changeCalendarMonth(1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-right" size={22} color={ink}/></Pressable></View><View style={styles.calendarGrid}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <Text key={day} style={[styles.weekday, styles.calendarCell]}>{day}</Text>)}</View><View style={styles.calendarGrid}>{calendarCells.map((day, index) => day === null ? <View key={`blank-${index}`} style={styles.calendarCell}/> : <Pressable key={day} accessibilityRole="button" accessibilityLabel={`${calendarMonth}-${String(day).padStart(2, "0")}`} onPress={() => chooseReleaseDate(day)} style={[styles.calendarCell, styles.calendarDay, releaseDate === `${calendarMonth}-${String(day).padStart(2, "0")}` && styles.calendarDaySelected]}><Text style={styles.calendarDayText}>{day}</Text></Pressable>)}</View></View> : null}<View style={styles.disclaimer}><MaterialCommunityIcons name="scale-balance" size={14} color="#A52D22"/><Text style={styles.disclaimerText}>Not a legal will. Philippine law has formal requirements for wills.</Text></View><View style={styles.actionRow}><Pressable disabled={busy} onPress={saveWish} style={styles.saveButton}><Text style={styles.primaryText}>{busy ? "Saving..." : "Save Message"}</Text></Pressable><Pressable onPress={() => setShowWish(false)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
+
+    <Modal transparent visible={Boolean(publishItem)} animationType="slide" onRequestClose={() => setPublishItem(undefined)}><View style={styles.backdrop}><View style={styles.sheet}><ScrollView contentContainerStyle={styles.sheetContent}><Text style={styles.sectionTitle}>Letter of Wishes</Text><Text style={styles.sheetTitle}>Before you publish</Text><Text style={styles.body}>{publishItem?.disclaimer}</Text><Pressable style={styles.ackRow} onPress={() => setAck((value) => !value)}><MaterialCommunityIcons name={ack ? "checkbox-marked" : "checkbox-blank-outline"} size={21} color={ink}/><Text style={styles.body}>I understand this disclaimer.</Text></Pressable><View style={styles.actionRow}><Pressable disabled={!ack || busy} onPress={publishWish} style={[styles.saveButton, (!ack || busy) && styles.dimmed]}><Text style={styles.primaryText}>{busy ? "Publishing..." : "Publish"}</Text></Pressable><Pressable onPress={() => setPublishItem(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
+
+    <Modal transparent visible={Boolean(accessPerson)} animationType="slide" onRequestClose={() => setAccessPerson(undefined)}><View style={styles.backdrop}><View style={[styles.sheet, compact && styles.sheetCompact]}><ScrollView contentContainerStyle={styles.sheetContent}><Text style={styles.sectionTitle}>Edit Access</Text><Text style={styles.sheetTitle}>Edit {accessPerson?.name}</Text><Text style={styles.body}>Choose an access level for each tagged topic. Untagged entries cannot receive a separate rule.</Text>{entries.map((entry) => <View key={entry.id} style={styles.accessEntry}><Text style={styles.body}>{entry.date} ({entry.category})</Text><Text numberOfLines={2} style={styles.entryExcerpt}>{entry.excerpt}</Text><View style={styles.accessRow}>{(["EXISTENCE", "SUMMARY", "READ", "HIDE"] as AccessLevel[]).map((level) => { const tag = entry.tags?.[0]; const selected = tag ? (levels[tag] ?? "SUMMARY") === level : level === "HIDE"; return <Pressable key={level} disabled={!tag} onPress={() => tag && setLevels((current) => ({ ...current, [tag]: level }))} style={[styles.accessPill, selected && styles.accessPillSelected, !tag && styles.dimmed]}><Text style={styles.accessText}>{level}</Text></Pressable>; })}</View></View>)}{!tags.length ? <Text style={styles.message}>Tag entries first to configure access by topic.</Text> : null}<View style={styles.actionRow}><Pressable disabled={policyBusy || !tags.length} onPress={saveAccess} style={styles.saveButton}><Text style={styles.primaryText}>{policyBusy ? "Saving..." : "Save access"}</Text></Pressable><Pressable onPress={() => setAccessPerson(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
+  </ScrollView>;
+}
+
+const styles = StyleSheet.create({
+  content: { width: "100%", maxWidth: 1120, alignSelf: "center", paddingHorizontal: 12, paddingTop: 10, paddingBottom: 100, gap: 7 },
+  contentCompact: { maxWidth: 480, paddingHorizontal: 9, paddingTop: 6, gap: 5 },
+  title: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 30, lineHeight: 38 },
+  titleCompact: { fontSize: 27, lineHeight: 32 },
+  sectionTitle: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 15, lineHeight: 19 },
+  body: { color: ink, fontFamily: "Georgia", fontSize: 11, lineHeight: 14 },
+  emptySecondUser: { minHeight: 85, justifyContent: "center", paddingHorizontal: 14, borderWidth: 1, borderColor: border, borderRadius: 10, backgroundColor: card },
+  emptyCopy: { color: "#F6DFC5", fontFamily: "EternitaScript", fontSize: 13, fontStyle: "italic" },
+  personCard: { padding: 9, gap: 5, borderWidth: 1, borderColor: border, borderRadius: 10, backgroundColor: card },
+  personHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
+  personName: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 13 },
+  badge: { color: ink, fontFamily: "Georgia", fontWeight: "700", fontSize: 8, borderWidth: 1, borderColor: border, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
+  actionRow: { flexDirection: "row", gap: 6 },
+  smallAction: { flex: 1, minHeight: 28, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: border, borderRadius: 14, backgroundColor: orange },
+  removeAction: { backgroundColor: "#E9A15F" },
+  actionText: { color: ink, fontFamily: "Georgia", fontSize: 9 },
+  registerButton: { minHeight: 34, justifyContent: "center", alignItems: "center", borderRadius: 18, backgroundColor: "#A75905", borderColor: "#B16B20", borderWidth: 2 },
+  primaryText: { color: "#FFF6EA", fontFamily: "EternitaDisplayBold", fontSize: 12 },
+  infoCard: { padding: 9, gap: 7, backgroundColor: card, borderWidth: 1, borderColor: border, borderRadius: 9 },
+  triggerButton: { height: 28, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: "#9D3225", borderRadius: 14, backgroundColor: "#EF5149" },
+  triggerReset: { backgroundColor: orange, borderColor: border },
+  triggerText: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 11 },
+  policyHeading: { padding: 9, borderWidth: 1, borderColor: border, borderRadius: 7, backgroundColor: "#AE6D2B", gap: 4 },
+  policyTitle: { color: "#FFF6EA", fontFamily: "EternitaDisplayBold", fontSize: 12 },
+  policyHint: { color: "#F5D7B7", fontFamily: "Georgia", fontSize: 9 },
+  policyPanel: { marginTop: -7, padding: 9, gap: 6, borderWidth: 1, borderColor: border, backgroundColor: "#AE6D2B" },
+  policyInput: { minHeight: 115, padding: 9, borderWidth: 1, borderColor: "#805326", borderRadius: 5, backgroundColor: "#D8A774", color: ink, fontFamily: "Georgia", fontSize: 10, textAlignVertical: "top" },
+  compileButton: { height: 32, justifyContent: "center", alignItems: "center", borderRadius: 16, backgroundColor: "#895017" },
+  facts: { color: ink, fontFamily: "Georgia", fontSize: 9, lineHeight: 12 },
+  letterCard: { padding: 8, gap: 4, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: card },
+  letterTitle: { color: ink, fontFamily: "Georgia", fontSize: 11, fontWeight: "700" },
+  publishButton: { alignSelf: "flex-start", paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12, backgroundColor: "#A75905" },
+  writeButton: { minHeight: 32, justifyContent: "center", paddingHorizontal: 11, borderWidth: 1, borderColor: border, borderRadius: 8, backgroundColor: "#B67531" },
+  disclaimer: { minHeight: 29, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, borderWidth: 1, borderColor: "#AB3025", borderRadius: 8, backgroundColor: "#E79E58" },
+  disclaimerText: { flex: 1, color: "#FFF0DF", fontFamily: "EternitaScript", fontSize: 12 },
+  message: { color: "#7C281E", fontFamily: "Georgia", fontSize: 10, lineHeight: 14 },
+  backdrop: { flex: 1, justifyContent: "flex-end", alignItems: "center", backgroundColor: "rgba(20,10,3,0.62)" },
+  sheet: { width: "100%", maxWidth: 680, maxHeight: "91%", borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderColor: border, backgroundColor: orange, overflow: "hidden" },
+  sheetCompact: { maxWidth: 480 },
+  sheetContent: { padding: 12, paddingBottom: 25, gap: 8 },
+  sheetTitle: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 22, lineHeight: 27 },
+  pills: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 7 },
+  pill: { paddingHorizontal: 11, paddingVertical: 6, borderWidth: 1, borderColor: border, borderRadius: 16, backgroundColor: "#EAA259" },
+  pillSelected: { backgroundColor: "#995D1F" },
+  pillText: { color: ink, fontFamily: "Georgia", fontSize: 10 },
+  input: { minHeight: 37, paddingHorizontal: 10, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#C99866", color: ink, fontFamily: "Georgia", fontSize: 11 },
+  dateButton: { minHeight: 38, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#C99866" },
+  dateButtonText: { color: ink, fontFamily: "Georgia", fontSize: 11 },
+  datePlaceholder: { color: "#795638" },
+  calendar: { padding: 8, gap: 5, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#E9A259" },
+  calendarHeader: { minHeight: 32, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  monthArrow: { width: 32, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: "#D38A3D" },
+  calendarMonth: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 14 },
+  calendarGrid: { flexDirection: "row", flexWrap: "wrap" },
+  calendarCell: { width: "14.2857%", minHeight: 30, alignItems: "center", justifyContent: "center" },
+  weekday: { color: ink, fontFamily: "Georgia", fontWeight: "700", fontSize: 9 },
+  calendarDay: { borderRadius: 16 },
+  calendarDaySelected: { backgroundColor: "#995D1F" },
+  calendarDayText: { color: ink, fontFamily: "Georgia", fontSize: 11 },
+  messageInput: { minHeight: 105, padding: 10, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#C99866", color: ink, fontFamily: "Georgia", fontSize: 11, textAlignVertical: "top" },
+  saveButton: { flex: 1, minHeight: 36, justifyContent: "center", alignItems: "center", borderRadius: 18, backgroundColor: "#895017" },
+  cancelButton: { minWidth: 100, minHeight: 36, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: border, borderRadius: 18, backgroundColor: "#E6A05B" },
+  dimmed: { opacity: 0.5 },
+  ackRow: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: 7 },
+  accessEntry: { padding: 7, gap: 4, borderTopWidth: 1, borderColor: "#A96831" },
+  entryExcerpt: { color: "#654629", fontFamily: "Georgia", fontSize: 9 },
+  accessRow: { flexDirection: "row", gap: 4 },
+  accessPill: { flex: 1, minHeight: 23, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: "#D39A60" },
+  accessPillSelected: { backgroundColor: "#995D1F" },
+  accessText: { color: ink, fontFamily: "Georgia", fontSize: 7, fontWeight: "700" },
+});

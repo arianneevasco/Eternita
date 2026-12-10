@@ -13,10 +13,7 @@ type Props = {
 export function EternitaFrame({ children }: Props) {
   const { height, width } = useWindowDimensions();
   const isDesktop = width >= 900;
-  const frameHeight = Math.max(
-    height - (isDesktop ? 76 : 60),
-    480
-  );
+  const frameHeight = Math.max(height, 480);
 
   return (
     <View style={styles.screen}>
@@ -42,7 +39,14 @@ export function EternitaFrame({ children }: Props) {
               !isDesktop && styles.mobileInnerFrame,
             ]}
           >
-            <View style={styles.contentViewport}>{children}</View>
+            <ScrollView
+              style={styles.contentViewport}
+              contentContainerStyle={styles.contentViewportContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {children}
+            </ScrollView>
           </View>
         </View>
       </ScrollView>
@@ -53,22 +57,19 @@ export function EternitaFrame({ children }: Props) {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: "#080604",
+    backgroundColor: "#48280E",
   },
   scrollContent: {
     flexGrow: 1,
     alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 16,
+    padding: 0,
   },
   desktopScrollContent: {
-    paddingHorizontal: 28,
-    paddingVertical: 24,
+    padding: 0,
   },
   outerFrame: {
     width: "100%",
-    maxWidth: 1360,
+    maxWidth: "100%",
     flexGrow: 1,
     padding: 12,
     borderWidth: 2,
@@ -79,7 +80,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     justifyContent: "center",
-    padding: 40,
+    padding: 24,
     borderWidth: 2,
     borderColor: "#D18232",
   },
@@ -87,14 +88,17 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     width: "100%",
-    justifyContent: "center",
     overflow: "hidden",
+  },
+  contentViewportContent: {
+    flexGrow: 1,
+    justifyContent: "center",
   },
   mobileOuterFrame: {
     maxWidth: 480,
-    padding: 8,
+    padding: 6,
   },
   mobileInnerFrame: {
-    padding: 22,
+    padding: 12,
   },
 });

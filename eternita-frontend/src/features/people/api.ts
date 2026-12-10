@@ -20,7 +20,7 @@ export interface JoinInput {
 }
 
 export interface Person extends UserProfile {
-  deceased: boolean;
+  deceased?: boolean;
 }
 
 export function createInvite(
@@ -38,10 +38,13 @@ export function joinWithInvite(
   idToken: string,
   input: JoinInput
 ): Promise<UserProfile> {
-  return apiRequest<UserProfile>("/auth/join", {
+  return apiRequest<UserProfile | { error: string }>("/auth/join", {
     method: "POST",
     idToken,
     body: input,
+  }).then((result) => {
+    if ("error" in result) throw new Error(result.error);
+    return result;
   });
 }
 

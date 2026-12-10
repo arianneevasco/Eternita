@@ -1,15 +1,39 @@
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { RegisterScreen } from "../screens/RegisterScreen";
-import { getCurrentProfile, registerOwner } from "../features/account/api";
+import { getCurrentProfile, isProfileNotRegistered, registerOwner } from "../features/account/api";
 import { getFirebaseAuth } from "../features/account/firebase";
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { joinWithInvite } from "../features/people/api";
 
 export default function RegisterRoute() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ role?: string }>();
+  const initialRole = params.role === "recipient" ? "recipient" : "owner";
 
   return (
     <RegisterScreen
-      onCreateAccount={async (displayName, email, password) => {
+      initialRole={initialRole}
+      onCreateAccount={async (displayName, email, password, role, inviteCode) => {
+        if (role === "recipient") {
+          const auth = getFirebaseAuth();
+          let user = auth.currentUser;
+          if (!user || user.email?.toLowerCase() !== email.trim().toLowerCase()) {
+            if (user) await signOut(auth);
+            user = (await createUserWithEmailAndPassword(auth, email.trim(), password)).user;
+          }
+          const idToken = await user.getIdToken();
+          try {
+            const existingProfile = await getCurrentProfile(idToken);
+            if (existingProfile.role === "recipient") { router.replace("/asker"); return; }
+            throw new Error("This Firebase account is already registered as an owner.");
+          } catch (error) {
+            if (!isProfileNotRegistered(error)) throw error;
+          }
+          await joinWithInvite(idToken, { code: inviteCode, name: displayName.trim() });
+          router.replace("/asker");
+          return;
+        }
+
         await registerOwner({
           email: email.trim(),
           password,
@@ -26,7 +50,7 @@ export default function RegisterRoute() {
         await getCurrentProfile(await credential.user.getIdToken());
         router.replace("/owner");
       }}
-      onBack={() => router.back()}
+      onBack={() => router.canGoBack() ? router.back() : router.replace("/")}
     />
   );
 }
