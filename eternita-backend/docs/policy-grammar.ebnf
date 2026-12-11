@@ -45,6 +45,14 @@ CustodyStatement = "transfer", "custody", "to", Name,
 ModeStatement = "default", "writing", "mode", [ ":" ], WritingMode ;
 WritingMode = "verbatim" | "lightfix" | "light_fix" | "review" ;
 
+(* Meaning of each statement:
+   - protocol names the person the rules apply to; it does not grant access.
+   - may creates the grant or deny facts used for entry access checks.
+   - release records the release date for a letter.
+   - transfer records a custody recipient and condition; it does not grant entry access or trigger a handover.
+   - default writing mode sets the mode for the whole policy; the default is verbatim.
+*)
+
 (* Names and characters *)
 Name = Identifier ;
 KeywordToken = token classified KEYWORD by the lexer ;

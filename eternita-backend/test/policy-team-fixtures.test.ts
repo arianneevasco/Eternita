@@ -154,18 +154,24 @@ describe("team policy program fixtures", () => {
     ]);
     expect(compiled.facts).toEqual([
       "protocol(carlos).",
-      "custody_transfer(ana).",
+      "custody_transfer_if(ana,trustee_unavailable,30).",
       "grant(carlos,finance_entry,full).",
       "protocol(rosa).",
       "custody_transfer(carlos).",
       "grant(rosa,trip_entry,existence).",
       "default_writing_mode(verbatim).",
     ]);
+    expect(compiled.custodyDeclarations).toEqual([
+      { to: "ana", condition: { kind: "trustee-unavailable", days: 30 } },
+      { to: "carlos" },
+    ]);
 
     const facts = compiled.facts.join("\n");
     await expect(evaluatePolicy({ facts, query: "access_allowed(carlos, finance_entry, full)." }))
       .resolves.toEqual({ allowed: true });
     await expect(evaluatePolicy({ facts, query: "access_allowed(rosa, finance_entry, full)." }))
+      .resolves.toEqual({ allowed: false });
+    await expect(evaluatePolicy({ facts, query: "access_allowed(ana, finance_entry, full)." }))
       .resolves.toEqual({ allowed: false });
     await expect(evaluatePolicy({ facts, query: "access_allowed(rosa, trip_entry, existence)." }))
       .resolves.toEqual({ allowed: true });
