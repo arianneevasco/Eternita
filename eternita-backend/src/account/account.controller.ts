@@ -177,6 +177,7 @@ export class AccountController {
       return {
         uid,
         role: profile?.role,
+        ownerUid: profile?.ownerUid,
         name: profile?.name,
         handle: profile?.handle,
         settings: profile?.settings,

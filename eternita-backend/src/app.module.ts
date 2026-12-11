@@ -9,10 +9,11 @@ import { AiModule } from "./ai/ai.module";
 import { LegacyModule } from "./legacy/legacy.module";
 import { ActivityModule } from "./activity/activity.module";
 import { BucketListModule } from "./bucket-list/bucket-list.module";
+import { SpeechModule } from "./speech/speech.module";
 
 
 @Module({
-  imports: [AuthModule, DiaryModule, PolicyModule, AiModule, LegacyModule, ActivityModule, BucketListModule],
+  imports: [AuthModule, DiaryModule, PolicyModule, AiModule, LegacyModule, ActivityModule, BucketListModule, SpeechModule],
   controllers: [HealthController, AccountController, PeopleController],
 })
 export class AppModule {}

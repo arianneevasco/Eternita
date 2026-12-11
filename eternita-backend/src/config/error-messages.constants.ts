@@ -9,6 +9,7 @@ export const CLIENT_MESSAGES = {
   NOT_FOUND: "The requested resource was not found.",
   CONFLICT: "The request conflicts with the current resource state.",
   INTERNAL_ERROR: "Internal server error.",
+  PAYLOAD_TOO_LARGE: "The uploaded file is too large.",
   INVALID_CREDENTIALS: "The email or password is invalid.",
   DUPLICATE_LETTER: "A letter with this title is already assigned to this recipient.",
   ENTRY_ALREADY_PUBLISHED: "This entry has already been published.",

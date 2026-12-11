@@ -149,6 +149,29 @@ jest.setTimeout(30_000);
       .expect(403);
   });
 
+  it("returns the linked owner UID in a recipient's profile", async () => {
+    const ownerUid = unique("owner");
+    const recipientUid = unique("recipient");
+    await getDb().collection("users").doc(recipientUid).set({
+      role: "recipient",
+      ownerUid,
+      name: "Recipient",
+      handle: "recipient",
+      settings: {},
+    });
+
+    const profile = await request(app.getHttpServer())
+      .get("/auth/me")
+      .set("x-test-uid", recipientUid)
+      .expect(200);
+
+    expect(profile.body).toMatchObject({
+      uid: recipientUid,
+      role: "recipient",
+      ownerUid,
+    });
+  });
+
   it("lists only visible owner journals and filters entries without changing newest-first order", async () => {
     const uid = unique("owner");
     const otherUid = unique("owner");
