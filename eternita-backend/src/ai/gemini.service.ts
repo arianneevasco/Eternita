@@ -12,6 +12,8 @@ import {
   withTimeout,
 } from "./gemini-runtime";
 
+const GEMINI_REQUEST_TIMEOUT_MS = 45_000;
+
 export interface GeminiAnswer {
   answer: string;
   modelName: string;
@@ -67,7 +69,7 @@ export class GeminiService {
           },
         });
         requestPhase = "after_network";
-        const response = await withTimeout(request, 15_000);
+        const response = await withTimeout(request, GEMINI_REQUEST_TIMEOUT_MS);
         const candidateContent = response.candidates?.[0]?.content;
         const calls = (candidateContent?.parts ?? [])
           .map((part) => part.functionCall)

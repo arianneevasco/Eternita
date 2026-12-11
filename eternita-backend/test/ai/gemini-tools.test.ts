@@ -82,6 +82,27 @@ describe("Gemini callable tool loop", () => {
     expect(result.answer).toBe("I cannot answer because no permitted records are available.");
   });
 
+  it("allows Gemini answers to exceed the previous 15-second timeout", async () => {
+    jest.useFakeTimers();
+    try {
+      mockResponses.push(new Promise(() => undefined));
+      let settled = false;
+      const request = new GeminiService()
+        .answerQuestion("What happened?", async () => {
+          throw new Error("The tool should not be called");
+        })
+        .finally(() => { settled = true; });
+      const timeoutResult = expect(request).rejects.toMatchObject({ code: "GEMINI_TIMEOUT" });
+
+      await jest.advanceTimersByTimeAsync(15_001);
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(29_999);
+      await timeoutResult;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("builds separate standing instructions that include the owner policy as reference data", () => {
     const instruction = buildGeminiSystemInstruction("protocol maria:\n  may read full of entries tagged family");
     expect(instruction).toContain("Never claim to be the owner");
