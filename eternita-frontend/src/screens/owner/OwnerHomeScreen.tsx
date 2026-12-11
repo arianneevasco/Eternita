@@ -18,6 +18,7 @@ import { ApiError } from "../../api/client";
 import { getActivePolicy } from "../../features/api-auxiliary";
 import {
   createEntry,
+  hideEntry,
   listEntries,
   publishEntry,
   setEntryFavorite,
@@ -25,6 +26,7 @@ import {
   type DiaryEntry,
   type WritingMode,
 } from "../../features/diary/api";
+import { transcribeDiaryAudio } from "../../features/speech/api";
 import { OwnerAuxiliaryScreen } from "./OwnerAuxiliaryScreens";
 
 type CategoryFilter =
@@ -161,11 +163,18 @@ export function OwnerHomeScreen({
   const [entryText, setEntryText] = useState("");
   const [entryTags, setEntryTags] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [isRecordingAudio, setIsRecordingAudio] = useState(false);
+  const [isTranscribingAudio, setIsTranscribingAudio] = useState(false);
+  const [isHideConfirmOpen, setIsHideConfirmOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [loadedToken, setLoadedToken] = useState<string>();
   const [selectedEntry, setSelectedEntry] = useState<DiaryEntryItem>();
   const [isUpdatingEntry, setIsUpdatingEntry] = useState(false);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const audioTooLargeRef = useRef(false);
   const requestToken = idToken;
   const isLoading = Boolean(
     requestToken && !externalEntries && loadedToken !== requestToken
@@ -380,6 +389,120 @@ export function OwnerHomeScreen({
     }
   };
 
+  const handleToggleRecording = async () => {
+    if (isRecordingAudio) {
+      recorderRef.current?.stop();
+      return;
+    }
+    if (!requestToken || previewMode || externalEntries) {
+      setErrorMessage("Sign in to your owner account to transcribe a diary entry.");
+      return;
+    }
+    if (typeof MediaRecorder === "undefined" ||
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia) {
+      setErrorMessage("Audio recording is not supported in this browser.");
+      return;
+    }
+
+    setErrorMessage("");
+    setStatusMessage("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+      audioTooLargeRef.current = false;
+      const supportedTypes = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg",
+      ];
+      const mimeType = supportedTypes.find((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = (event) => {
+        if (!event.data.size) return;
+        audioChunksRef.current.push(event.data);
+        const totalBytes = audioChunksRef.current.reduce((total, chunk) => total + chunk.size, 0);
+        if (totalBytes > 10 * 1024 * 1024) {
+          audioTooLargeRef.current = true;
+          if (recorder.state === "recording") recorder.stop();
+        }
+      };
+      recorder.onstop = async () => {
+        mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+        recorderRef.current = null;
+        setIsRecordingAudio(false);
+
+        if (audioTooLargeRef.current) {
+          setErrorMessage("Recording is too large. Keep it under 10 MB and try again.");
+          return;
+        }
+        const audio = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || audioChunksRef.current[0]?.type || "audio/webm",
+        });
+        if (!audio.size) {
+          setErrorMessage("No audio was recorded. Try recording again.");
+          return;
+        }
+
+        setIsTranscribingAudio(true);
+        try {
+          const result = await transcribeDiaryAudio(requestToken, audio);
+          setEntryText((current) =>
+            [current.trim(), result.transcript].filter(Boolean).join("\n"),
+          );
+          setStatusMessage(`Transcript added (${result.language}). Review it before saving.`);
+        } catch (error) {
+          setErrorMessage(error instanceof Error ? error.message : "Could not transcribe the recording.");
+        } finally {
+          setIsTranscribingAudio(false);
+        }
+      };
+      recorder.onerror = () => {
+        setErrorMessage("Recording failed. Check microphone access and try again.");
+      };
+      recorder.start(500);
+      setIsRecordingAudio(true);
+    } catch (error) {
+      mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+      setErrorMessage(error instanceof Error
+        ? `Could not start recording: ${error.message}`
+        : "Could not start recording. Allow microphone access and try again.");
+    }
+  };
+
+  const handleHideEntry = async () => {
+    if (!requestToken || !selectedEntry) return;
+    setIsUpdatingEntry(true);
+    setErrorMessage("");
+    try {
+      await hideEntry(requestToken, selectedEntry.id);
+      setEntries((current) => current.filter((entry) => entry.id !== selectedEntry.id));
+      setSelectedEntry(undefined);
+      setIsHideConfirmOpen(false);
+      setStatusMessage("Entry hidden. Its original record remains in the verified chain.");
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Could not hide this entry.");
+    } finally {
+      setIsUpdatingEntry(false);
+    }
+  };
+
+  useEffect(() => () => {
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      recorder.onstop = null;
+      recorder.stop();
+    }
+    mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+  }, []);
+
   function renderTabContent(tab: BottomTab) {
     return (
 tab === "Write" ? (
@@ -583,7 +706,7 @@ tab === "Write" ? (
               <TextInput
                 value={entryText}
                 onChangeText={setEntryText}
-                placeholder="Speak or try your entry....."
+                placeholder="Write or dictate your entry..."
                 placeholderTextColor={COLORS.inkMuted}
                 multiline
                 textAlignVertical="top"
@@ -594,6 +717,25 @@ tab === "Write" ? (
                   isDesktop && styles.desktopEntryInput,
                 ]}
               />
+              <Pressable
+                onPress={handleToggleRecording}
+                disabled={isTranscribingAudio || isSaving}
+                style={[styles.recordButton, isRecordingAudio && styles.recordButtonActive]}
+                accessibilityRole="button"
+                accessibilityLabel={isRecordingAudio ? "Stop recording" : "Record diary entry"}
+              >
+                <MaterialCommunityIcons
+                  name={isRecordingAudio ? "stop-circle-outline" : "microphone-outline"}
+                  size={20}
+                  color={COLORS.inkBrown}
+                />
+                <Text style={styles.recordButtonText}>
+                  {isRecordingAudio ? "Stop recording" : isTranscribingAudio ? "Transcribing..." : "Record entry"}
+                </Text>
+              </Pressable>
+              <Text style={styles.voiceHelp}>
+                Your recording is transcribed and inserted as the original text. Review it before saving.
+              </Text>
               {entryText.trim() ? (() => {
                 const mode = WRITING_MODES.find((item) => item.label === selectedMode)?.value ?? "verbatim";
                 const original = entryText.trim();
@@ -607,31 +749,6 @@ tab === "Write" ? (
                   {preview !== original ? <View style={styles.diffBlock}><Text style={styles.diffRemoved}>− {original.replace(/\s+/g, " ")}</Text><Text style={styles.diffAdded}>+ {preview.replace(/\s+/g, " ")}</Text></View> : <Text style={styles.diffUnchanged}>No changes in this mode.</Text>}
                 </View>;
               })() : null}
-
-              <View
-                style={[
-                  styles.voiceNote,
-                  isDesktop && styles.desktopVoiceNote,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.voiceGlyph,
-                    isDesktop && styles.desktopVoiceGlyph,
-                  ]}
-                >
-                  🎙
-                </Text>
-                <Text
-                  style={[
-                    styles.voiceCopy,
-                    isDesktop && styles.desktopVoiceCopy,
-                  ]}
-                >
-                  Speech-to-text keeps the raw transcript and a cleaned copy.
-                  Voice input is not connected in this preview.
-                </Text>
-              </View>
 
               <Pressable
                 onPress={handleSaveEntry}
@@ -963,6 +1080,17 @@ tab === "Write" ? (
                   <Text style={styles.modalButtonText}>{selectedEntry?.starred ? "Remove favorite" : "Add to favorites"}</Text>
                 </Pressable>
               ) : null}
+              {!previewMode && !externalEntries && !selectedEntry?.isDraft ? (
+                <Pressable
+                  onPress={() => setIsHideConfirmOpen(true)}
+                  disabled={isUpdatingEntry || !requestToken}
+                  style={styles.hideButton}
+                  accessibilityRole="button"
+                >
+                  <MaterialCommunityIcons name="eye-off-outline" size={18} color="#7B221A" />
+                  <Text style={styles.hideButtonText}>Hide entry</Text>
+                </Pressable>
+              ) : null}
               {selectedEntry?.isDraft ? (
                 <View style={styles.modalActions}>
                   <Pressable
@@ -982,6 +1110,41 @@ tab === "Write" ? (
                   Add a Firebase ID token to enable entry changes.
                 </Text>
               ) : null}
+            </View>
+          </View>
+        </Modal>
+
+        <Modal
+          transparent
+          visible={isHideConfirmOpen}
+          animationType="fade"
+          onRequestClose={() => setIsHideConfirmOpen(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.confirmModal}>
+              <Text style={styles.confirmTitle}>Hide this entry?</Text>
+              <Text style={styles.modalBody}>
+                The entry will disappear from your visible diary. Its original content will not be deleted; a hide tombstone will be appended to the hash chain.
+              </Text>
+              {errorMessage ? <Text accessibilityRole="alert" style={styles.errorMessage}>{errorMessage}</Text> : null}
+              <View style={styles.modalActions}>
+                <Pressable
+                  onPress={handleHideEntry}
+                  disabled={isUpdatingEntry}
+                  style={[styles.modalButton, styles.hideConfirmButton]}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.modalButtonText}>{isUpdatingEntry ? "Hiding..." : "Confirm hide"}</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setIsHideConfirmOpen(false)}
+                  disabled={isUpdatingEntry}
+                  style={[styles.modalButton, styles.modalButtonSecondary]}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.modalButtonText}>Cancel</Text>
+                </Pressable>
+              </View>
             </View>
           </View>
         </Modal>
@@ -1082,7 +1245,7 @@ function mapBackendEntry(entry: DiaryEntry): DiaryEntryItem {
     excerpt: entry.originalText,
     originalText: entry.originalText,
     processedText: entry.finalText,
-    suggestedText: entry.suggestedText ?? (entry.writingMode === "review" ? getWritingPreview(entry.originalText, "review") : undefined),
+    suggestedText: entry.suggestedText,
     writingMode: entry.writingMode ?? "verbatim",
     aiTone: entry.mood <= 2 ? "moon" : "sparkle",
     tags: entry.tags,
@@ -1410,30 +1573,32 @@ const styles = StyleSheet.create({
   desktopEntryInput: {
     minHeight: 60,
   },
-  voiceNote: {
+  recordButton: {
+    minHeight: 40,
+    alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: COLORS.chipBorder,
+    borderRadius: 22,
+    backgroundColor: COLORS.cardPressed,
   },
-  voiceGlyph: {
-    fontSize: 19,
+  recordButtonActive: {
+    backgroundColor: "#E8A868",
   },
-  voiceCopy: {
-    flex: 1,
+  recordButtonText: {
+    color: COLORS.inkBrown,
+    fontFamily: "EternitaDisplay",
+    fontSize: 13,
+  },
+  voiceHelp: {
+    marginTop: -4,
+    color: COLORS.inkMuted,
     fontFamily: "Georgia",
     fontSize: 11,
     lineHeight: 15,
-    color: COLORS.inkMuted,
-  },
-  desktopVoiceNote: {
-    gap: 6,
-  },
-  desktopVoiceCopy: {
-    fontSize: 10,
-    lineHeight: 12,
-  },
-  desktopVoiceGlyph: {
-    fontSize: 16,
   },
   saveButton: {
     minHeight: 40,
@@ -1653,6 +1818,23 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     backgroundColor: COLORS.cardPressed,
   },
+  hideButton: {
+    minHeight: 42,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: "#7B221A",
+    borderRadius: 22,
+    backgroundColor: "#F1B18F",
+  },
+  hideButtonText: {
+    color: "#7B221A",
+    fontFamily: "EternitaDisplay",
+    fontSize: 13,
+  },
   tabItem: {
     flex: 1,
     alignItems: "center",
@@ -1697,6 +1879,21 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 18,
     gap: 14,
+  },
+  confirmModal: {
+    width: "100%",
+    maxWidth: 460,
+    backgroundColor: "#FFCA8E",
+    borderWidth: 1.5,
+    borderColor: COLORS.chipBorder,
+    borderRadius: 20,
+    padding: 18,
+    gap: 14,
+  },
+  confirmTitle: {
+    color: COLORS.inkBrown,
+    fontFamily: "EternitaDisplayBold",
+    fontSize: 20,
   },
   modalHeader: {
     flexDirection: "row",
@@ -1771,6 +1968,9 @@ const styles = StyleSheet.create({
   },
   modalButtonSecondary: {
     backgroundColor: "#E8A868",
+  },
+  hideConfirmButton: {
+    backgroundColor: "#7B221A",
   },
   modalButtonText: {
     color: "#FFF7EA",

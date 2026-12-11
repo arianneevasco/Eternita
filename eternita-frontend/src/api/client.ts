@@ -61,9 +61,12 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {}
 ): Promise<T> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
+  const formDataBody = typeof FormData !== "undefined" && options.body instanceof FormData
+    ? options.body
+    : null;
+  const headers: Record<string, string> = formDataBody
+    ? {}
+    : { "Content-Type": "application/json" };
 
   const idToken = options.idToken;
   if (idToken) {
@@ -78,7 +81,9 @@ export async function apiRequest<T>(
       body:
         options.body === undefined
           ? undefined
-          : JSON.stringify(options.body),
+          : formDataBody
+            ? formDataBody
+            : JSON.stringify(options.body),
     });
   } catch {
     throw new Error(

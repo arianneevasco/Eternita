@@ -177,8 +177,8 @@ export function setEntryFavorite(
 export function hideEntry(
   idToken: string,
   entryId: string
-): Promise<{ entryId: string; isHidden: boolean }> {
-  return apiRequest<{ entryId: string; isHidden: boolean }>(
+): Promise<{ entryId: string; tombstoneId: string; sequence: number; entryHash: string; isHidden: boolean }> {
+  return apiRequest<{ entryId: string; tombstoneId: string; sequence: number; entryHash: string; isHidden: boolean }>(
     `/entries/${encodeURIComponent(entryId)}`,
     { method: "DELETE", idToken }
   );

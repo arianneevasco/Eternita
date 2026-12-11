@@ -23,6 +23,14 @@ export interface Person extends UserProfile {
   deceased?: boolean;
 }
 
+export interface UnregisterPersonResult {
+  uid: string;
+  unregistered: true;
+  policyId?: string | null;
+  policyText?: string;
+  compiledFacts?: string[];
+}
+
 export function createInvite(
   idToken: string,
   input: CreateInviteInput
@@ -50,4 +58,14 @@ export function joinWithInvite(
 
 export function listPeople(idToken: string): Promise<{ people: Person[] }> {
   return apiRequest<{ people: Person[] }>("/people", { idToken });
+}
+
+export function unregisterTrustedPerson(
+  idToken: string,
+  personUid: string,
+): Promise<UnregisterPersonResult> {
+  return apiRequest<UnregisterPersonResult>(`/people/${encodeURIComponent(personUid)}`, {
+    method: "DELETE",
+    idToken,
+  });
 }

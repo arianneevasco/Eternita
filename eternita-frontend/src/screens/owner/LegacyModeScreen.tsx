@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { ApiError } from "../../api/client";
 import { getCurrentProfile } from "../../features/account/api";
-import { createInvite, listPeople, type Invite, type Person } from "../../features/people/api";
+import { createInvite, listPeople, unregisterTrustedPerson, type Invite, type Person } from "../../features/people/api";
 import { getActivePolicy, savePolicy } from "../../features/api-auxiliary";
 import { createLetterOfWishes, listLettersOfWishes, publishLetterOfWishes, type LetterOfWishes } from "../../features/legacy/api";
 import type { DiaryEntryItem } from "./OwnerHomeScreen";
@@ -36,6 +36,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const [showWish, setShowWish] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
   const [removePerson, setRemovePerson] = useState<Person>();
+  const [unregisterPerson, setUnregisterPerson] = useState<Person>();
   const [inviteName, setInviteName] = useState("");
   const [inviteHandle, setInviteHandle] = useState("");
   const [title, setTitle] = useState("");
@@ -262,6 +263,54 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     }
   }
 
+  async function confirmUnregisterPerson() {
+    if (serverFrozen) return setMessage("The policy is read-only after the death trigger.");
+    const person = unregisterPerson;
+    if (!idToken || !person) return;
+    setPolicyBusy(true);
+    setMessage("");
+    try {
+      const result = await unregisterTrustedPerson(idToken, person.uid);
+      setPeople((current) => current.filter((registeredPerson) => registeredPerson.uid !== person.uid));
+      if (result.policyText !== undefined) setPolicy(result.policyText);
+      if (result.compiledFacts !== undefined) setFacts(JSON.stringify(result.compiledFacts, null, 2));
+      if (result.policyId !== undefined) setPolicyId(result.policyId ?? undefined);
+      let cleanupWarning = "";
+      if (ownerUid && result.policyId === null) {
+        try {
+          await AsyncStorage.removeItem(`eternita:policy-cache:${ownerUid}`);
+        } catch {
+          cleanupWarning = " The saved local policy cache could not be cleared.";
+        }
+      } else if (ownerUid && result.policyText !== undefined && result.policyId) {
+        try {
+          await AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify({
+            policyId: result.policyId,
+            policyText: result.policyText,
+            compiledFacts: result.compiledFacts,
+            status: "active",
+          }));
+        } catch {
+          cleanupWarning = " The saved local policy cache could not be updated.";
+        }
+      }
+      if (ownerUid && pendingInvite?.handle === person.handle) {
+        setPendingInvite(undefined);
+        try {
+          await AsyncStorage.removeItem(`eternita:pending-invite:${ownerUid}`);
+        } catch {
+          cleanupWarning += " The saved local invitation could not be cleared; it is revoked on the server.";
+        }
+      }
+      setUnregisterPerson(undefined);
+      setMessage(`${person.name} is unregistered from this owner. Their account was not deleted.${cleanupWarning}`);
+    } catch (error) {
+      setMessage(getLegacyErrorMessage(error, "unregister trusted person"));
+    } finally {
+      setPolicyBusy(false);
+    }
+  }
+
   async function saveWish() {
     if (!idToken || !recipientId || !title.trim() || !wish.trim()) return setMessage("Choose a trusted person and complete the title and message.");
     if (releaseDate && !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) return setMessage("Enter the release date as YYYY-MM-DD.");
@@ -324,6 +373,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
         <View style={styles.actionRow}>
           <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => { setAccessPerson(person); setLevels(getCurrentAccessLevels(person)); }}><Text style={styles.actionText}>Edit access</Text></Pressable>
           <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, styles.removeAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => setRemovePerson(person)}><Text style={styles.actionText}>Remove access</Text></Pressable>
+          <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, styles.unregisterAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => setUnregisterPerson(person)}><Text style={styles.actionText}>Unregister</Text></Pressable>
         </View>
       </View>;
     }) : visiblePendingInvite ? <View style={styles.personCard}>
@@ -382,6 +432,21 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
           <View style={styles.actionRow}>
             <Pressable disabled={policyBusy} onPress={confirmRemoveAccess} style={[styles.saveButton, policyBusy && styles.dimmed]}><Text style={styles.primaryText}>{policyBusy ? "Removing..." : "Remove access"}</Text></Pressable>
             <Pressable disabled={policyBusy} onPress={() => setRemovePerson(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+
+    <Modal transparent visible={Boolean(unregisterPerson)} animationType="fade" onRequestClose={() => setUnregisterPerson(undefined)}>
+      <View style={styles.backdrop}>
+        <View style={styles.sheet}>
+          <Text style={styles.sectionTitle}>Unregister trusted person</Text>
+          <Text style={styles.body}>
+            Unregister {unregisterPerson?.name} from this owner? Their access rules, active grants, and outstanding invitations will be revoked. Their account will not be deleted, and you can invite them again later.
+          </Text>
+          <View style={styles.actionRow}>
+            <Pressable disabled={policyBusy} onPress={confirmUnregisterPerson} style={[styles.saveButton, policyBusy && styles.dimmed]}><Text style={styles.primaryText}>{policyBusy ? "Unregistering..." : "Unregister"}</Text></Pressable>
+            <Pressable disabled={policyBusy} onPress={() => setUnregisterPerson(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable>
           </View>
         </View>
       </View>
@@ -477,6 +542,7 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: "row", gap: 6 },
   smallAction: { flex: 1, minHeight: 28, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: border, borderRadius: 14, backgroundColor: orange },
   removeAction: { backgroundColor: "#E9A15F" },
+  unregisterAction: { backgroundColor: "#D88962" },
   actionText: { color: ink, fontFamily: "Georgia", fontSize: 9 },
   registerButton: { minHeight: 34, justifyContent: "center", alignItems: "center", borderRadius: 18, backgroundColor: "#A75905", borderColor: "#B16B20", borderWidth: 2 },
   primaryText: { color: "#FFF6EA", fontFamily: "EternitaDisplayBold", fontSize: 12 },
