@@ -2,6 +2,8 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { ApiError } from "../../api/client";
+import { getCurrentProfile } from "../../features/account/api";
 import { createInvite, listPeople, type Invite, type Person } from "../../features/people/api";
 import { getActivePolicy, savePolicy } from "../../features/api-auxiliary";
 import { createLetterOfWishes, listLettersOfWishes, publishLetterOfWishes, type LetterOfWishes } from "../../features/legacy/api";
@@ -21,6 +23,9 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const [pendingInvite, setPendingInvite] = useState<Invite>();
   const [letters, setLetters] = useState<LetterOfWishes[]>([]);
   const [policy, setPolicy] = useState("");
+  const [policyId, setPolicyId] = useState<string>();
+  const [policySyntax, setPolicySyntax] = useState<{ line: number; column: number; expected?: string }>();
+  const [serverFrozen, setServerFrozen] = useState(false);
 
   const [expanded, setExpanded] = useState(false);
   const [frozenDemo, setFrozenDemo] = useState(false);
@@ -30,6 +35,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const [policyBusy, setPolicyBusy] = useState(false);
   const [showWish, setShowWish] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
+  const [removePerson, setRemovePerson] = useState<Person>();
   const [inviteName, setInviteName] = useState("");
   const [inviteHandle, setInviteHandle] = useState("");
   const [title, setTitle] = useState("");
@@ -46,6 +52,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const [accessPerson, setAccessPerson] = useState<Person>();
   const [levels, setLevels] = useState<Record<string, AccessLevel>>({});
   const visiblePendingInvite = pendingInvite && !people.some((person) => person.handle === pendingInvite.handle) ? pendingInvite : undefined;
+  const registeredSecondUserCount = people.length;
   const [calendarYear, calendarMonthNumber] = calendarMonth.split("-").map(Number);
   const calendarDateCount = new Date(calendarYear, calendarMonthNumber, 0).getDate();
   const calendarStartOffset = new Date(calendarYear, calendarMonthNumber - 1, 1).getDay();
@@ -64,20 +71,49 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   useEffect(() => {
     if (!idToken) return;
     let current = true;
-    void Promise.all([listPeople(idToken), getActivePolicy(idToken), listLettersOfWishes(idToken)])
-      .then(([personResult, activePolicy, letterResult]) => {
-        if (!current) return;
-        setPeople(personResult.people);
-        setLetters(letterResult);
-        if (activePolicy) {
-          setPolicy(activePolicy.policyText);
+    void Promise.allSettled([
+      listPeople(idToken),
+      getActivePolicy(idToken),
+      listLettersOfWishes(idToken),
+      getCurrentProfile(idToken),
+    ]).then(async ([peopleResult, policyResult, lettersResult, profileResult]) => {
+      if (!current) return;
+      const failures: string[] = [];
+      if (peopleResult.status === "fulfilled") setPeople(peopleResult.value.people);
+      else failures.push(getLegacyErrorMessage(peopleResult.reason, "load trusted people"));
+      if (lettersResult.status === "fulfilled") setLetters(lettersResult.value);
+      else failures.push(getLegacyErrorMessage(lettersResult.reason, "load letters"));
 
-          setFacts(JSON.stringify(activePolicy.compiledFacts ?? "", null, 2));
+      const activePolicy = policyResult.status === "fulfilled" ? policyResult.value : undefined;
+      if (policyResult.status === "rejected") failures.push(getLegacyErrorMessage(policyResult.reason, "load policy"));
+      if (profileResult.status === "fulfilled") {
+        setServerFrozen(profileResult.value.deceased === true || activePolicy?.status === "frozen");
+      } else {
+        failures.push(getLegacyErrorMessage(profileResult.reason, "load owner status"));
+      }
+
+      if (activePolicy) {
+        setPolicy(activePolicy.policyText);
+        setPolicyId(activePolicy.policyId);
+        setFacts(JSON.stringify(activePolicy.compiledFacts ?? "", null, 2));
+        if (ownerUid) void AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify(activePolicy)).catch(() => undefined);
+      } else if (profileResult.status === "fulfilled" && profileResult.value.deceased === true && ownerUid) {
+        try {
+          const cachedPolicy = await AsyncStorage.getItem(`eternita:policy-cache:${ownerUid}`);
+          if (current && cachedPolicy) {
+            const saved = JSON.parse(cachedPolicy) as { policyId?: string; policyText?: string; compiledFacts?: unknown };
+            if (saved.policyText) setPolicy(saved.policyText);
+            if (saved.policyId) setPolicyId(saved.policyId);
+            setFacts(JSON.stringify(saved.compiledFacts ?? "", null, 2));
+          }
+        } catch {
+          if (current) failures.push("Could not load the saved policy.");
         }
-      })
-      .catch((error: unknown) => current && setMessage(error instanceof Error ? error.message : "Could not load Legacy Mode."));
+      }
+      if (current) setMessage(failures[0] ?? "");
+    });
     return () => { current = false; };
-  }, [idToken]);
+  }, [idToken, ownerUid]);
 
   useEffect(() => {
     if (!ownerUid) return;
@@ -100,23 +136,42 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     void AsyncStorage.removeItem(`eternita:pending-invite:${ownerUid}`).catch(() => undefined);
   }, [ownerUid, pendingInvite, people]);
 
+  useEffect(() => {
+    if (!idToken) return;
+    const refreshPeople = () => {
+      void listPeople(idToken)
+        .then((result) => setPeople(result.people))
+        .catch((error: unknown) => setMessage(getLegacyErrorMessage(error, "refresh trusted people")));
+    };
+    const interval = setInterval(refreshPeople, 8000);
+    return () => clearInterval(interval);
+  }, [idToken]);
+
   const tags = useMemo(() => [...new Set(entries.flatMap((entry) => entry.tags ?? []).filter((tag) => /^[a-z][a-z0-9_]{0,30}$/.test(tag)))], [entries]);
 
   async function compilePolicy() {
     if (!idToken) return setMessage("Sign in to save the access policy.");
-    if (frozenDemo) return setMessage("The demo policy is frozen. Reset the demo before editing.");
+    if (frozenDemo || serverFrozen) return setMessage("The policy is frozen after the death trigger and can no longer be changed.");
     setPolicyBusy(true); setMessage("");
+    setPolicySyntax(undefined);
     try {
-      const result = await savePolicy(idToken, policy);
+      const result = await savePolicy(idToken, policy, policyId);
 
       setFacts(JSON.stringify(result.compiledFacts ?? "", null, 2));
+      setPolicyId(result.policyId);
+      if (ownerUid) void AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify({ policyId: result.policyId, policyText: policy, compiledFacts: result.compiledFacts, status: result.status })).catch(() => undefined);
       setMessage("Policy compiled and saved.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not compile the policy."); }
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "POLICY_SYNTAX_ERROR" && error.line && error.column) {
+        setPolicySyntax({ line: error.line, column: error.column, expected: error.expected });
+        setMessage(`PolicySyntaxError · line ${error.line}, column ${error.column}${error.expected ? ` · expected ${error.expected}` : ""}`);
+      } else setMessage(getLegacyErrorMessage(error, "save policy"));
+    }
     finally { setPolicyBusy(false); }
   }
 
   function makePersonPolicy(person: Person) {
-    const personName = person.handle.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^[^a-z]+/, "trusted_person").slice(0, 31) || "trusted_person";
+    const personName = toPolicyIdentifier(person.handle);
     const statements = tags.map((tag) => {
       const access = levels[tag] ?? "SUMMARY";
       if (access === "HIDE") return "  may not see existence of entries tagged " + tag;
@@ -132,16 +187,79 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     return [...keep, block].join("\n\n");
   }
 
+  function removePersonPolicy(person: Person) {
+    const personName = toPolicyIdentifier(person.handle);
+    const blocks = policy.match(/protocol\s+[a-z][a-z0-9_]{0,30}\s*:[\s\S]*?(?=\n\s*protocol\s+[a-z][a-z0-9_]{0,30}\s*:|$)/gi) ?? [];
+    const remaining = blocks
+      .filter((block) => !new RegExp("^protocol\\s+" + personName + "\\s*:", "i").test(block.trim()))
+      .join("\n\n");
+    return remaining || `protocol ${personName}:\n  default writing mode lightfix`;
+  }
+
+  function getCurrentAccessLevels(person: Person) {
+    const protocol = getPolicyRulesForPerson(policy, person);
+    const current: Record<string, AccessLevel> = {};
+    const tagRule = /^may\s+(not\s+)?(see|read)\s+(existence|summary|full)\s+of\s+entries\s+tagged\s+([a-z][a-z0-9_]{0,30})$/i;
+    for (const tag of tags) {
+      const matches = protocol
+        .map((rule) => tagRule.exec(rule))
+        .filter((result) => result?.[4]?.toLowerCase() === tag);
+      const match = matches.find((result) => Boolean(result?.[1])) ?? matches[0];
+      if (!match) {
+        current[tag] = protocol.length ? "HIDE" : "SUMMARY";
+        continue;
+      }
+      const [, denied, , kind] = match;
+      current[tag] = denied
+        ? "HIDE"
+        : kind.toLowerCase() === "existence"
+          ? "EXISTENCE"
+          : kind.toLowerCase() === "full"
+            ? "READ"
+            : "SUMMARY";
+    }
+    return current;
+  }
+
   async function saveAccess() {
+    if (serverFrozen) return setMessage("The policy is read-only after the death trigger.");
     if (!idToken || !accessPerson) return;
     setPolicyBusy(true);
     try {
       const nextPolicy = makePersonPolicy(accessPerson);
-      const result = await savePolicy(idToken, nextPolicy);
+      const result = await savePolicy(idToken, nextPolicy, policyId);
       setPolicy(nextPolicy); setFacts(JSON.stringify(result.compiledFacts ?? "", null, 2));
+      setPolicyId(result.policyId);
+      if (ownerUid) void AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify({ policyId: result.policyId, policyText: nextPolicy, compiledFacts: result.compiledFacts, status: result.status })).catch(() => undefined);
       setAccessPerson(undefined); setMessage("Access rules saved and compiled.");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save access rules."); }
+    } catch (error) { setMessage(getLegacyErrorMessage(error, "save access rules")); }
     finally { setPolicyBusy(false); }
+  }
+
+  async function confirmRemoveAccess() {
+    if (serverFrozen) return setMessage("The policy is read-only after the death trigger.");
+    if (!idToken || !removePerson) return;
+    setPolicyBusy(true);
+    setMessage("");
+    try {
+      const nextPolicy = removePersonPolicy(removePerson);
+      if (nextPolicy === policy) {
+        setMessage(`${removePerson.name} has no saved policy access to remove.`);
+        setRemovePerson(undefined);
+        return;
+      }
+      const result = await savePolicy(idToken, nextPolicy, policyId);
+      setPolicy(nextPolicy);
+      setFacts(JSON.stringify(result.compiledFacts ?? "", null, 2));
+      setPolicyId(result.policyId);
+      if (ownerUid) void AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify({ ...result, policyText: nextPolicy })).catch(() => undefined);
+      setRemovePerson(undefined);
+      setMessage(`Removed ${removePerson.name}'s access rules. Their account remains registered.`);
+    } catch (error) {
+      setMessage(getLegacyErrorMessage(error, "remove access"));
+    } finally {
+      setPolicyBusy(false);
+    }
   }
 
   async function saveWish() {
@@ -159,16 +277,18 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
 
   async function registerPerson() {
     if (!idToken) return setMessage("Sign in to the owner account before creating an invite.");
-    if (!inviteName.trim() || !inviteHandle.trim()) return setMessage("Enter the trusted person's name and email or phone.");
+    const handle = inviteHandle.trim().replace(/^@/, "").toLowerCase();
+    if (!inviteName.trim() || !handle) return setMessage("Enter the trusted person's name and handle.");
+    if (!/^[a-z][a-z0-9_]{0,30}$/.test(handle)) return setMessage("Use a lowercase handle starting with a letter, with up to 31 letters, numbers, or underscores. Use this same handle in their policy.");
     setBusy(true); setMessage("");
     try {
-      const invite = await createInvite(idToken, { name: inviteName.trim(), handle: inviteHandle.trim().replace(/^@/, "").toLowerCase() });
+      const invite = await createInvite(idToken, { name: inviteName.trim(), handle });
       setPendingInvite(invite);
       if (ownerUid) void AsyncStorage.setItem(`eternita:pending-invite:${ownerUid}`, JSON.stringify(invite)).catch(() => undefined);
       setShowRegister(false);
-      setMessage("Invite created. Share the code; after they join, use Edit access to apply the access choices.");
+      setMessage("Invite created. Share the code; once the Asker joins, use Edit access to create or update their policy.");
       setInviteName(""); setInviteHandle("");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not create the invite."); }
+    } catch (error) { setMessage(getLegacyErrorMessage(error, "create invite")); }
     finally { setBusy(false); }
   }
 
@@ -184,33 +304,156 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
 
   return <ScrollView contentContainerStyle={[styles.content, compact && styles.contentCompact]} keyboardShouldPersistTaps="handled">
     <Text style={[styles.title, compact && styles.titleCompact]}>Legacy Mode</Text>
-    <Text style={styles.sectionTitle}>Second User: {people.length || (visiblePendingInvite ? 1 : "None")}</Text>
-    {people.length ? people.map((person) => <View key={person.uid} style={styles.personCard}>
-      <View style={styles.personHeading}><View style={{ flex: 1 }}><Text style={styles.personName}>{person.name}</Text><Text style={styles.body}>{person.handle}</Text></View><Text style={styles.badge}>REGISTERED</Text></View>
-      <Text style={styles.body}>... Know that entries mentioning them exist (no content){"\n"}... Summaries of entries mentioning them{"\n"}... Never sees personal entries</Text>
-      <View style={styles.actionRow}><Pressable style={styles.smallAction} onPress={() => { setAccessPerson(person); setLevels({}); }}><Text style={styles.actionText}>Edit access</Text></Pressable><Pressable style={[styles.smallAction, styles.removeAction]} onPress={() => setMessage("Ask the trusted person to leave the connection. Revoking an active grant is not available in the backend API.")}><Text style={styles.actionText}>Tap again to remove</Text></Pressable></View>
-    </View>) : visiblePendingInvite ? <View style={styles.personCard}><View style={styles.personHeading}><View style={{ flex: 1 }}><Text style={styles.personName}>{visiblePendingInvite.name}</Text><Text style={styles.body}>{visiblePendingInvite.handle}</Text></View><Text style={styles.badge}>INVITED</Text></View><Text style={styles.body}>Invite code: {visiblePendingInvite.code}</Text><Text style={styles.body}>Share this code so they can create an Asker account and join.</Text></View> : <View style={styles.emptySecondUser}><Text style={styles.emptyCopy}>No one is registered yet. Nobody can see anything.</Text></View>}
-    <Pressable style={styles.registerButton} onPress={() => { setShowRegister(true); setMessage(""); }}><Text style={styles.primaryText}>+ Register Second User</Text></Pressable>
+    {visiblePendingInvite && people.length ? <View style={styles.inviteNotice}><Text style={styles.body}>Invitation ready for {visiblePendingInvite.name} ({visiblePendingInvite.handle}). Share this code so they can create an Asker account and join.</Text><Text selectable style={styles.inviteCode}>Invite code: {visiblePendingInvite.code}</Text></View> : null}
+    <Text style={styles.sectionTitle}>Second User: {registeredSecondUserCount || (visiblePendingInvite ? 1 : "None")}</Text>
+    {people.length ? people.map((person) => {
+      const accessRules = getPolicyRulesForPerson(policy, person);
+      const recipientLetters = letters.filter((letter) => letter.recipientIds?.includes(person.uid));
+      return <View key={person.uid} style={[styles.personCard, styles.registeredPersonCard]}>
+        <View style={styles.personHeading}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.personName}>{person.name}</Text>
+            <Text style={styles.body}>Trusted person: {person.handle}</Text>
+          </View>
+          <Text style={styles.badge}>REGISTERED</Text>
+        </View>
+        <View style={styles.personDetails}>
+          {accessRules.length ? accessRules.map((rule, index) => <Text key={`${person.uid}-rule-${index}`} style={styles.personRule}>•  {rule}</Text>) : <Text style={styles.personRule}>•  No access rules are saved for this person yet.</Text>}
+          {recipientLetters.map((letter) => <Text key={letter.itemId} style={styles.personRule}>•  Letter “{letter.title}” {letter.releaseDate ? `opens on ${letter.releaseDate}` : letter.isDraft === false ? "is published" : "is a draft"}</Text>)}
+        </View>
+        <View style={styles.actionRow}>
+          <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => { setAccessPerson(person); setLevels(getCurrentAccessLevels(person)); }}><Text style={styles.actionText}>Edit access</Text></Pressable>
+          <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, styles.removeAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => setRemovePerson(person)}><Text style={styles.actionText}>Remove access</Text></Pressable>
+        </View>
+      </View>;
+    }) : visiblePendingInvite ? <View style={styles.personCard}>
+      <View style={styles.personHeading}>
+        <View style={{ flex: 1 }}><Text style={styles.personName}>{visiblePendingInvite.name}</Text><Text style={styles.body}>{visiblePendingInvite.handle}</Text></View>
+        <Text style={styles.badge}>INVITED</Text>
+      </View>
+      <Text style={styles.inviteCode}>Invite code: {visiblePendingInvite.code}</Text>
+      <Text style={styles.body}>The Asker enters this code when creating their account.</Text>
+    </View> : <View style={styles.emptySecondUser}><Text style={styles.emptyCopy}>No one is registered yet. Nobody can see anything.</Text></View>}
+    <Pressable disabled={serverFrozen} style={[styles.registerButton, serverFrozen && styles.disabled]} onPress={() => { setShowRegister(true); setMessage(""); }}><Text style={styles.primaryText}>+ Register Second User</Text></Pressable>
     <Text style={styles.sectionTitle}>How to register someone Safely</Text>
-    <View style={styles.infoCard}><Text style={styles.body}>... Pick someone you trust and say how they are related. Eternita suggests a starting access level.{"\n"}... Start with the least access. You can add more before the death trigger.{"\n"}... Prefer summaries over full reads for sensitive topics.{"\n"}... Use release dates for letters, so they open only when you choose.{"\n"}... Add deny rules for private topics. Deny always beats allow.{"\n"}... After the death trigger the policy is frozen and they can only read, never edit.</Text></View>
+    <View style={styles.infoCard}><Text style={styles.body}>• Pick someone you trust and say how they are related. Eternita suggests a starting access level.{"\n"}• Start with the least access. You can add more before the death trigger.{"\n"}• Prefer summaries over full reads for sensitive topics.{"\n"}• Use release dates for letters, so they open only when you choose.{"\n"}• Add deny rules for private topics. Deny always beats allow.{"\n"}• After the death trigger the policy is frozen and they can only read, never edit.</Text></View>
     <Text style={styles.sectionTitle}>Death Trigger</Text>
-    <View style={styles.infoCard}><Text style={styles.body}>{frozenDemo ? "After it, the policy is frozen and the second user may ask questions." : "After it, the policy is frozen and the second user may ask questions."}</Text><Pressable style={[styles.triggerButton, frozenDemo && styles.triggerReset]} onPress={() => { setFrozenDemo((value) => !value); setMessage(frozenDemo ? "Demo reset." : "Demo trigger fired. No backend action was sent."); }}><Text style={styles.triggerText}>{frozenDemo ? "Reset Demo" : "Fire trigger (Simulate)"}</Text></Pressable></View>
+    <View style={styles.infoCard}><Text style={styles.body}>{frozenDemo || serverFrozen ? "After it, the policy is frozen and the second user may ask questions." : "After it, the policy is frozen and the second user may ask questions."}</Text><Pressable disabled={serverFrozen} style={[styles.triggerButton, (frozenDemo || serverFrozen) && styles.triggerReset, serverFrozen && styles.disabled]} onPress={() => { setFrozenDemo((value) => !value); setMessage(frozenDemo ? "Demo reset." : "Demo trigger fired. No backend action was sent."); }}><Text style={styles.triggerText}>{serverFrozen ? "Death Trigger Confirmed" : frozenDemo ? "Reset Demo" : "Fire trigger (Simulate)"}</Text></Pressable></View>
     <Pressable style={styles.policyHeading} onPress={() => setExpanded((value) => !value)}><Text style={styles.policyTitle}>{expanded ? "▾" : "▸"} Advanced Policy Text And Prolog Facts</Text><Text style={styles.policyHint}>Registering or editing a second user rewrites these rules.</Text></Pressable>
-    {expanded ? <View style={styles.policyPanel}><TextInput editable={!frozenDemo} value={policy} onChangeText={setPolicy} multiline style={styles.policyInput} placeholder={'protocol trusted_person:\n  may see existence of entries mentioning trusted_person\n  default writing mode lightfix'} placeholderTextColor="#795638" /><Pressable disabled={policyBusy || frozenDemo} style={styles.compileButton} onPress={compilePolicy}><Text style={styles.primaryText}>{policyBusy ? "Compiling..." : "Compile"}</Text></Pressable><Text style={styles.sectionTitle}>Compiled Facts</Text><Text style={styles.facts}>{facts || "No compiled facts yet."}</Text></View> : null}
+    {expanded ? <View style={styles.policyPanel}>{serverFrozen || frozenDemo ? <Text accessibilityRole="alert" style={styles.message}>Death trigger confirmed · policy is read-only.</Text> : null}<TextInput editable={!serverFrozen && !frozenDemo} value={policy} onChangeText={(value) => { setPolicy(value); setPolicySyntax(undefined); }} multiline style={[styles.policyInput, policySyntax && styles.policyInputError]} placeholder={'protocol trusted_person:\n  may see existence of entries mentioning trusted_person\n  default writing mode lightfix'} placeholderTextColor="#795638" />{policySyntax ? <View accessibilityRole="alert" style={styles.syntaxError}><Text style={styles.syntaxTitle}>PolicySyntaxError · line {policySyntax.line}, column {policySyntax.column}</Text><Text style={styles.syntaxLine}>{policy.split(/\r?\n/)[policySyntax.line - 1] ?? ""}</Text><Text style={styles.syntaxCaret}>{" ".repeat(Math.max(0, policySyntax.column - 1))}^</Text></View> : null}<Pressable disabled={policyBusy || frozenDemo || serverFrozen} style={[styles.compileButton, (frozenDemo || serverFrozen) && styles.disabled]} onPress={compilePolicy}><Text style={styles.primaryText}>{policyBusy ? "Checking..." : "Check and Save"}</Text></Pressable><Text style={styles.sectionTitle}>Compiled Facts</Text><Text style={styles.facts}>{facts || "No compiled facts yet."}</Text></View> : null}
     <Text style={styles.sectionTitle}>Future Message and Wishes</Text>
     {letters.map((letter) => <View key={letter.itemId} style={styles.letterCard}><View style={styles.personHeading}><View style={{ flex: 1 }}><Text style={styles.letterTitle}>✉ {letter.title}</Text><Text style={styles.body}>{letter.releaseDate ? "Opens on " + letter.releaseDate : "Not released yet"}</Text></View><Text style={styles.badge}>{letter.isDraft === false ? "LETTER" : "DRAFT"}</Text></View><Text numberOfLines={2} style={styles.body}>{letter.content}</Text>{letter.isDraft !== false ? <Pressable onPress={() => { setPublishItem(letter); setAck(false); }} style={styles.publishButton}><Text style={styles.primaryText}>Publish letter</Text></Pressable> : null}</View>)}
-    <Pressable style={styles.writeButton} onPress={() => { setShowWish(true); setMessage(""); }}><Text style={styles.primaryText}>+ Write a message or wish</Text></Pressable>
+    <Pressable disabled={serverFrozen} style={[styles.writeButton, serverFrozen && styles.disabled]} onPress={() => { setShowWish(true); setMessage(""); }}><Text style={styles.primaryText}>+ Write a message or wish</Text></Pressable>
     <View style={styles.disclaimer}><MaterialCommunityIcons name="scale-balance" size={14} color="#A52D22"/><Text style={styles.disclaimerText}>Not a legal will. Philippine law has formal requirements for wills.</Text></View>
     {message ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
 
-    <Modal transparent visible={showRegister} animationType="slide" onRequestClose={() => setShowRegister(false)}><View style={styles.backdrop}><View style={[styles.sheet, compact && styles.sheetCompact]}><ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled"><Text style={styles.sectionTitle}>Second User</Text><Text style={styles.sheetTitle}>Register a trusted person</Text><TextInput value={inviteName} onChangeText={setInviteName} placeholder="Full name (use an invented name)" placeholderTextColor="#795638" style={styles.input}/><TextInput value={inviteHandle} onChangeText={setInviteHandle} placeholder="Email or Phone" autoCapitalize="none" placeholderTextColor="#795638" style={styles.input}/><Text style={styles.body}>Fill sample: Maria Dela Cruz</Text><Text style={styles.sectionTitle}>Relationship</Text><View style={[styles.pill, styles.pillSelected]}><Text style={styles.pillText}>Trusted person</Text></View><View style={styles.infoCard}><Text style={styles.badge}>SUGGESTED ACCESS</Text><Text style={styles.body}>Start with the least access. They can learn that entries mentioning them exist, read summaries of family entries, and receive your letter on its date. Business notes stay hidden. Add more only if you need to.</Text></View><Text style={styles.sectionTitle}>What they may see</Text><View style={styles.infoCard}><Text style={styles.body}>Access can be edited after the trusted person joins, because the backend only accepts policy rules for an existing person.</Text>{entries.slice(0, 6).map((entry) => <Text key={entry.id} style={styles.body}>• {entry.date} ({entry.category}) - suggested summary</Text>)}</View><View style={styles.actionRow}><Pressable disabled={busy} onPress={registerPerson} style={styles.saveButton}><Text style={styles.primaryText}>{busy ? "Creating…" : "Register"}</Text></Pressable><Pressable onPress={() => setShowRegister(false)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
+    <Modal transparent visible={showRegister} animationType="slide" onRequestClose={() => setShowRegister(false)}>
+      <View style={styles.backdrop}>
+        <View style={[styles.sheet, compact && styles.sheetCompact]}>
+          <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
+            <Text style={styles.sectionTitle}>Second User</Text>
+            <Text style={styles.sheetTitle}>Register a trusted person</Text>
+            <TextInput value={inviteName} onChangeText={setInviteName} placeholder="Full name" placeholderTextColor="#795638" style={styles.input} />
+            <TextInput value={inviteHandle} onChangeText={setInviteHandle} placeholder="Lowercase handle (e.g. maria)" autoCapitalize="none" autoCorrect={false} placeholderTextColor="#795638" style={styles.input} />
+            <Text style={styles.body}>Use a handle like maria, not an email address. Use the same handle in their policy. Example name: Maria Dela Cruz.</Text>
+            <Text style={styles.sectionTitle}>Relationship</Text>
+            <View style={[styles.pill, styles.pillSelected]}><Text style={styles.pillText}>Trusted person</Text></View>
+            <View style={styles.infoCard}><Text style={styles.badge}>SUGGESTED ACCESS</Text><Text style={styles.body}>Start with the least access. They can learn that entries mentioning them exist, read summaries of family entries, and receive your letter on its date. Business notes stay hidden. Add more only if you need to.</Text></View>
+            <Text style={styles.sectionTitle}>What they may see</Text>
+            <View style={styles.infoCard}><Text style={styles.body}>Access can be edited after the trusted person joins, because the backend only accepts policy rules for an existing person.</Text>{entries.slice(0, 6).map((entry) => <Text key={entry.id} style={styles.body}>• {entry.date} ({entry.category}) - suggested summary</Text>)}</View>
+            <View style={styles.actionRow}>
+              <Pressable disabled={busy} onPress={registerPerson} style={styles.saveButton}><Text style={styles.primaryText}>{busy ? "Creating…" : "Register"}</Text></Pressable>
+              <Pressable onPress={() => setShowRegister(false)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable>
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
 
     <Modal transparent visible={showWish} animationType="slide" onRequestClose={() => setShowWish(false)}><View style={styles.backdrop}><View style={[styles.sheet, compact && styles.sheetCompact]}><ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled"><Text style={styles.sectionTitle}>Letter of Wishes</Text><Text style={styles.sheetTitle}>Write a message or wish</Text><View style={styles.pills}><Text style={styles.pillSelected}>Letter (open on a date)</Text><Text style={styles.pill}>Final wishes</Text></View><TextInput value={title} onChangeText={setTitle} placeholder="Title, e.g. To my friend" placeholderTextColor="#795638" style={styles.input}/><Text style={styles.sectionTitle}>Who may read it</Text><View style={styles.pills}>{people.length ? people.map((person) => <Pressable key={person.uid} onPress={() => setRecipientId(person.uid)} style={[styles.pill, recipientId === person.uid && styles.pillSelected]}><Text style={styles.pillText}>{person.name}</Text></Pressable>) : <Text style={styles.body}>Register a trusted person first.</Text>}</View><Text style={styles.sectionTitle}>Your message</Text><TextInput multiline value={wish} onChangeText={setWish} placeholder="Dear..." placeholderTextColor="#795638" style={styles.messageInput}/><Text style={styles.sectionTitle}>Opens on</Text><Pressable accessibilityRole="button" accessibilityLabel="Choose release date" onPress={() => { const month = releaseDate.slice(0, 7); if (month) setCalendarMonth(month); setShowCalendar((open) => !open); }} style={styles.dateButton}><Text style={[styles.dateButtonText, !releaseDate && styles.datePlaceholder]}>{releaseDate || "Choose a date"}</Text><MaterialCommunityIcons name="calendar-month-outline" size={20} color={ink}/></Pressable>{showCalendar ? <View style={styles.calendar}><View style={styles.calendarHeader}><Pressable accessibilityLabel="Previous month" onPress={() => changeCalendarMonth(-1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-left" size={22} color={ink}/></Pressable><Text style={styles.calendarMonth}>{new Date(calendarYear, calendarMonthNumber - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Text><Pressable accessibilityLabel="Next month" onPress={() => changeCalendarMonth(1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-right" size={22} color={ink}/></Pressable></View><View style={styles.calendarGrid}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <Text key={day} style={[styles.weekday, styles.calendarCell]}>{day}</Text>)}</View><View style={styles.calendarGrid}>{calendarCells.map((day, index) => day === null ? <View key={`blank-${index}`} style={styles.calendarCell}/> : <Pressable key={day} accessibilityRole="button" accessibilityLabel={`${calendarMonth}-${String(day).padStart(2, "0")}`} onPress={() => chooseReleaseDate(day)} style={[styles.calendarCell, styles.calendarDay, releaseDate === `${calendarMonth}-${String(day).padStart(2, "0")}` && styles.calendarDaySelected]}><Text style={styles.calendarDayText}>{day}</Text></Pressable>)}</View></View> : null}<View style={styles.disclaimer}><MaterialCommunityIcons name="scale-balance" size={14} color="#A52D22"/><Text style={styles.disclaimerText}>Not a legal will. Philippine law has formal requirements for wills.</Text></View><View style={styles.actionRow}><Pressable disabled={busy} onPress={saveWish} style={styles.saveButton}><Text style={styles.primaryText}>{busy ? "Saving..." : "Save Message"}</Text></Pressable><Pressable onPress={() => setShowWish(false)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
 
     <Modal transparent visible={Boolean(publishItem)} animationType="slide" onRequestClose={() => setPublishItem(undefined)}><View style={styles.backdrop}><View style={styles.sheet}><ScrollView contentContainerStyle={styles.sheetContent}><Text style={styles.sectionTitle}>Letter of Wishes</Text><Text style={styles.sheetTitle}>Before you publish</Text><Text style={styles.body}>{publishItem?.disclaimer}</Text><Pressable style={styles.ackRow} onPress={() => setAck((value) => !value)}><MaterialCommunityIcons name={ack ? "checkbox-marked" : "checkbox-blank-outline"} size={21} color={ink}/><Text style={styles.body}>I understand this disclaimer.</Text></Pressable><View style={styles.actionRow}><Pressable disabled={!ack || busy} onPress={publishWish} style={[styles.saveButton, (!ack || busy) && styles.dimmed]}><Text style={styles.primaryText}>{busy ? "Publishing..." : "Publish"}</Text></Pressable><Pressable onPress={() => setPublishItem(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
 
-    <Modal transparent visible={Boolean(accessPerson)} animationType="slide" onRequestClose={() => setAccessPerson(undefined)}><View style={styles.backdrop}><View style={[styles.sheet, compact && styles.sheetCompact]}><ScrollView contentContainerStyle={styles.sheetContent}><Text style={styles.sectionTitle}>Edit Access</Text><Text style={styles.sheetTitle}>Edit {accessPerson?.name}</Text><Text style={styles.body}>Choose an access level for each tagged topic. Untagged entries cannot receive a separate rule.</Text>{entries.map((entry) => <View key={entry.id} style={styles.accessEntry}><Text style={styles.body}>{entry.date} ({entry.category})</Text><Text numberOfLines={2} style={styles.entryExcerpt}>{entry.excerpt}</Text><View style={styles.accessRow}>{(["EXISTENCE", "SUMMARY", "READ", "HIDE"] as AccessLevel[]).map((level) => { const tag = entry.tags?.[0]; const selected = tag ? (levels[tag] ?? "SUMMARY") === level : level === "HIDE"; return <Pressable key={level} disabled={!tag} onPress={() => tag && setLevels((current) => ({ ...current, [tag]: level }))} style={[styles.accessPill, selected && styles.accessPillSelected, !tag && styles.dimmed]}><Text style={styles.accessText}>{level}</Text></Pressable>; })}</View></View>)}{!tags.length ? <Text style={styles.message}>Tag entries first to configure access by topic.</Text> : null}<View style={styles.actionRow}><Pressable disabled={policyBusy || !tags.length} onPress={saveAccess} style={styles.saveButton}><Text style={styles.primaryText}>{policyBusy ? "Saving..." : "Save access"}</Text></Pressable><Pressable onPress={() => setAccessPerson(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
+    <Modal transparent visible={Boolean(removePerson)} animationType="fade" onRequestClose={() => setRemovePerson(undefined)}>
+      <View style={styles.backdrop}>
+        <View style={styles.sheet}>
+          <Text style={styles.sectionTitle}>Remove access</Text>
+          <Text style={styles.body}>Remove {removePerson?.name}’s entry access rules? Their account remains registered, but the policy will no longer grant them access to tagged entries.</Text>
+          <View style={styles.actionRow}>
+            <Pressable disabled={policyBusy} onPress={confirmRemoveAccess} style={[styles.saveButton, policyBusy && styles.dimmed]}><Text style={styles.primaryText}>{policyBusy ? "Removing..." : "Remove access"}</Text></Pressable>
+            <Pressable disabled={policyBusy} onPress={() => setRemovePerson(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+
+    <Modal transparent visible={Boolean(accessPerson)} animationType="slide" onRequestClose={() => setAccessPerson(undefined)}>
+      <View style={styles.backdrop}>
+        <View style={[styles.sheet, compact && styles.sheetCompact]}>
+          <ScrollView contentContainerStyle={styles.sheetContent}>
+            <Text style={styles.sectionTitle}>Edit Access</Text>
+            <Text style={styles.sheetTitle}>Edit {accessPerson?.name}</Text>
+            <Text style={styles.body}>Choose an access level for each tagged topic. Your saved choices are selected when this opens.</Text>
+            {entries.map((entry) => {
+              const entryTags = (entry.tags ?? []).filter((tag) => tags.includes(tag));
+              return <View key={entry.id} style={styles.accessEntry}>
+                <Text style={styles.body}>{entry.date} ({entry.category})</Text>
+                <Text numberOfLines={2} style={styles.entryExcerpt}>{entry.excerpt}</Text>
+                {entryTags.map((tag) => <View key={tag} style={styles.accessEntry}>
+                  <Text style={styles.body}>Tag: {tag}</Text>
+                  <View style={styles.accessRow}>
+                    {(["EXISTENCE", "SUMMARY", "READ", "HIDE"] as AccessLevel[]).map((level) => {
+                      const selected = (levels[tag] ?? "SUMMARY") === level;
+                      return <Pressable key={level} onPress={() => setLevels((current) => ({ ...current, [tag]: level }))} style={[styles.accessPill, selected && styles.accessPillSelected]}>
+                        <Text style={styles.accessText}>{level}</Text>
+                      </Pressable>;
+                    })}
+                  </View>
+                </View>)}
+              </View>;
+            })}
+            {!tags.length ? <Text style={styles.message}>No entries have policy-compatible tags. Saving will create a rule that allows only entry existence when they are mentioned.</Text> : null}
+            <View style={styles.actionRow}>
+              <Pressable disabled={policyBusy} onPress={saveAccess} style={[styles.saveButton, policyBusy && styles.dimmed]}><Text style={styles.primaryText}>{policyBusy ? "Saving..." : "Save access"}</Text></Pressable>
+              <Pressable disabled={policyBusy} onPress={() => setAccessPerson(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable>
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   </ScrollView>;
+}
+
+function toPolicyIdentifier(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^[^a-z]+/, "trusted_person").slice(0, 31) || "trusted_person";
+}
+
+function getPolicyRulesForPerson(policyText: string, person: Person) {
+  const name = toPolicyIdentifier(person.handle);
+  const pattern = "(?:^|\\n)\\s*protocol\\s+" + name + "\\s*:\\s*([\\s\\S]*?)(?=\\n\\s*protocol\\s+[a-z][a-z0-9_]{0,30}\\s*:|$)";
+  const protocol = new RegExp(pattern, "i").exec(policyText);
+  return protocol?.[1].split(/\r?\n/).map((line) => line.trim()).filter(Boolean) ?? [];
+}
+
+function getLegacyErrorMessage(error: unknown, action: string): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "Your session expired. Sign in again and retry.";
+    if (error.status === 403) return "Your owner account is not allowed to perform this action.";
+    if (error.status === 404) return "The requested Legacy data could not be found.";
+    if (error.status === 409) return "This Legacy change conflicts with the current account or policy state.";
+    if (error.status === 400) {
+      if (action.includes("policy")) return "The policy was not saved. Check its syntax and make sure each protocol uses a registered person's exact lowercase handle.";
+      if (action.includes("invite")) return "The invitation was not created. Check that the name and lowercase handle are valid.";
+      return "Some Legacy data was invalid. Check the form and try again.";
+    }
+    if (error.status >= 500) return "The Legacy service is temporarily unavailable. Try again shortly.";
+    return error.message;
+  }
+  if (error instanceof Error) {
+    if (error.message.includes("EXPO_PUBLIC_API_BASE_URL")) return "Backend URL has not been configured. Set EXPO_PUBLIC_API_BASE_URL before using Legacy Mode.";
+    return error.message;
+  }
+  return `Could not ${action}. Please try again.`;
 }
 
 const styles = StyleSheet.create({
@@ -223,6 +466,11 @@ const styles = StyleSheet.create({
   emptySecondUser: { minHeight: 85, justifyContent: "center", paddingHorizontal: 14, borderWidth: 1, borderColor: border, borderRadius: 10, backgroundColor: card },
   emptyCopy: { color: "#F6DFC5", fontFamily: "EternitaScript", fontSize: 13, fontStyle: "italic" },
   personCard: { padding: 9, gap: 5, borderWidth: 1, borderColor: border, borderRadius: 10, backgroundColor: card },
+  registeredPersonCard: { borderWidth: 1.5, backgroundColor: "#E4A35C" },
+  inviteNotice: { paddingHorizontal: 10, paddingVertical: 7, borderWidth: 1, borderColor: border, borderRadius: 8, backgroundColor: "#F3B872" },
+  inviteCode: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 11 },
+  personDetails: { gap: 2, paddingLeft: 2 },
+  personRule: { color: "#9C3020", fontFamily: "Georgia", fontSize: 9, lineHeight: 12 },
   personHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
   personName: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 13 },
   badge: { color: ink, fontFamily: "Georgia", fontWeight: "700", fontSize: 8, borderWidth: 1, borderColor: border, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
@@ -241,6 +489,12 @@ const styles = StyleSheet.create({
   policyHint: { color: "#F5D7B7", fontFamily: "Georgia", fontSize: 9 },
   policyPanel: { marginTop: -7, padding: 9, gap: 6, borderWidth: 1, borderColor: border, backgroundColor: "#AE6D2B" },
   policyInput: { minHeight: 115, padding: 9, borderWidth: 1, borderColor: "#805326", borderRadius: 5, backgroundColor: "#D8A774", color: ink, fontFamily: "Georgia", fontSize: 10, textAlignVertical: "top" },
+  policyInputError: { borderColor: "#A52E22", borderWidth: 2 },
+  syntaxError: { padding: 8, borderWidth: 1, borderColor: "#A52E22", borderRadius: 6, backgroundColor: "#F6B78A", gap: 3 },
+  syntaxTitle: { color: "#7C281E", fontFamily: "Georgia", fontWeight: "700", fontSize: 10 },
+  syntaxLine: { color: ink, fontFamily: "monospace", fontSize: 10 },
+  syntaxCaret: { color: "#A52E22", fontFamily: "monospace", fontSize: 10, marginTop: -2 },
+  disabled: { opacity: 0.65 },
   compileButton: { height: 32, justifyContent: "center", alignItems: "center", borderRadius: 16, backgroundColor: "#895017" },
   facts: { color: ink, fontFamily: "Georgia", fontSize: 9, lineHeight: 12 },
   letterCard: { padding: 8, gap: 4, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: card },

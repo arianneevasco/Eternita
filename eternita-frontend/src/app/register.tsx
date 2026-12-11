@@ -4,6 +4,7 @@ import { getCurrentProfile, isProfileNotRegistered, registerOwner } from "../fea
 import { getFirebaseAuth } from "../features/account/firebase";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { joinWithInvite } from "../features/people/api";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export default function RegisterRoute() {
   const router = useRouter();
@@ -24,12 +25,16 @@ export default function RegisterRoute() {
           const idToken = await user.getIdToken();
           try {
             const existingProfile = await getCurrentProfile(idToken);
-            if (existingProfile.role === "recipient") { router.replace("/asker"); return; }
+            if (existingProfile.role === "recipient") {
+              if (existingProfile.ownerUid) await AsyncStorage.setItem(`eternita:recipient-owner:${existingProfile.uid}`, existingProfile.ownerUid);
+              router.replace("/asker"); return;
+            }
             throw new Error("This Firebase account is already registered as an owner.");
           } catch (error) {
             if (!isProfileNotRegistered(error)) throw error;
           }
-          await joinWithInvite(idToken, { code: inviteCode, name: displayName.trim() });
+          const linkedProfile = await joinWithInvite(idToken, { code: inviteCode, name: displayName.trim() });
+          await AsyncStorage.setItem(`eternita:recipient-owner:${linkedProfile.uid}`, linkedProfile.ownerUid ?? "");
           router.replace("/asker");
           return;
         }

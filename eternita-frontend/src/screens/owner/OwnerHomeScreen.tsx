@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Pressable,
   Animated,
@@ -15,6 +15,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { BookPageFlip } from "../../components/BookPageFlip";
 import { AssistantLauncher } from "../../components/AssistantLauncher";
 import { ApiError } from "../../api/client";
+import { getActivePolicy } from "../../features/api-auxiliary";
 import {
   createEntry,
   listEntries,
@@ -37,7 +38,7 @@ type EntrySource = "VOICE" | "TEXT";
 type BottomTab = "Diary" | "Write" | "Ask" | "Star" | "Legacy" | "Vault";
 type JournalCategory = Exclude<CategoryFilter, "All" | "Favorite">;
 type Feeling = "Soft care" | "Happiness" | "Pride" | "Peace";
-type WritingModeOption = "Real Life" | "Stay as it is" | "Review";
+type WritingModeOption = "Verbatim" | "Light Fix" | "Review";
 
 export type DiaryEntryItem = {
   id: string;
@@ -54,6 +55,10 @@ export type DiaryEntryItem = {
   sequence?: number;
   previousHash?: string;
   entryHash?: string;
+  writingMode?: WritingMode;
+  originalText?: string;
+  processedText?: string;
+  suggestedText?: string;
 };
 
 type Props = {
@@ -89,11 +94,28 @@ const FEELINGS: { label: Feeling; glyph: string; mood: number }[] = [
   { label: "Pride", glyph: "❂", mood: 5 },
   { label: "Peace", glyph: "☾", mood: 3 },
 ];
-const WRITING_MODES: { label: WritingModeOption; value: WritingMode; description: string }[] = [
-  { label: "Real Life", value: "lightfix", description: "Writing help is a preview; your original stays unchanged." },
-  { label: "Stay as it is", value: "verbatim", description: "Saved exactly as you wrote or said it." },
-  { label: "Review", value: "review", description: "Suggestions are not generated in this preview." },
+const WRITING_MODES: {
+  label: WritingModeOption;
+  value: WritingMode;
+  description: string;
+}[] = [
+  {
+    label: "Light Fix",
+    value: "lightfix",
+    description: "Applies light corrections while keeping your original.",
+  },
+  {
+    label: "Verbatim",
+    value: "verbatim",
+    description: "Saved exactly as you wrote or said it.",
+  },
+  {
+    label: "Review",
+    value: "review",
+    description: "Keeps your original and shows a suggested revision.",
+  },
 ];
+
 const BOTTOM_TABS: { key: BottomTab; label: string; glyph: string }[] = [
   { key: "Diary", label: "Diary", glyph: "▭" },
   { key: "Write", label: "Write", glyph: "✎" },
@@ -131,7 +153,10 @@ export function OwnerHomeScreen({
   const [selectedFeeling, setSelectedFeeling] =
     useState<Feeling>("Soft care");
   const [selectedMode, setSelectedMode] =
-    useState<WritingModeOption>("Stay as it is");
+    useState<WritingModeOption>("Verbatim");
+  const writingModeTouched = useRef(false);
+  const [hasTouchedWritingMode, setHasTouchedWritingMode] = useState(false);
+  const [policyModeLoad, setPolicyModeLoad] = useState<{ token: string; error: string }>();
   const [entryDate, setEntryDate] = useState(() => getLocalDate());
   const [entryText, setEntryText] = useState("");
   const [entryTags, setEntryTags] = useState("");
@@ -145,6 +170,15 @@ export function OwnerHomeScreen({
   const isLoading = Boolean(
     requestToken && !externalEntries && loadedToken !== requestToken
   );
+  const isPolicyDefaultLoading = Boolean(
+    requestToken && !previewMode && policyModeLoad?.token !== requestToken
+  );
+  const policyModeError = requestToken && policyModeLoad?.token === requestToken
+    ? policyModeLoad.error
+    : "";
+  const mustChooseWritingMode =
+    !hasTouchedWritingMode &&
+    (isPolicyDefaultLoading || Boolean(policyModeError));
 
   const activeData = previewMode ? entries : externalEntries ?? entries;
 
@@ -185,7 +219,34 @@ export function OwnerHomeScreen({
     };
   }, [externalEntries, requestToken]);
 
+  useEffect(() => {
+    if (!requestToken) return;
+    let current = true;
+    void getActivePolicy(requestToken).then((policy) => {
+      const mode = parseWritingMode(policy?.compiledPolicy?.defaultMode ?? "verbatim");
+      if (!mode) throw new Error("The active policy has an unsupported writing mode.");
+      if (!current) return;
+      if (!writingModeTouched.current) {
+        const selected = WRITING_MODES.find((item) => item.value === mode);
+        if (!selected) throw new Error("The active policy has an unsupported writing mode.");
+        setSelectedMode(selected.label);
+      }
+      setPolicyModeLoad({ token: requestToken, error: "" });
+    }).catch(() => {
+      if (!current) return;
+      setPolicyModeLoad({
+        token: requestToken,
+        error: "Could not load the policy default. Choose a writing mode to continue.",
+      });
+    });
+    return () => { current = false; };
+  }, [requestToken]);
+
   const handleSaveEntry = async () => {
+    if (mustChooseWritingMode) {
+      setErrorMessage("Wait for the policy default to load, or select a writing mode manually.");
+      return;
+    }
     const trimmedText = entryText.trim();
     if (!trimmedText) {
       setErrorMessage("Write something in your entry before saving.");
@@ -217,7 +278,7 @@ export function OwnerHomeScreen({
       entryDate,
       entryTime: getLocalTime(),
       mood: feeling.mood,
-      writingMode: mode.value,
+      ...(writingModeTouched.current ? { writingMode: mode.value } : {}),
       tags: normalizeEntryTags(entryTags),
       isDraft: true,
     };
@@ -227,6 +288,7 @@ export function OwnerHomeScreen({
     setStatusMessage("");
 
     if (previewMode) {
+      const previewText = getWritingPreview(trimmedText, mode.value);
       const localEntry: DiaryEntryItem = {
         id: `preview-${Date.now()}`,
         date: entryDate,
@@ -234,6 +296,10 @@ export function OwnerHomeScreen({
         category: selectedJournal,
         source: "TEXT",
         excerpt: trimmedText,
+        originalText: trimmedText,
+        processedText: mode.value === "review" ? trimmedText : previewText,
+        suggestedText: mode.value === "review" ? previewText : undefined,
+        writingMode: mode.value,
         aiTone: selectedFeeling === "Peace" ? "moon" : "sparkle",
         tags: normalizeEntryTags(entryTags),
         isDraft: true,
@@ -246,6 +312,7 @@ export function OwnerHomeScreen({
       setSelectedCategory("All");
       setActiveTab("Diary");
       setStatusMessage("Saved in this local preview only.");
+      setSelectedEntry(localEntry);
       setIsSaving(false);
       return;
     }
@@ -260,6 +327,7 @@ export function OwnerHomeScreen({
       setSelectedCategory("All");
       setActiveTab("Diary");
       setStatusMessage("Entry saved.");
+      setSelectedEntry(savedEntry);
     } catch (error) {
       setErrorMessage(getEntryErrorMessage(error, "save"));
     } finally {
@@ -413,17 +481,49 @@ tab === "Write" ? (
                   {WRITING_MODES.map((mode) => {
                     const selected = selectedMode === mode.label;
                     return (
-                      <Pressable key={mode.label} onPress={() => setSelectedMode(mode.label)}
-                        style={[styles.modeOption, selected && styles.modeSelected]}
-                        accessibilityRole="button" accessibilityState={{ selected }}>
-                        <Text style={[styles.modeText, selected && styles.modeTextSelected]}>{mode.label}</Text>
+                      <Pressable
+                        key={mode.label}
+                        onPress={() => {
+                          writingModeTouched.current = true;
+                          setHasTouchedWritingMode(true);
+                          setSelectedMode(mode.label);
+                          setErrorMessage("");
+                        }}
+                        style={[
+                          styles.modeOption,
+                          selected && styles.modeSelected,
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                      >
+                        <Text
+                          style={[
+                            styles.modeText,
+                            selected && styles.modeTextSelected,
+                          ]}
+                        >
+                          {mode.label}
+                        </Text>
                       </Pressable>
                     );
                   })}
                 </View>
-                <Text style={[styles.modeDescription, isDesktop && styles.desktopModeDescription]}>
-                  {WRITING_MODES.find((mode) => mode.label === selectedMode)?.description}
-                </Text>
+                {policyModeError && !hasTouchedWritingMode ? (
+                  <Text accessibilityRole="alert" style={styles.errorMessage}>
+                    {policyModeError}
+                  </Text>
+                ) : (
+                  <Text
+                    style={[
+                      styles.modeDescription,
+                      isDesktop && styles.desktopModeDescription,
+                    ]}
+                  >
+                    {isPolicyDefaultLoading && !hasTouchedWritingMode
+                      ? "Loading your policy default…"
+                      : WRITING_MODES.find((mode) => mode.label === selectedMode)?.description}
+                  </Text>
+                )}
               </View>
 
               <View style={styles.formSection}>
@@ -494,6 +594,19 @@ tab === "Write" ? (
                   isDesktop && styles.desktopEntryInput,
                 ]}
               />
+              {entryText.trim() ? (() => {
+                const mode = WRITING_MODES.find((item) => item.label === selectedMode)?.value ?? "verbatim";
+                const original = entryText.trim();
+                const preview = getWritingPreview(original, mode);
+                return <View style={styles.writingPreview}>
+                  <Text style={styles.previewHeading}>WRITING PREVIEW · {selectedMode.toUpperCase()}</Text>
+                  <Text style={styles.previewLabel}>ORIGINAL</Text>
+                  <Text style={styles.previewText}>{original}</Text>
+                  <Text style={styles.previewLabel}>{mode === "review" ? "SUGGESTION" : "PROCESSED TEXT"}</Text>
+                  <Text style={styles.previewText}>{preview}</Text>
+                  {preview !== original ? <View style={styles.diffBlock}><Text style={styles.diffRemoved}>− {original.replace(/\s+/g, " ")}</Text><Text style={styles.diffAdded}>+ {preview.replace(/\s+/g, " ")}</Text></View> : <Text style={styles.diffUnchanged}>No changes in this mode.</Text>}
+                </View>;
+              })() : null}
 
               <View
                 style={[
@@ -522,15 +635,15 @@ tab === "Write" ? (
 
               <Pressable
                 onPress={handleSaveEntry}
-                disabled={isSaving}
+                disabled={isSaving || mustChooseWritingMode}
                 style={({ pressed }) => [
                   styles.saveButton,
                   isDesktop && styles.desktopSaveButton,
                   pressed && !isSaving && styles.saveButtonPressed,
-                  isSaving && styles.saveButtonDisabled,
+                  (isSaving || mustChooseWritingMode) && styles.saveButtonDisabled,
                 ]}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: isSaving, busy: isSaving }}
+                accessibilityState={{ disabled: isSaving || mustChooseWritingMode, busy: isSaving }}
               >
                 <Text style={styles.saveButtonText}>
                   {isSaving ? "Saving..." : "Save Entry"}
@@ -831,7 +944,13 @@ tab === "Write" ? (
                 </Pressable>
               </View>
               <ScrollView style={styles.modalTextScroll}>
-                <Text style={styles.modalBody}>{selectedEntry?.excerpt}</Text>
+                <Text style={styles.processedLabel}>ORIGINAL TEXT</Text>
+                <Text style={styles.modalBody}>{selectedEntry?.originalText ?? selectedEntry?.excerpt}</Text>
+                {selectedEntry?.processedText !== undefined ? <>
+                  <Text style={styles.processedLabel}>{selectedEntry.writingMode === "review" ? "SUGGESTED TEXT" : "PROCESSED TEXT"} · {(selectedEntry.writingMode ?? "verbatim").toUpperCase()}</Text>
+                  <Text style={styles.modalBody}>{selectedEntry.suggestedText ?? selectedEntry.processedText}</Text>
+                  {(selectedEntry.suggestedText ?? selectedEntry.processedText) !== (selectedEntry.originalText ?? selectedEntry.excerpt) ? <View style={styles.diffBlock}><Text style={styles.diffRemoved}>− {(selectedEntry.originalText ?? selectedEntry.excerpt).replace(/\s+/g, " ")}</Text><Text style={styles.diffAdded}>+ {(selectedEntry.suggestedText ?? selectedEntry.processedText).replace(/\s+/g, " ")}</Text></View> : <Text style={styles.diffUnchanged}>No text changes in this mode.</Text>}
+                </> : null}
                 {selectedEntry?.tags?.length ? (
                   <Text style={styles.entryTags}>
                     TAGS · {selectedEntry.tags.join(", ")}
@@ -961,6 +1080,10 @@ function mapBackendEntry(entry: DiaryEntry): DiaryEntryItem {
     category: entry.journal,
     source: "TEXT",
     excerpt: entry.originalText,
+    originalText: entry.originalText,
+    processedText: entry.finalText,
+    suggestedText: entry.suggestedText ?? (entry.writingMode === "review" ? getWritingPreview(entry.originalText, "review") : undefined),
+    writingMode: entry.writingMode ?? "verbatim",
     aiTone: entry.mood <= 2 ? "moon" : "sparkle",
     tags: entry.tags,
     starred: entry.isFavorite,
@@ -972,26 +1095,68 @@ function mapBackendEntry(entry: DiaryEntry): DiaryEntryItem {
   };
 }
 
+function parseWritingMode(value: unknown): WritingMode | undefined {
+  if (value === "light_fix") return "lightfix";
+  if (value === "verbatim" || value === "lightfix" || value === "review") {
+    return value;
+  }
+  return undefined;
+}
+
+function getWritingPreview(text: string, mode: WritingMode): string {
+  if (mode === "verbatim") return text;
+  let corrected = text.replace(/\s+/g, " ").trim();
+  corrected = corrected.replace(/\s+([.,!?;:])/g, "$1");
+  corrected = corrected.replace(/([.,!?;:])(?=[A-Za-z])/g, "$1");
+  if (corrected.length) corrected = corrected[0].toUpperCase() + corrected.slice(1);
+  if (corrected.length && !/[.!?]$/.test(corrected)) corrected += ".";
+  return corrected;
+}
+
 function getEntryErrorMessage(
   error: unknown,
   action: "load" | "save" | "publish"
 ): string {
-  if (error instanceof Error && error.message.includes("API_BASE_URL")) {
-    return "Backend URL has not been configured yet. Entries cannot sync until the backend URL is provided.";
-  }
-
   if (error instanceof ApiError) {
     if (error.status === 400) {
-      return "Please check the entry details and try again.";
+      const fieldNames: Record<string, string> = {
+        title: "title",
+        originalText: "entry text",
+        journal: "journal",
+        entryDate: "date",
+        entryTime: "time",
+        mood: "feeling",
+        tags: "tags",
+        writingMode: "writing mode",
+        isDraft: "draft state",
+      };
+      const fields = error.errors && typeof error.errors === "object"
+        ? Object.keys(error.errors).map((field) => fieldNames[field] ?? field)
+        : [];
+      return fields.length
+        ? `Please check these entry fields: ${fields.join(", ")}.`
+        : "The entry was not accepted. Check the text, date, journal, feeling, and writing mode.";
     }
-    if (error.status === 401) {
-      return "Your session has expired. Please sign in again.";
+    if (error.status === 401) return "Your session expired. Sign in again before changing diary entries.";
+    if (error.status === 403) return "Only the owner can change or publish these diary entries.";
+    if (error.status === 404) return "This diary entry could not be found. Refresh the diary and try again.";
+    if (error.status === 409) {
+      if (error.code === "ENTRY_ALREADY_PUBLISHED") return "This entry is already published.";
+      return action === "publish"
+        ? "This entry can no longer be published in its current state."
+        : "The diary could not save this change because the entry state has changed. Refresh and try again.";
     }
-    if (error.status === 403) {
-      return "You do not have permission to access these entries.";
-    }
+    if (error.status >= 500) return "The diary service is temporarily unavailable. Try again shortly.";
+    return error.message;
   }
 
+  if (error instanceof Error && error.message.includes("EXPO_PUBLIC_API_BASE_URL")) {
+    return "Backend URL has not been configured. Set EXPO_PUBLIC_API_BASE_URL before syncing diary entries.";
+  }
+  if (error instanceof Error && error.message.includes("Could not connect to the Eternita backend")) {
+    return error.message;
+  }
+  if (error instanceof Error && error.message) return error.message;
   if (action === "load") return "We could not load your entries. Please try again.";
   if (action === "publish") return "We could not publish your entry. Please try again.";
   return "We could not save your entry. Please try again.";
@@ -1182,13 +1347,42 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.inkBrown,
   },
-  modeSelector: { flexDirection: "row", borderWidth: 1.3, borderColor: COLORS.chipBorder, borderRadius: 8, overflow: "hidden" },
-  modeOption: { flex: 1, minHeight: 32, alignItems: "center", justifyContent: "center", paddingHorizontal: 4, backgroundColor: "#E8A868" },
-  modeSelected: { backgroundColor: COLORS.activeBrown },
-  modeText: { fontFamily: "Georgia", fontSize: 12, color: COLORS.inkBrown, textAlign: "center" },
-  modeTextSelected: { color: "#FFF7EA" },
-  modeDescription: { fontFamily: "Georgia", fontSize: 11, color: COLORS.inkMuted },
-  desktopModeDescription: { fontSize: 10, lineHeight: 12 },
+  modeSelector: {
+    flexDirection: "row",
+    borderWidth: 1.3,
+    borderColor: COLORS.chipBorder,
+    borderRadius: 8,
+    overflow: "hidden",
+  },
+  modeOption: {
+    flex: 1,
+    minHeight: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+    backgroundColor: "#E8A868",
+  },
+  modeSelected: {
+    backgroundColor: COLORS.activeBrown,
+  },
+  modeText: {
+    fontFamily: "Georgia",
+    fontSize: 12,
+    color: COLORS.inkBrown,
+    textAlign: "center",
+  },
+  modeTextSelected: {
+    color: "#FFF7EA",
+  },
+  modeDescription: {
+    fontFamily: "Georgia",
+    fontSize: 11,
+    color: COLORS.inkMuted,
+  },
+  desktopModeDescription: {
+    fontSize: 10,
+    lineHeight: 12,
+  },
   entryInput: {
     minHeight: 140,
     borderWidth: 1.4,
@@ -1202,6 +1396,17 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: COLORS.inkBrown,
   },
+  writingPreview: {
+    gap: 5,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.inkBrown,
+    borderRadius: 9,
+    backgroundColor: COLORS.cardCream,
+  },
+  previewHeading: { color: COLORS.inkBrown, fontFamily: "EternitaDisplayBold", fontSize: 11 },
+  previewLabel: { color: COLORS.activeBrown, fontFamily: "Georgia", fontWeight: "700", fontSize: 9, marginTop: 3 },
+  previewText: { color: COLORS.inkBrown, fontFamily: "Georgia", fontSize: 12, lineHeight: 17 },
   desktopEntryInput: {
     minHeight: 60,
   },
@@ -1519,6 +1724,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
   },
+  processedLabel: {
+    color: COLORS.inkBrown,
+    fontFamily: "EternitaDisplayBold",
+    fontSize: 10,
+    letterSpacing: 0.5,
+    marginTop: 12,
+    marginBottom: 4,
+  },
+  diffBlock: {
+    gap: 4,
+    marginTop: 8,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: COLORS.inkBrown,
+    borderRadius: 7,
+    backgroundColor: COLORS.cardPressed,
+  },
+  diffRemoved: { color: "#9B3125", fontFamily: "Georgia", fontSize: 11, lineHeight: 16 },
+  diffAdded: { color: "#245D32", fontFamily: "Georgia", fontSize: 11, lineHeight: 16 },
+  diffUnchanged: { color: COLORS.inkMuted, fontFamily: "Georgia", fontSize: 10, marginTop: 6 },
   modalEditor: {
     minHeight: 180,
     maxHeight: 420,

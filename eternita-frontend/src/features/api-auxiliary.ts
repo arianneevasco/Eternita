@@ -15,15 +15,15 @@ export function askBackend(idToken: string, ownerUid: string, question: string) 
   });
 }
 
-export type ActivePolicy = { policyId: string; policyText: string; status: string; [key: string]: unknown } | null;
+export type ActivePolicy = { policyId: string; policyText: string; status: string; compiledFacts?: unknown; compiledPolicy?: { defaultMode?: string }; [key: string]: unknown } | null;
 
 export function getActivePolicy(idToken: string) {
   return apiRequest<ActivePolicy>("/policies/active", { idToken });
 }
 
-export function savePolicy(idToken: string, policyText: string) {
-  return apiRequest<{ policyId: string; policyText: string; status: string; compiledFacts?: unknown }>("/policies", {
-    method: "POST", idToken, body: { policyText },
+export function savePolicy(idToken: string, policyText: string, policyId?: string) {
+  return apiRequest<{ policyId: string; policyText: string; status: string; compiledFacts?: unknown; compiledPolicy?: { defaultMode?: string } }>(policyId ? `/policies/${encodeURIComponent(policyId)}` : "/policies", {
+    method: policyId ? "PATCH" : "POST", idToken, body: { policyText },
   });
 }
 

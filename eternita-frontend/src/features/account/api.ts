@@ -14,6 +14,8 @@ export interface UserProfile {
   name: string;
   handle: string;
   ownerUid?: string;
+  deceased?: boolean;
+  deathReportState?: "none" | "pending" | "confirmed";
   settings?: UserSettings;
 }
 

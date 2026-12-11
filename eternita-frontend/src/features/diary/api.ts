@@ -45,6 +45,7 @@ export interface DiaryEntry extends EntryContent {
   ownerUid?: string;
   publishedAt?: BackendTimestamp;
   finalText: string;
+  suggestedText?: string;
   isHidden: boolean;
   currentVersion: number;
   previousHash: string;
@@ -57,6 +58,11 @@ export type RecipientEntrySummary = {
   accessGranted: true;
   summary: string;
 } | {
+  accessGranted: true;
+  title: string;
+  content: string;
+  createdAt?: BackendTimestamp;
+} | {
   accessGranted: false;
   message: string;
 };
@@ -65,8 +71,9 @@ export function getRecipientEntrySummary(
   idToken: string,
   ownerUid: string,
   entryId: string,
+  access: "summary" | "full" = "summary",
 ): Promise<RecipientEntrySummary> {
-  const query = new URLSearchParams({ ownerUid, access: "summary" });
+  const query = new URLSearchParams({ ownerUid, access });
   return apiRequest<RecipientEntrySummary>(
     `/entries/${encodeURIComponent(entryId)}?${query}`,
     { idToken },

@@ -26,7 +26,28 @@ type Props = {
 };
 
 type Tab = "Diary" | "Write" | "Ask" | "Star" | "Legacy" | "Vault";
-type SharedEntrySummary = { id: string; date: string; accessLevel: string; summary: string | null };
+type SharedEntryState = "available" | "existence" | "restricted" | "unavailable";
+type SharedEntrySummary = { id: string; date: string; accessLevel: string; state: SharedEntryState; summary: string | null };
+
+function getSharedEntryCopy(entry?: SharedEntrySummary) {
+  if (entry?.state === "existence") return "This entry mentions you. The owner has not allowed you to read it.";
+  if (entry?.state === "restricted") return "This entry is no longer available under the owner’s access rules.";
+  if (entry?.state === "unavailable") return "Could not load this entry. Check your connection and ask about it again.";
+  return "Entry content is unavailable.";
+}
+
+const LEGACY_STATUS_COPY: Record<string, { title: string; detail: string }> = {
+  not_requested: { title: "No access request yet", detail: "You can ask the owner to review a request to access permitted memories." },
+  pending: { title: "Request pending", detail: "Your request was sent. The owner needs to review it." },
+  approved: { title: "Request approved", detail: "The owner approved your request. Access becomes available when it is activated." },
+  active: { title: "Access active", detail: "You can ask questions about memories allowed by the owner's policy." },
+  released: { title: "Access released", detail: "Released memories remain subject to the owner's policy." },
+  denied: { title: "Request denied", detail: "The owner did not approve this request. You may send another request if appropriate." },
+  revoked: { title: "Access revoked", detail: "The owner turned off access. You may request access again." },
+  cancelled: { title: "Request cancelled", detail: "Your previous request was cancelled. You may send a new one." },
+  unavailable: { title: "Access status unavailable", detail: "Eternita could not load your access status. Check your connection and try again." },
+  unknown: { title: "Checking access", detail: "Your access status is being checked." },
+};
 
 const TABS: { key: Tab; glyph: string }[] = [
   { key: "Diary", glyph: "▭" },
@@ -86,14 +107,21 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
         const summaries = await Promise.all(result.selectedEntryIds.map(async (entryId, index) => {
           const accessLevel = result.accessLevels?.[entryId] ?? "summary";
           const citationDate = result.citations?.[index]?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? "Shared memory";
-          if (accessLevel === "existence") return { id: entryId, date: citationDate, accessLevel, summary: null };
+          if (accessLevel === "existence") return { id: entryId, date: citationDate, accessLevel, state: "existence" as const, summary: null };
           try {
-            const projection = await getRecipientEntrySummary(idToken, ownerUid, entryId);
-            return { id: entryId, date: citationDate, accessLevel, summary: projection.accessGranted ? projection.summary : null };
+            const access = accessLevel === "full" ? "full" : "summary";
+            const projection = await getRecipientEntrySummary(idToken, ownerUid, entryId, access);
+            if (!projection.accessGranted) return { id: entryId, date: citationDate, accessLevel, state: "restricted" as const, summary: null };
+            const text = "content" in projection ? projection.content : projection.summary;
+            return { id: entryId, date: citationDate, accessLevel, state: text ? "available" as const : "unavailable" as const, summary: text || null };
           } catch {
-            return { id: entryId, date: citationDate, accessLevel, summary: null };
+            return { id: entryId, date: citationDate, accessLevel, state: "unavailable" as const, summary: null };
           }
         }));
+        const unavailableCount = summaries.filter((entry) => entry.state === "unavailable").length;
+        if (unavailableCount) {
+          setMessage(`${unavailableCount} cited ${unavailableCount === 1 ? "entry could" : "entries could"} not be loaded. Check your connection and try asking again.`);
+        }
         setSharedEntries((current) => {
           const byId = new Map(current.map((entry) => [entry.id, entry]));
           summaries.forEach((entry) => byId.set(entry.id, entry));
@@ -169,7 +197,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                     <Text style={styles.summaryTag}>SHARED</Text>
                     <MaterialCommunityIcons name="lock-outline" size={18} color={COLORS.accent} />
                   </View>
-                  <Text numberOfLines={3} style={styles.summaryText}>{entry.summary ?? (entry.accessLevel === "existence" ? "This entry mentions you. The owner has not allowed you to read it." : "The entry summary is unavailable. Check your connection or ask the owner about access.")}</Text>
+                  <Text numberOfLines={3} style={styles.summaryText}>{entry.summary ?? getSharedEntryCopy(entry)}</Text>
                   <Text style={styles.readOnly}>Read-only. Only the owner can edit or delete entries.</Text>
                 </Pressable>
               )) : (
@@ -181,7 +209,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                 </View>
               )}
             </View>
-          ) : <>
+          ) : activeTab === "Ask" ? <>
           <View style={styles.titleBlock}>
             <Text style={styles.pageTitle}>Ask Eternita</Text>
             <Text style={styles.subtitle}>
@@ -273,11 +301,78 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                 isDesktop && styles.desktopEmptyCopy,
               ]}
             >
-              {answer?.status === "success" ? answer.answer : "Eternita never shares private memories by default."}
+              {answer?.answer ?? "Eternita never shares private memories by default."}
             </Text>
-            {answer?.citations?.length ? <Text style={styles.emptyCopy}>Sources: {answer.citations.join(" ")}</Text> : null}
+            {answer ? <Text style={styles.answerState}>{answer.status === "denied" ? "ACCESS DENIED · PRIVATE OR NOT YET RELEASED" : answer.status === "error" ? "ANSWER UNAVAILABLE" : "ANSWER"}</Text> : null}
+            {answer?.citations?.length ? <View style={styles.citationsBlock}><Text style={styles.citationHeading}>CITED ENTRIES</Text><View style={styles.citationRow}>{answer.selectedEntryIds.map((entryId, index) => {
+              const entry = sharedEntries.find((candidate) => candidate.id === entryId);
+              const label = entry?.date ?? answer.citations[index]?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? "Entry date";
+              const canOpen = Boolean(entry && entry.accessLevel !== "existence" && entry.summary);
+              return <Pressable key={entryId} disabled={!canOpen} onPress={() => entry && setSelectedEntry(entry)} style={[styles.citationPill, !canOpen && styles.citationDisabled]} accessibilityRole="button" accessibilityState={{ disabled: !canOpen }}><MaterialCommunityIcons name={canOpen ? "link-variant" : "lock-outline"} size={13} color={COLORS.accent} /><Text style={styles.citationText}>{label}</Text></Pressable>;
+            })}</View></View> : null}
           </View>
-          </>}
+          </> : activeTab === "Legacy" ? (
+            <View style={styles.rolePage}>
+              <View style={styles.titleBlock}>
+                <Text style={styles.pageTitle}>Legacy Access</Text>
+                <Text style={styles.subtitle}>Your access is controlled by the owner’s rules.</Text>
+              </View>
+              <View style={styles.roleInfoCard}>
+                <View style={styles.accessHeading}>
+                  <MaterialCommunityIcons name="key-outline" size={22} color={COLORS.accent} />
+                  <Text style={styles.accessTitle}>{(LEGACY_STATUS_COPY[accessStatus] ?? LEGACY_STATUS_COPY.unknown).title}</Text>
+                </View>
+                <Text style={styles.accessCopy}>{(LEGACY_STATUS_COPY[accessStatus] ?? LEGACY_STATUS_COPY.unknown).detail}</Text>
+                {["not_requested", "denied", "revoked", "cancelled"].includes(accessStatus) ? (
+                  <Pressable onPress={requestAccess} disabled={busy} style={styles.askButton} accessibilityRole="button">
+                    <Text style={styles.askButtonText}>{busy ? "Please wait…" : "Request access"}</Text>
+                  </Pressable>
+                ) : null}
+                {message ? <Text accessibilityRole="alert" style={styles.roleError}>{message}</Text> : null}
+              </View>
+              <View style={styles.roleInfoCard}>
+                <Text style={styles.sectionTitle}>What access means</Text>
+                <Text style={styles.accessCopy}>The owner’s policy decides which memories you can see and when. Approved access does not allow you to edit or delete entries.</Text>
+              </View>
+            </View>
+          ) : activeTab === "Write" ? (
+            <View style={styles.rolePage}>
+              <View style={styles.titleBlock}>
+                <Text style={styles.pageTitle}>Write</Text>
+                <Text style={styles.subtitle}>Entries belong to the owner’s diary.</Text>
+              </View>
+              <View style={styles.roleInfoCard}>
+                <MaterialCommunityIcons name="lock-outline" size={26} color={COLORS.accent} />
+                <Text style={styles.emptyTitle}>Writing is available to the owner only</Text>
+                <Text style={styles.emptyCopy}>As an asker, you can read only memories the owner’s policy permits. You cannot create or change diary entries.</Text>
+              </View>
+            </View>
+          ) : activeTab === "Star" ? (
+            <View style={styles.rolePage}>
+              <View style={styles.titleBlock}>
+                <Text style={styles.pageTitle}>Mood Insight</Text>
+                <Text style={styles.subtitle}>The owner’s constellation and mood calendar.</Text>
+              </View>
+              <View style={styles.roleInfoCard}>
+                <MaterialCommunityIcons name="star-four-points" size={28} color={COLORS.accent} />
+                <Text style={styles.emptyTitle}>Mood insights are private</Text>
+                <Text style={styles.emptyCopy}>The mood calendar and constellation are available only in the owner’s screens. Ask Eternita about a specific memory to get an answer based on entries you are allowed to see.</Text>
+                <Pressable onPress={() => setActiveTab("Ask")} style={styles.diaryAskButton} accessibilityRole="button"><Text style={styles.diaryAskText}>Ask about a memory</Text></Pressable>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.rolePage}>
+              <View style={styles.titleBlock}>
+                <Text style={styles.pageTitle}>Vault</Text>
+                <Text style={styles.subtitle}>The owner’s append-only record.</Text>
+              </View>
+              <View style={styles.roleInfoCard}>
+                <MaterialCommunityIcons name="shield-lock-outline" size={28} color={COLORS.accent} />
+                <Text style={styles.emptyTitle}>Vault verification is owner-only</Text>
+                <Text style={styles.emptyCopy}>The hash chain and tamper checks protect the owner’s records. They are not exposed in the Asker account. You can open only entries the owner’s policy permits.</Text>
+              </View>
+            </View>
+          )}
         </ScrollView>
 
         <Modal transparent visible={Boolean(selectedEntry)} animationType="fade" onRequestClose={() => setSelectedEntry(undefined)}>
@@ -287,7 +382,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                 <Text style={styles.summaryDate}>{selectedEntry?.date} (SHARED)</Text>
                 <MaterialCommunityIcons name="lock-outline" size={20} color={COLORS.accent} />
               </View>
-              <Text style={styles.summaryText}>{selectedEntry?.summary ?? (selectedEntry?.accessLevel === "existence" ? "This entry mentions you. The owner has not allowed you to read it." : "The entry summary is unavailable. Check your connection or ask the owner about access.")}</Text>
+              <Text style={styles.summaryText}>{selectedEntry?.summary ?? getSharedEntryCopy(selectedEntry)}</Text>
               <Text style={styles.readOnly}>Read-only. Only the owner can edit or delete entries.</Text>
               <Pressable onPress={() => setSelectedEntry(undefined)} style={styles.summaryClose}><Text style={styles.summaryCloseText}>Close</Text></Pressable>
             </View>
@@ -579,7 +674,17 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
     textAlign: "center",
   },
+  answerState: { color: COLORS.accent, fontFamily: "Georgia", fontWeight: "700", fontSize: 9, letterSpacing: 0.5 },
+  citationsBlock: { width: "100%", gap: 6, marginTop: 3 },
+  citationHeading: { color: COLORS.accent, fontFamily: "Georgia", fontWeight: "700", fontSize: 9, letterSpacing: 0.5 },
+  citationRow: { flexDirection: "row", flexWrap: "wrap", gap: 5 },
+  citationPill: { minHeight: 28, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, backgroundColor: COLORS.card },
+  citationDisabled: { opacity: 0.55 },
+  citationText: { color: COLORS.ink, fontFamily: "Georgia", fontSize: 10 },
   diaryPage: { flex: 1, gap: 12, paddingBottom: 14 },
+  rolePage: { flex: 1, gap: 12, paddingBottom: 14 },
+  roleInfoCard: { alignItems: "flex-start", gap: 10, padding: 16, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, backgroundColor: COLORS.card },
+  roleError: { color: "#9E2E20", fontFamily: "Georgia", fontSize: 12, lineHeight: 17 },
   summaryCard: { paddingHorizontal: 13, paddingVertical: 11, gap: 7, borderWidth: 1, borderColor: COLORS.border, borderRadius: 16, backgroundColor: "#FFB56A" },
   summaryHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
   summaryDate: { flex: 1, color: "#B62F20", fontFamily: "Georgia", fontSize: 11, fontWeight: "700" },

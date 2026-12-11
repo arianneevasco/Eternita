@@ -9,7 +9,10 @@ export class ApiError extends Error {
     message: string,
     public readonly status: number,
     public readonly code?: string,
-    public readonly errors?: unknown
+    public readonly errors?: unknown,
+    public readonly line?: number,
+    public readonly column?: number,
+    public readonly expected?: string
   ) {
     super(message);
     this.name = "ApiError";
@@ -103,7 +106,10 @@ export async function apiRequest<T>(
       getResponseMessage(payload) ?? "Backend request failed.",
       response.status,
       details && "code" in details && typeof details.code === "string" ? details.code : undefined,
-      details && "errors" in details ? details.errors : undefined
+      details && "errors" in details ? details.errors : undefined,
+      details && "line" in details && typeof details.line === "number" ? details.line : undefined,
+      details && "column" in details && typeof details.column === "number" ? details.column : undefined,
+      details && "expected" in details && typeof details.expected === "string" ? details.expected : undefined
     );
   }
 
