@@ -25,5 +25,6 @@ import { AiToolsService } from "./ai-tools.service";
     AiToolsService,
     chainIntegrityProvider,
   ],
+  exports: [GeminiService],
 })
 export class AiModule {}
