@@ -521,7 +521,6 @@ protocol recipient:
     expect(filtered.body.selectedEntryIds).not.toContain(future.entryId);
   });
 
-<<<<<<< HEAD
   it("lets an owner create, list, update, and delete bucket-list items", async () => {
     const ownerUid = unique("owner");
     const created = await request(app.getHttpServer()).post("/bucket-list").set("x-test-uid", ownerUid)
