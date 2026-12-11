@@ -183,6 +183,32 @@ Other entry routes:
 | `DELETE /entries/:entryId` | none | 200 `{entryId,isHidden:true}` (soft hide) |
 | `GET /entries/:entryId/versions` | none | 200 array of `{versionId,entryId,version,content,previousHash,entryHash,createdAt}` |
 
+### Bucket list
+
+All bucket-list routes require a Firebase bearer token and the authenticated profile must have the `owner` role. Items are scoped to the caller; clients do not send an `ownerId`.
+
+**`POST /bucket-list`** creates an open item. Strict JSON body:
+
+```json
+{"title":"Visit Japan","notes":"Plan a spring trip"}
+```
+
+`title` is required, trimmed, and 1–200 characters. Optional `notes` is at most 2,000 characters. Success is HTTP 201 with `{id,ownerId,title,notes?,status:"open",createdAt,updatedAt,completedAt:null}`; dates are ISO strings.
+
+**`GET /bucket-list`** returns the caller's items as an array, newest first. Optional `?status=open` or `?status=done` filters by status; other query fields or status values are invalid.
+
+**`PATCH /bucket-list/:id`** accepts a strict, nonempty subset of `title`, `notes`, and `status` (`"open"` or `"done"`), with the same title/notes limits. Success is HTTP 200 and returns the complete item. Marking done sets `completedAt`; changing back to open clears it.
+
+**`DELETE /bucket-list/:id`** returns HTTP 200 `{id,deleted:true}`. Another owner's item ID and a nonexistent ID both return the same normalized 404 response. Missing/invalid token is 401; a non-owner role is 403; invalid input is 400. After the death trigger, create/update/delete return 409 while list remains available.
+
+### Speech transcription
+
+**`POST /speech/transcribe`** requires a Firebase bearer token and the `owner` role. Send `multipart/form-data` with one file field named `audio`; there is no JSON request body. Maximum file size is 10 MiB. Accepted media types are `audio/webm`, `audio/ogg`, `audio/mpeg`, `audio/mp3`, `audio/wav`, `audio/mp4`, and `audio/x-m4a`.
+
+Success is HTTP 201 with the strict response shape `{"transcript":"...","language":"en"}`. Both values are nonempty strings; whitespace is trimmed. The endpoint returns a transcript only and does not persist the audio or transcript.
+
+Missing/invalid authentication returns 401; a non-owner role returns 403. Missing/empty audio or an unsupported media type returns 400, an oversized upload returns 413, and transcription-provider or invalid-result failures return a generic 500. Error responses use the normalized `{statusCode,code,message}` envelope; they do not include provider details or transcript content.
+
 ### Future messages
 
 `POST /entries/future-messages` creates a `LETTERENTRY` draft. Body fields are the ordinary entry fields (`title`, `originalText`, `journal`, `entryDate`, `entryTime`, `mood`, optional `people`, `tags`, `writingMode`) plus required `recipientId` and optional date-only `releaseDate`. A missing release date means the message is never released. Creation is always a draft; publish separately. Duplicate title-recipient pairs return HTTP 409 with `{statusCode:409,code:"DUPLICATE_LETTER_TITLE_RECIPIENT",message}`.
