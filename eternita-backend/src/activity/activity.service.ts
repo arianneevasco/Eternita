@@ -32,6 +32,7 @@ export interface ActivityDetailsByAction {
   securitySettingsChanged: { changedFields?: string[] };
   inviteCreated: { inviteId?: string; role?: string };
   recipientJoined: { inviteId?: string; recipientUid?: string; role?: string };
+  recipientUnregistered: { recipientUid?: string };
   roleAssigned: { inviteId?: string; recipientUid?: string; role?: string };
   sessionStarted: { sessionIdHash?: string };
   diaryEntryCreated: { entryId?: string };
@@ -62,7 +63,8 @@ const ACTIVITY_DETAIL_ALLOWLIST: Record<ActivityAction, readonly string[]> = {
   legacyRequestRevoked: ["requestId", "requesterUid", "status"], legacyRequestCancelled: ["requestId", "requesterUid", "status"],
   policyCreated: ["policyId", "version", "status", "supersededPolicyIds"], profileUpdated: ["changedFields"],
   securitySettingsChanged: ["changedFields"], inviteCreated: ["inviteId", "role"],
-  recipientJoined: ["inviteId", "recipientUid", "role"], roleAssigned: ["inviteId", "recipientUid", "role"],
+  recipientJoined: ["inviteId", "recipientUid", "role"], recipientUnregistered: ["recipientUid"],
+  roleAssigned: ["inviteId", "recipientUid", "role"],
   sessionStarted: ["sessionIdHash"], diaryEntryCreated: ["entryId"], diaryEntryUpdated: ["entryId", "changedFields"],
   diaryEntryPublished: ["entryId"], entryFavoriteChanged: ["entryId", "changedFields"], entryHidden: ["entryId"],
 };

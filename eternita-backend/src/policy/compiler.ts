@@ -4,6 +4,9 @@ import {
   PolicyProgram,
   WritingMode,
 } from "./ast";
+import { Beneficiary } from "../domain/Beneficiary";
+import { Grant } from "../domain/Grant";
+import { Protocol as DomainProtocol } from "../domain/Protocol";
 
 export interface CompiledPolicy {
   schemaVersion: 1;
@@ -100,6 +103,13 @@ export function compilePolicy(
     const protocolIdentity = identityMap[viewer] ?? viewer;
     // protocol/1 declares a principal only; permissions below carry access.
     facts.push(`protocol(${prologAtom(protocolIdentity)}).`);
+    const beneficiary = new Beneficiary(protocolIdentity, viewer, viewer);
+    const domainProtocol = new DomainProtocol(
+      `policy:${protocolIdentity}`,
+      beneficiary.id,
+      protocol.name,
+    );
+    beneficiary.assignProtocol(domainProtocol);
 
     for (const statement of protocol.statements) {
       if (statement.type === "see") {
@@ -124,7 +134,17 @@ export function compilePolicy(
             continue;
           }
 
-          const predicate = statement.allow ? "grant" : "deny";
+          const domainGrant = new Grant(
+            `${protocolIdentity}:${entry.entryId}:${statement.line}:${statement.allow ? "allow" : "deny"}`,
+            action,
+            {
+              type: statement.by === "mentions" ? "mentioning" : "tagged",
+              value: statement.value,
+            },
+            statement.allow ? "allow" : "deny",
+          );
+          domainProtocol.addGrant(domainGrant);
+          const predicate = domainGrant.isAllow() ? "grant" : "deny";
           const fact = `${predicate}(${prologAtom(protocolIdentity)},${prologAtom(entry.entryId)},${action}).`;
 
           if (!facts.includes(fact)) {

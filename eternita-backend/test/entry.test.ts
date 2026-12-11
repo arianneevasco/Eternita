@@ -47,6 +47,14 @@ describe("DiaryEntry", () => {
 
     expect(entry.tags).toEqual(["family"]);
   });
+
+  it("does not expose the mutable internal tag collection", () => {
+    const entry = new DiaryEntry("diary-4", "2026-11-23", "Text", ["family"]);
+    const exposedTags = entry.tags;
+    exposedTags.push("health");
+
+    expect(entry.tags).toEqual(["family"]);
+  });
 });
 
 describe("LetterOfWishes", () => {

@@ -32,7 +32,7 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "isDraft", "order": "ASCENDING" },
-        { "fieldPath": "publishedAt", "order": "DESCENDING" }
+        { "fieldPath": "sequence", "order": "DESCENDING" }
       ]
     },
     {

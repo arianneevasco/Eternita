@@ -96,8 +96,18 @@ jest.setTimeout(30_000);
     await request(app.getHttpServer()).delete(`/entries/${created.body.entryId}`).set("x-test-uid", ownerUid).expect(200);
     await request(app.getHttpServer()).get(`/entries/${created.body.entryId}`).set("x-test-uid", ownerUid).expect(200);
 
-    const entry = await getDb().collection("users").doc(ownerUid).collection("entries").doc(created.body.entryId).get();
-    expect(entry.data()).toMatchObject({ title: "Edited private title", isFavorite: true, isHidden: true, isDraft: false });
+    const entries = getDb().collection("users").doc(ownerUid).collection("entries");
+    const entry = await entries.doc(created.body.entryId).get();
+    expect(entry.data()).toMatchObject({ title: "Edited private title", isFavorite: true, isHidden: false, isDraft: false });
+    const tombstone = await entries.doc(`hide_${created.body.entryId}`).get();
+    expect(tombstone.data()).toMatchObject({
+      recordType: "tombstone",
+      eventType: "hide",
+      targetEntryId: created.body.entryId,
+    });
+    expect((await app.get(DiaryService).verifyChain(ownerUid)).isValid).toBe(true);
+    const ownerList = await request(app.getHttpServer()).get("/entries").set("x-test-uid", ownerUid).expect(200);
+    expect(ownerList.body.some((listed: any) => listed.entryId === created.body.entryId)).toBe(false);
     const events = (await activity.get()).docs.map((doc) => doc.data());
     expect(events.map((event) => event.action).sort()).toEqual([
       "diaryEntryCreated", "diaryEntryPublished", "diaryEntryUpdated", "entryFavoriteChanged", "entryHidden",
@@ -108,7 +118,7 @@ jest.setTimeout(30_000);
   });
 
   it("applies each writing mode while storing and hashing original text", async () => {
-    const { calculateEntryHash } = await import("../src/diary/entry-hash");
+    const { calculateVersionedEntryHash } = await import("../src/diary/entry-hash");
     const originalText = "  maria   visited  baguio .  ";
     const cases = [
       { mode: "verbatim", finalText: originalText },
@@ -127,7 +137,11 @@ jest.setTimeout(30_000);
 
       expect(created.body.originalText).toBe(originalText);
       expect(created.body.finalText).toBe(finalText);
-      expect(created.body).not.toHaveProperty("suggestedText");
+      if (mode === "review") {
+        expect(created.body.suggestedText).toBe("Maria visited baguio.");
+      } else {
+        expect(created.body).not.toHaveProperty("suggestedText");
+      }
 
       await request(app.getHttpServer()).post(`/entries/${created.body.entryId}/publish`)
         .set("x-test-uid", ownerUid).expect(201);
@@ -137,14 +151,16 @@ jest.setTimeout(30_000);
       const data = stored.data()!;
       expect(data.originalText).toBe(originalText);
       expect(data.finalText).toBe(finalText);
-      expect(data.entryHash).toBe(calculateEntryHash({
+      expect(data.entryHash).toBe(calculateVersionedEntryHash({
         previousHash: "GENESIS",
         ownerUid,
         entryId: created.body.entryId,
         title: data.title,
         content: originalText,
+        suggestedText: data.suggestedText ?? undefined,
         publishedAt: data.publishedAt.toDate(),
       }));
+      expect(data.hashVersion).toBe(2);
       expect((await app.get(DiaryService).verifyChain(ownerUid)).isValid).toBe(true);
     }
   });

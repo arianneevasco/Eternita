@@ -1,8 +1,8 @@
 export abstract class Entry {
-  readonly id: string;
-  date: string;
-  text: string;
-  tags: string[];
+  private readonly entryId: string;
+  private readonly entryDate: string;
+  private readonly entryText: string;
+  private readonly entryTags: string[];
 
   constructor(id: string, date: string, text: string, tags: string[] = []) {
     if (!id.trim()) {
@@ -13,10 +13,26 @@ export abstract class Entry {
       throw new Error("Entry date cannot be empty.");
     }
 
-    this.id = id;
-    this.date = date;
-    this.text = text;
-    this.tags = [...tags];
+    this.entryId = id;
+    this.entryDate = date;
+    this.entryText = text;
+    this.entryTags = [...tags];
+  }
+
+  get id(): string {
+    return this.entryId;
+  }
+
+  get date(): string {
+    return this.entryDate;
+  }
+
+  get text(): string {
+    return this.entryText;
+  }
+
+  get tags(): string[] {
+    return [...this.entryTags];
   }
 
   addTag(tag: string): void {
@@ -26,13 +42,13 @@ export abstract class Entry {
       throw new Error("Tag cannot be empty.");
     }
 
-    if (!this.tags.includes(cleanTag)) {
-      this.tags.push(cleanTag);
+    if (!this.entryTags.includes(cleanTag)) {
+      this.entryTags.push(cleanTag);
     }
   }
 
   hasTag(tag: string): boolean {
-    return this.tags.includes(tag.trim());
+    return this.entryTags.includes(tag.trim());
   }
 
   abstract describe(): string;

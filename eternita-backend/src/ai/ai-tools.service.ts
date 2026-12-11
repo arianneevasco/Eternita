@@ -11,6 +11,7 @@ import { isLetterReleaseDateReached } from "../diary/letter-release-date";
 import { LegacyService } from "../legacy/legacy.service";
 import { PolicyEvaluationService, type AccessLevel } from "../policy/policy-evaluation.service";
 import { CitationService } from "./citation.service";
+import { getHiddenEntryIds } from "../diary/entry-visibility";
 import { ContextFilterService } from "./context-filter.service";
 import { AI_ENTRY_SCAN_LIMIT, matchesAskerIdentity, type CandidateEntry, type PermittedEntry } from "./access-context";
 
@@ -147,9 +148,10 @@ export class AiToolsService {
   async findPreReleaseLetterDate(context: AiToolContext, question: string): Promise<string | undefined> {
     if (!/\b(letter|message)\b/i.test(question)) return undefined;
     await this.chainIntegrity.assertFirestoreChainValid(context.ownerUid);
+    const hiddenIds = await getHiddenEntryIds(context.ownerUid);
     const snapshot = await getDb().collection("users").doc(context.ownerUid).collection("entries")
-      .where("isDraft", "==", false).limit(AI_ENTRY_SCAN_LIMIT + 1).get();
-    if (snapshot.size > AI_ENTRY_SCAN_LIMIT) throw new Error("AI_ENTRY_SCAN_LIMIT_EXCEEDED");
+      .where("isDraft", "==", false).limit(AI_ENTRY_SCAN_LIMIT + hiddenIds.size + 1).get();
+    if (snapshot.size > AI_ENTRY_SCAN_LIMIT + hiddenIds.size) throw new Error("AI_ENTRY_SCAN_LIMIT_EXCEEDED");
 
     const grant = await this.getGrant(context);
     if (context.requesterUid !== context.ownerUid && !grant.active) return undefined;
@@ -159,7 +161,8 @@ export class AiToolsService {
     const matches: string[] = [];
     for (const document of snapshot.docs) {
       const entry = document.data() as CandidateEntry;
-      if (entry.entryType !== "LETTERENTRY" || entry.isHidden !== false || entry.recipientId !== context.requesterUid
+      if (entry.recordType === "tombstone" || hiddenIds.has(document.id)
+        || entry.entryType !== "LETTERENTRY" || entry.isHidden !== false || entry.recipientId !== context.requesterUid
         || !entry.title || !entry.releaseDate) continue;
       const decision = await this.policyEvaluation.evaluatePreReleaseLetter({
         requesterUid: context.requesterUid,
@@ -180,14 +183,15 @@ export class AiToolsService {
       return { output: { entries: [] }, permittedEntries: [], scannedCount: 0, permittedEntryCount: 0 };
     }
 
+    const hiddenIds = await getHiddenEntryIds(context.ownerUid);
     const snapshot = await getDb().collection("users").doc(context.ownerUid).collection("entries")
       .where("isHidden", "==", false).where("isDraft", "==", false)
-      .limit(AI_ENTRY_SCAN_LIMIT + 1).get();
-    if (snapshot.size > AI_ENTRY_SCAN_LIMIT) throw new Error("AI_ENTRY_SCAN_LIMIT_EXCEEDED");
+      .limit(AI_ENTRY_SCAN_LIMIT + hiddenIds.size + 1).get();
     const candidates: CandidateEntry[] = snapshot.docs.map((document) => ({
       entryId: document.id,
       ...(document.data() as Omit<CandidateEntry, "entryId">),
-    }));
+    })).filter((entry) => entry.recordType !== "tombstone" && !hiddenIds.has(entry.entryId));
+    if (candidates.length > AI_ENTRY_SCAN_LIMIT) throw new Error("AI_ENTRY_SCAN_LIMIT_EXCEEDED");
     let permitted = await this.contextFilter.filterEntries(
       context.requesterUid,
       context.ownerUid,
@@ -218,7 +222,7 @@ export class AiToolsService {
     return {
       output: { entries: returnedEntries },
       permittedEntries: returnedEntries,
-      scannedCount: snapshot.size,
+      scannedCount: candidates.length,
       permittedEntryCount,
     };
   }
@@ -270,6 +274,7 @@ export class AiToolsService {
     await this.chainIntegrity.assertFirestoreChainValid(context.ownerUid);
     const entry = await this.diary.getEntry(context.ownerUid, entryId) as CandidateEntry | null;
     if (!entry || entry.isHidden !== false || entry.isDraft !== false) return { entryId, accessLevel: "denied" };
+    if ((await getHiddenEntryIds(context.ownerUid)).has(entryId)) return { entryId, accessLevel: "denied" };
 
     const isLetter = entry.entryType === "LETTERENTRY" || entry.entryType === "LETTEROFWISHES";
     const releasedByDate = isLetter

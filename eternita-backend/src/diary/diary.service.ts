@@ -7,13 +7,27 @@ import { CreateEntryDto, EditEntryDto, FutureMessageDto, EditFutureMessageDto } 
 import { isReleaseDateReached } from "./release-date";
 import { isLetterReleaseDateReached, LETTER_RELEASE_CLOCK } from "./letter-release-date";
 import { Inject } from "@nestjs/common";
-import { calculateEntryHash } from "./entry-hash";
+import {
+  calculateHideTombstoneHash,
+  calculateVersionedEntryHash,
+} from "./entry-hash";
+import { getHiddenEntryIds } from "./entry-visibility";
+import { createDiaryModelEntry } from "../domain/entry-model";
+import { Owner } from "../domain/Owner";
+import { Vault } from "../domain/Vault";
 import { LegacyService } from "../legacy/legacy.service";
 import { MoodCalendarQueryDto } from "./mood-calendar-query.dto";
 import { getWritingModeStrategy, isWritingMode, resolveWritingMode } from "../pipeline/writing-modes";
 import { CHAIN_INTEGRITY, type ChainIntegrityVerifier, verifyFirestoreChain } from "./chain-integrity";
 import { writeActivityInTransaction } from "../activity/activity.service";
 import { CLIENT_MESSAGES } from "../config/error-messages.constants";
+
+type DiaryCreateInput = CreateEntryDto & {
+  entryType?: string;
+  releaseDate?: string;
+  recipientId?: string;
+  isReleased?: boolean;
+};
 
 @Injectable()
 export class DiaryService {
@@ -35,14 +49,17 @@ export class DiaryService {
       isDraft: true,
       entryType: "LETTERENTRY",
       isReleased: false,
-    } as CreateEntryDto);
+    });
     return data;
   }
 
   async listFutureMessages(ownerUid: string) {
     const snapshot = await this.db.collection("users").doc(ownerUid).collection("entries")
       .where("entryType", "==", "LETTERENTRY").orderBy("createdAt", "desc").get();
-    return snapshot.docs.map((document) => ({ entryId: document.id, ...document.data() }));
+    const hiddenIds = await getHiddenEntryIds(ownerUid);
+    return snapshot.docs
+      .filter((document) => !hiddenIds.has(document.id) && document.data().isHidden !== true)
+      .map((document) => ({ entryId: document.id, ...document.data() }));
   }
 
   async editFutureMessage(ownerUid: string, entryId: string, dto: EditFutureMessageDto) {
@@ -57,38 +74,72 @@ export class DiaryService {
     return this.publishDraft(ownerUid, ownerUid, entryId);
   }
 
-  async createEntry(ownerUid: string, dto: CreateEntryDto) {
+  async createEntry(ownerUid: string, dto: DiaryCreateInput) {
     const policyDefault = await resolveWritingMode(async () => {
       const policy = await this.policyStorage?.getActivePolicy(ownerUid);
       return (policy as { compiledPolicy?: { defaultMode?: unknown } } | null)?.compiledPolicy?.defaultMode;
     });
     // Use the owner's policy default only when this request does not provide a valid per-entry override.
     const writingMode = isWritingMode(dto.writingMode) ? dto.writingMode : policyDefault;
-    const modeResult = getWritingModeStrategy(writingMode).apply(dto.originalText);
     const entryReference = this.db
       .collection("users")
       .doc(ownerUid)
       .collection("entries")
       .doc();
+    const modelEntry = createDiaryModelEntry({
+      entryId: entryReference.id,
+      entryDate: dto.entryDate,
+      originalText: dto.originalText,
+      tags: dto.tags,
+      mood: dto.mood,
+      entryType: dto.entryType,
+      releaseDate: dto.releaseDate,
+      recipientId: dto.recipientId,
+    });
+    const modeResult = getWritingModeStrategy(writingMode).apply(modelEntry.text);
     const ownerReference = this.db.collection("users").doc(ownerUid);
     const isDraft = dto.isDraft ?? true;
+    if (!isDraft) {
+      await this.chainIntegrity.assertFirestoreChainValid(ownerUid);
+    }
     const publishedEntries = this.db
       .collection("users")
       .doc(ownerUid)
       .collection("entries")
       .where("isDraft", "==", false)
-      .orderBy("publishedAt", "desc")
+      .orderBy("sequence", "desc")
       .limit(1);
 
     return this.db.runTransaction(async (transaction) => {
       const now = new Date();
+      const ownerSnapshot = await transaction.get(ownerReference);
+      if (!ownerSnapshot.exists) {
+        throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_EDIT_ENTRY);
+      }
+      const ownerData = ownerSnapshot.data() ?? {};
+      const ownerModel = new Owner(
+        ownerUid,
+        typeof ownerData.email === "string" ? ownerData.email : "",
+        typeof ownerData.displayName === "string"
+          ? ownerData.displayName
+          : typeof ownerData.name === "string" ? ownerData.name : "",
+      );
+      const vaultModel = new Vault(ownerUid, ownerModel.id);
+      ownerModel.createVault(vaultModel);
+      vaultModel.addEntry({
+        id: modelEntry.id,
+        title: dto.title,
+        content: modelEntry.text,
+        tags: modelEntry.tags,
+        mentionedPeople: dto.people ?? [],
+      });
+      const [vaultEntry] = vaultModel.getEntriesForOwner();
       let previousHash = "GENESIS";
       let sequence: number | undefined;
       let publishedAt: Date | undefined;
       let entryHash = "GENESIS";
 
       if (!isDraft) {
-        const ownerSnapshot = await transaction.get(ownerReference);
         const lastEntriesSnapshot = await transaction.get(publishedEntries);
         const lastEntry = lastEntriesSnapshot.empty
           ? undefined
@@ -96,30 +147,38 @@ export class DiaryService {
         previousHash = lastEntry?.entryHash ?? "GENESIS";
         sequence = (lastEntry?.sequence ?? ownerSnapshot.data()?.lastSeq ?? 0) + 1;
         publishedAt = now;
-        entryHash = calculateEntryHash({
+        entryHash = calculateVersionedEntryHash({
           previousHash,
           ownerUid,
           entryId: entryReference.id,
           title: dto.title,
-          content: dto.originalText,
+          content: modelEntry.text,
+          suggestedText: modeResult.suggestedText,
           publishedAt,
         });
       }
 
       const entryData = {
-        entryId: entryReference.id,
-        ownerUid,
         ...dto,
+        ownerUid,
+        recordType: "entry",
+        entryId: vaultEntry.id,
+        entryDate: modelEntry.date,
+        originalText: vaultEntry.content,
+        tags: [...vaultEntry.tags],
         writingMode,
         isFavorite: false,
         people: dto.people ?? [],
-        tags: dto.tags ?? [],
         isDraft,
         finalText: modeResult.finalText,
+        ...(modeResult.suggestedText === undefined
+          ? {}
+          : { suggestedText: modeResult.suggestedText }),
         isHidden: false,
         currentVersion: 1,
         previousHash,
         entryHash,
+        ...(!isDraft ? { hashVersion: 2 } : {}),
         createdAt: now,
         updatedAt: now,
         ...(publishedAt ? { publishedAt, sequence } : {}),
@@ -172,9 +231,11 @@ export class DiaryService {
       entryId: document.id,
       ...document.data(),
     }));
+    const hiddenIds = await getHiddenEntryIds(ownerUid);
+    const visibleEntries = entries.filter((entry) => !hiddenIds.has(entry.entryId));
     return journal === undefined
-      ? entries
-      : entries.filter((entry) => entry.journal === journal);
+    ? visibleEntries
+    : visibleEntries.filter((entry) => entry.journal === journal);
   }
 
   async listJournals(ownerUid: string): Promise<{ journals: string[] }> {
@@ -196,15 +257,18 @@ export class DiaryService {
 
     const visibleEntries: Array<Record<string, any>> = snapshot.docs
       .map((document): Record<string, any> => ({ entryId: document.id, ...document.data() }))
+      .filter((entry) => entry.recordType !== "tombstone")
       .filter((entry) => entry.isHidden === false)
       .filter((entry) => typeof entry.entryDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry.entryDate))
       .filter((entry) => Number.isInteger(entry.mood) && entry.mood >= 1 && entry.mood <= 5)
       .filter((entry) => query.startDate === undefined || entry.entryDate >= query.startDate)
       .filter((entry) => query.endDate === undefined || entry.entryDate <= query.endDate)
       .filter((entry) => query.journal === undefined || entry.journal === query.journal);
+    const hiddenIds = await getHiddenEntryIds(ownerUid);
+    const permittedEntries = visibleEntries.filter((entry) => !hiddenIds.has(entry.entryId));
 
     const groups = new Map<string, Array<{ entryId: string; mood: number; journal: string | null; entryTime: string | null; createdAt: string | null }>>();
-    for (const entry of visibleEntries) {
+    for (const entry of permittedEntries) {
       const date = entry.entryDate as string;
       const entries = groups.get(date) ?? [];
       const createdAt = entry.createdAt && typeof entry.createdAt.toDate === "function"
@@ -228,7 +292,7 @@ export class DiaryService {
       .sort(([left], [right]) => right.localeCompare(left))
       .map(([date, entries]) => ({ date, entries }));
 
-    return { days, totalEntries: visibleEntries.length };
+    return { days, totalEntries: permittedEntries.length };
   }
 
   async getMoodInsights(ownerUid: string) {
@@ -236,12 +300,15 @@ export class DiaryService {
       .where("isHidden", "==", false).where("isDraft", "==", false).get();
     const entries = snapshot.docs
       .map((document): Record<string, any> => ({ entryId: document.id, ...document.data() }))
+      .filter((entry) => entry.recordType !== "tombstone")
       .filter((entry) => entry.isHidden === false && entry.isDraft === false)
       .filter((entry) => typeof entry.entryDate === "string" && isValidDateOnly(entry.entryDate));
+    const hiddenIds = await getHiddenEntryIds(ownerUid);
+    const visibleEntries = entries.filter((entry) => !hiddenIds.has(entry.entryId));
 
     const monthTotals = new Map<string, { total: number; count: number }>();
     const weekdayTotals = new Map<number, number>();
-    for (const entry of entries) {
+    for (const entry of visibleEntries) {
       const date = entry.entryDate as string;
       const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
       weekdayTotals.set(weekday, (weekdayTotals.get(weekday) ?? 0) + 1);
@@ -287,13 +354,16 @@ export class DiaryService {
 
     const entries = snapshot.docs
       .map((document): Record<string, any> => ({ entryId: document.id, ...document.data() }))
+      .filter((entry) => entry.recordType !== "tombstone")
       .filter((entry) => entry.isHidden === false)
       .filter((entry) => typeof entry.entryDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry.entryDate))
       .filter((entry) => entry.entryDate < referenceDate)
       .filter((entry) => entry.entryDate.slice(5) === referenceDate.slice(5))
       .sort((left, right) => right.entryDate.localeCompare(left.entryDate));
+    const hiddenIds = await getHiddenEntryIds(ownerUid);
+    const visibleEntries = entries.filter((entry) => !hiddenIds.has(entry.entryId));
 
-    const items = entries.map((entry) => ({
+    const items = visibleEntries.map((entry) => ({
       entryId: entry.entryId as string,
       title: typeof entry.title === "string" ? entry.title : null,
       entryDate: entry.entryDate as string,
@@ -319,6 +389,7 @@ export class DiaryService {
     }
 
     const data = entrySnapshot.data() as Record<string, any>;
+    if (data.recordType === "tombstone") return null;
     return { entryId: entrySnapshot.id, ...data };
   }
 
@@ -355,6 +426,28 @@ export class DiaryService {
         ? currentEntry.writingMode
         : "verbatim";
       const modeResult = getWritingModeStrategy(writingMode).apply(originalText);
+      const entryDate = dto.entryDate ?? currentEntry.entryDate;
+      const tags = dto.tags ?? currentEntry.tags;
+      const mood = dto.mood ?? currentEntry.mood;
+      if (
+        typeof entryDate !== "string" ||
+        !Array.isArray(tags) ||
+        !tags.every((tag) => typeof tag === "string") ||
+        !Number.isInteger(mood) ||
+        mood < 1 ||
+        mood > 5
+      ) {
+        throw new ConflictException(CLIENT_MESSAGES.INVALID_STORED_ENTRY);
+      }
+      createDiaryModelEntry({
+        ...currentEntry,
+        ...dto,
+        entryId,
+        entryDate,
+        originalText,
+        tags,
+        mood,
+      });
 
       const nextVersion = (currentEntry.currentVersion ?? 1) + 1;
       const now = new Date();
@@ -384,6 +477,7 @@ export class DiaryService {
         ...dto,
         writingMode,
         finalText: modeResult.finalText,
+        suggestedText: modeResult.suggestedText ?? null,
         currentVersion: nextVersion,
         updatedAt: now,
       });
@@ -397,7 +491,13 @@ export class DiaryService {
         details: { entryId, changedFields: Object.keys(dto).sort() },
       }, now, this.db);
 
-      return { entryId, currentVersion: nextVersion, updatedAt: now };
+      return {
+        entryId,
+        currentVersion: nextVersion,
+        updatedAt: now,
+        finalText: modeResult.finalText,
+        suggestedText: modeResult.suggestedText,
+      };
     });
   }
 
@@ -426,17 +526,74 @@ export class DiaryService {
     if (requesterUid !== ownerUid) {
       throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_HIDE);
     }
-    const entryReference = this.db
+    await this.chainIntegrity.assertFirestoreChainValid(ownerUid);
+
+    const entries = this.db
       .collection("users")
       .doc(ownerUid)
-      .collection("entries")
-      .doc(entryId);
+      .collection("entries");
+    const entryReference = entries.doc(entryId);
+    const ownerReference = this.db.collection("users").doc(ownerUid);
+    const tombstoneReference = entries.doc(`hide_${entryId}`);
+    const latestChainRecord = entries
+      .where("isDraft", "==", false)
+      .orderBy("sequence", "desc")
+      .limit(1);
+
     await this.db.runTransaction(async (transaction) => {
       const entrySnapshot = await transaction.get(entryReference);
+      const ownerSnapshot = await transaction.get(ownerReference);
+      const latestSnapshot = await transaction.get(latestChainRecord);
+      const existingTombstone = await transaction.get(tombstoneReference);
       if (!entrySnapshot.exists) throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_HIDE);
       const entry = entrySnapshot.data() as Record<string, any>;
+      if (entry.ownerUid !== ownerUid || entry.recordType === "tombstone") {
+        throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_HIDE);
+      }
+      if (entry.isDraft === true) {
+        throw new ConflictException(CLIENT_MESSAGES.HIDE_DRAFT_ENTRY);
+      }
+      if (existingTombstone.exists) {
+        const existing = existingTombstone.data() as Record<string, any>;
+        if (existing.recordType === "tombstone" && existing.targetEntryId === entryId) {
+          return;
+        }
+        throw new ConflictException(CLIENT_MESSAGES.TOMBSTONE_ID_CONFLICT);
+      }
+
       const now = new Date();
-      transaction.update(entryReference, { isHidden: true, updatedAt: now });
+      const latest = latestSnapshot.empty
+        ? undefined
+        : latestSnapshot.docs[0].data() as Record<string, any>;
+      const previousHash = latest?.entryHash ?? ownerSnapshot.data()?.lastHash ?? "GENESIS";
+      const sequence = (latest?.sequence ?? ownerSnapshot.data()?.lastSeq ?? 0) + 1;
+      const entryHash = calculateHideTombstoneHash({
+        previousHash,
+        ownerUid,
+        entryId: tombstoneReference.id,
+        targetEntryId: entryId,
+        sequence,
+        publishedAt: now,
+      });
+      transaction.create(tombstoneReference, {
+        entryId: tombstoneReference.id,
+        ownerUid,
+        recordType: "tombstone",
+        hashVersion: 2,
+        eventType: "hide",
+        targetEntryId: entryId,
+        sequence,
+        previousHash,
+        entryHash,
+        isDraft: false,
+        publishedAt: now,
+        createdAt: now,
+      });
+      transaction.set(ownerReference, {
+        lastSeq: sequence,
+        lastHash: entryHash,
+      }, { merge: true });
+
       if (entry.entryType === "LETTERENTRY") {
         const activityReference = this.db.collection("users").doc(ownerUid).collection("activity").doc();
         transaction.create(activityReference, { activityId: activityReference.id, ownerUid, actorUid: requesterUid, action: "futureMessageHidden", createdAt: now, entryId });
@@ -446,7 +603,14 @@ export class DiaryService {
         }, now, this.db);
       }
     });
-    return { entryId, isHidden: true };
+    const tombstone = await tombstoneReference.get();
+    return {
+      entryId,
+      tombstoneId: tombstone.id,
+      sequence: tombstone.data()?.sequence,
+      entryHash: tombstone.data()?.entryHash,
+      isHidden: true,
+    };
   }
 
   async listVersions(ownerUid: string, entryId: string) {
@@ -469,6 +633,7 @@ export class DiaryService {
     if (requesterUid !== ownerUid) {
       throw new ForbiddenException(CLIENT_MESSAGES.OWNER_ONLY_PUBLISH);
     }
+    await this.chainIntegrity.assertFirestoreChainValid(ownerUid);
     const entryReference = this.db
       .collection("users")
       .doc(ownerUid)
@@ -480,7 +645,7 @@ export class DiaryService {
       .doc(ownerUid)
       .collection("entries")
       .where("isDraft", "==", false)
-      .orderBy("publishedAt", "desc")
+      .orderBy("sequence", "desc")
       .limit(1);
 
     try {
@@ -511,17 +676,25 @@ export class DiaryService {
         // The chain commits to the owner's original text; processed mode output
         // remains separately stored in finalText and never replaces that input.
         const content = entry.originalText ?? entry.finalText;
-        const entryHash = calculateEntryHash({
+        const modeResult = getWritingModeStrategy(
+          isWritingMode(entry.writingMode) ? entry.writingMode : "verbatim",
+        ).apply(content);
+        const entryHash = calculateVersionedEntryHash({
           previousHash,
           ownerUid,
           entryId,
           title: entry.title,
           content,
+          suggestedText: modeResult.suggestedText,
           publishedAt,
         });
 
         transaction.update(entryReference, {
+          recordType: "entry",
+          hashVersion: 2,
           isDraft: false,
+          finalText: modeResult.finalText,
+          suggestedText: modeResult.suggestedText ?? null,
           publishedAt,
           sequence,
           previousHash,
@@ -586,8 +759,11 @@ export class DiaryService {
       throw new AccessDenied("Entry not available.");
     }
 
-    if (requesterUid !== ownerUid && entry.isHidden) {
-      throw new AccessDenied("Entry not available.");
+    if (requesterUid !== ownerUid) {
+      const hiddenIds = await getHiddenEntryIds(ownerUid);
+      if (entry.isHidden || hiddenIds.has(entryId)) {
+        throw new AccessDenied("Entry not available.");
+      }
     }
 
     const isLetterEntry = entry.entryType === "LETTERENTRY";

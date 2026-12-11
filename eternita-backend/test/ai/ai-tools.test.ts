@@ -13,6 +13,9 @@ jest.mock("@nestjs/common", () => ({
   },
 }));
 jest.mock("../../src/config/firebase", () => ({ getDb: () => mockState.db }));
+jest.mock("../../src/diary/entry-visibility", () => ({
+  getHiddenEntryIds: async () => new Set<string>(),
+}));
 jest.mock("@google/genai", () => ({
   FunctionCallingConfigMode: { AUTO: "AUTO" },
   Type: { OBJECT: "OBJECT", STRING: "STRING", INTEGER: "INTEGER", BOOLEAN: "BOOLEAN" },

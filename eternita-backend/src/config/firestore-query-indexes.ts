@@ -26,6 +26,10 @@ const entryIndex = (fields: FirestoreIndexField[]): FirestoreIndexDefinition => 
   queryScope: "COLLECTION",
   fields,
 });
+const entrySequenceIndex = entryIndex([
+  { fieldPath: "isDraft", order: "ASCENDING" },
+  { fieldPath: "sequence", order: "DESCENDING" },
+]);
 
 const policyIndex: FirestoreIndexDefinition = {
   collectionGroup: "policies",
@@ -132,12 +136,9 @@ export const firestoreQueryInventory: FirestoreQueryInventoryItem[] = [
     collection: "users/{ownerUid}/entries",
     queryScope: "COLLECTION",
     filters: ["isDraft == false"],
-    orderBy: ["publishedAt DESC"],
+    orderBy: ["sequence DESC"],
     limit: 1,
-    requiredCompositeIndex: entryIndex([
-      { fieldPath: "isDraft", order: "ASCENDING" },
-      { fieldPath: "publishedAt", order: "DESCENDING" },
-    ]),
+    requiredCompositeIndex: entrySequenceIndex,
   },
   {
     id: "diary.listEntries",
@@ -169,12 +170,9 @@ export const firestoreQueryInventory: FirestoreQueryInventoryItem[] = [
     collection: "users/{ownerUid}/entries",
     queryScope: "COLLECTION",
     filters: ["isDraft == false"],
-    orderBy: ["publishedAt DESC"],
+    orderBy: ["sequence DESC"],
     limit: 1,
-    requiredCompositeIndex: entryIndex([
-      { fieldPath: "isDraft", order: "ASCENDING" },
-      { fieldPath: "publishedAt", order: "DESCENDING" },
-    ]),
+    requiredCompositeIndex: entrySequenceIndex,
   },
   {
     id: "diary.verifyChain.publishedEntries",

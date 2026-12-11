@@ -11,6 +11,7 @@ export interface CandidateEntry {
   isDraft?: boolean;
   mood?: number;
   isFavorite?: boolean;
+  recordType?: "entry" | "tombstone";
   entryType?: "LETTERENTRY" | "LETTEROFWISHES";
   recipientId?: string;
   title?: string;

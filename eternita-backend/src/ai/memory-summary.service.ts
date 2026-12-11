@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { getDb } from "../config/firebase";
+import { getHiddenEntryIds } from "../diary/entry-visibility";
 import { LegacyService } from "../legacy/legacy.service";
 import { AI_ENTRY_SCAN_LIMIT, type CandidateEntry, type PermittedEntry } from "./access-context";
 import { AiUseLogService } from "./ai-use-log.service";
@@ -114,13 +115,19 @@ export class MemorySummaryService {
     if (kind === "life-story") query = query.where("isFavorite", "==", true);
     if (period) query = query.where("entryDate", ">=", period.startDate).where("entryDate", "<=", period.endDate);
 
-    const snapshot = await query.limit(SUMMARY_CANDIDATE_LIMIT + 1).get();
+    const hiddenIds = await getHiddenEntryIds(ownerUid);
+    const snapshot = await query.limit(SUMMARY_CANDIDATE_LIMIT + hiddenIds.size + 1).get();
     const candidates = snapshot.docs.map((document) => ({
       ...(document.data() as Omit<CandidateEntry, "entryId">),
       entryId: document.id,
-    })).sort((left, right) =>
+    })).filter((entry) => entry.recordType !== "tombstone" && !hiddenIds.has(entry.entryId))
+      .sort((left, right) =>
       (left.entryDate ?? "").localeCompare(right.entryDate ?? "") || left.entryId.localeCompare(right.entryId));
-    return { candidates, size: snapshot.size, exceeded: snapshot.size > SUMMARY_CANDIDATE_LIMIT };
+    return {
+      candidates: candidates.slice(0, SUMMARY_CANDIDATE_LIMIT + 1),
+      size: candidates.length,
+      exceeded: candidates.length > SUMMARY_CANDIDATE_LIMIT,
+    };
   }
 
   private async nothing(

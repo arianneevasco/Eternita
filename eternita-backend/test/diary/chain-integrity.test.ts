@@ -10,7 +10,12 @@ import {
   verifyFirestoreChain,
 } from "../../src/diary/chain-integrity";
 import { TamperDetected } from "../../src/storage/types";
-import { calculateEntryHash } from "../../src/diary/entry-hash";
+import {
+  calculateEntryHash,
+  calculateHideTombstoneHash,
+  calculateVersionedEntryHash,
+} from "../../src/diary/entry-hash";
+import { getWritingModeStrategy } from "../../src/pipeline/writing-modes";
 
 const OWNER = "owner-1";
 
@@ -80,6 +85,77 @@ describe("verifyFirestoreChain", () => {
     expect(result.isValid).toBe(true);
   });
 
+  it("accepts a versioned review entry followed by a hash-chained hide tombstone", async () => {
+    const publishedAt = new Date("2026-01-01T00:00:00.000Z");
+    const [legacy] = linked([entry()]);
+    const suggestedText = getWritingModeStrategy("review").apply("Hello").suggestedText;
+    const review: Record<string, any> = {
+      ...entry({
+        sequence: 2,
+        recordType: "entry",
+        hashVersion: 2,
+        writingMode: "review",
+        finalText: "Hello",
+        suggestedText,
+        publishedAt,
+      }),
+    };
+    const reviewHash = calculateVersionedEntryHash({
+      previousHash: legacy.entryHash,
+      ownerUid: OWNER,
+      entryId: review.entryId,
+      title: review.title,
+      content: review.originalText,
+      suggestedText: review.suggestedText,
+      publishedAt,
+    });
+    const tombstone = {
+      entryId: "hide_e1",
+      recordType: "tombstone",
+      hashVersion: 2,
+      eventType: "hide",
+      targetEntryId: "e1",
+      sequence: 3,
+      previousHash: reviewHash,
+      publishedAt: new Date("2026-01-02T00:00:00.000Z"),
+    };
+    const tombstoneHash = calculateHideTombstoneHash({
+      previousHash: reviewHash,
+      ownerUid: OWNER,
+      entryId: tombstone.entryId,
+      targetEntryId: tombstone.targetEntryId,
+      sequence: tombstone.sequence,
+      publishedAt: tombstone.publishedAt,
+    });
+    const records = [
+      legacy,
+      { ...review, previousHash: legacy.entryHash, entryHash: reviewHash },
+      { ...tombstone, entryHash: tombstoneHash },
+    ];
+    chain(records, { lastSeq: 3, lastHash: tombstoneHash });
+
+    await expect(verifyFirestoreChain(OWNER)).resolves.toMatchObject({ isValid: true });
+  });
+
+  it("rejects a tampered hide tombstone", async () => {
+    const tombstone = {
+      entryId: "hide_e1",
+      recordType: "tombstone",
+      hashVersion: 2,
+      eventType: "hide",
+      targetEntryId: "e1",
+      sequence: 1,
+      previousHash: "GENESIS",
+      publishedAt: new Date("2026-01-02T00:00:00.000Z"),
+      entryHash: "incorrect",
+    };
+    chain([tombstone], { lastSeq: 1, lastHash: "incorrect" });
+
+    const result = await verifyFirestoreChain(OWNER);
+    expect(result.isValid).toBe(false);
+    expect(result.reason).toContain("tombstone hash");
+  });
+
   it("accepts a Firestore Timestamp publication date", async () => {
     const date = new Date("2026-01-01T00:00:00.000Z");
     const [e] = linked([entry({ publishedAt: date })]);
@@ -87,6 +163,12 @@ describe("verifyFirestoreChain", () => {
     chain([withTimestamp], { lastSeq: 1, lastHash: e.entryHash });
     const result = await verifyFirestoreChain(OWNER);
     expect(result.isValid).toBe(true);
+  });
+
+  it("accepts the legacy zero-hash checkpoint for an empty diary", async () => {
+    chain([], { lastSeq: 0, lastHash: "0".repeat(64) });
+
+    await expect(verifyFirestoreChain(OWNER)).resolves.toMatchObject({ isValid: true });
   });
 
   it("rejects a broken sequence", async () => {

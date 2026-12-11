@@ -5,6 +5,8 @@ import { writeActivityInTransaction } from "../activity/activity.service";
 import { compilePolicy } from "./compiler";
 import { parsePolicy } from "./parser";
 import { CLIENT_MESSAGES } from "../config/error-messages.constants";
+import { getHiddenEntryIds } from "../diary/entry-visibility";
+import { removePersonAccessRules } from "./person-access-policy";
 
 @Injectable()
 export class PolicyStorageService {
@@ -16,11 +18,16 @@ export class PolicyStorageService {
       .doc(ownerUid)
       .collection("entries")
       .get();
-    const compiled = compilePolicy(policyText, entriesSnapshot.docs.map((document) => ({
+    const hiddenIds = await getHiddenEntryIds(ownerUid);
+    const compiled = compilePolicy(policyText, entriesSnapshot.docs
+      .filter((document) => document.data().recordType !== "tombstone"
+        && document.data().isHidden !== true
+        && !hiddenIds.has(document.id))
+      .map((document) => ({
       entryId: document.id,
       people: (document.data().people as string[] | undefined) ?? [],
       tags: (document.data().tags as string[] | undefined) ?? [],
-    })), identityMap, { knownPeople: new Set(Object.keys(identityMap)) });
+      })), identityMap, { knownPeople: new Set(Object.keys(identityMap)) });
 
     const policyReference = db
       .collection("users")
@@ -50,7 +57,6 @@ export class PolicyStorageService {
       if (ownerSnapshot.data()?.deceased === true) {
         throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
       }
-
       const activePolicies = await transaction.get(
         policyReference.parent.where("status", "==", "active"),
       );
@@ -129,7 +135,9 @@ export class PolicyStorageService {
     return Object.fromEntries(resolved);
   }
 
-  async getActivePolicy(ownerUid: string) {
+  async getActivePolicy(
+    ownerUid: string,
+  ): Promise<(Record<string, unknown> & { policyId: string }) | null> {
     const snapshot = await getDb()
       .collection("users")
       .doc(ownerUid)
@@ -145,21 +153,45 @@ export class PolicyStorageService {
 
     const document = snapshot.docs[0];
 
-    return {
-      policyId: document.id,
-      ...document.data()
-    };
+    return { ...document.data(), policyId: document.id };
+  }
+
+  async removePersonAccess(ownerUid: string, handle: string) {
+    const policy = await this.getActivePolicy(ownerUid);
+    if (!policy || typeof policy.policyText !== "string") return undefined;
+
+    const policyText = removePersonAccessRules(policy.policyText, handle);
+    if (policyText === policy.policyText) {
+      return {
+        policyId: policy.policyId,
+        policyText,
+        compiledFacts: Array.isArray(policy.compiledFacts)
+          ? policy.compiledFacts.filter((fact): fact is string => typeof fact === "string")
+          : [],
+      };
+    }
+    if (policyText === undefined) {
+      await this.deletePolicy(ownerUid, policy.policyId);
+      return { policyId: null, policyText: "", compiledFacts: [] };
+    }
+
+    return this.updatePolicy(ownerUid, policy.policyId, policyText);
   }
 
   async updatePolicy(ownerUid: string, policyId: string, policyText: string) {
     const db = getDb();
     const identityMap = await this.getPolicyIdentityMap(ownerUid, policyText);
     const entries = await db.collection("users").doc(ownerUid).collection("entries").get();
-    const compiled = compilePolicy(policyText, entries.docs.map((document) => ({
+    const hiddenIds = await getHiddenEntryIds(ownerUid);
+    const compiled = compilePolicy(policyText, entries.docs
+      .filter((document) => document.data().recordType !== "tombstone"
+        && document.data().isHidden !== true
+        && !hiddenIds.has(document.id))
+      .map((document) => ({
       entryId: document.id,
       people: (document.data().people as string[] | undefined) ?? [],
       tags: (document.data().tags as string[] | undefined) ?? [],
-    })), identityMap, { knownPeople: new Set(Object.keys(identityMap)) });
+      })), identityMap, { knownPeople: new Set(Object.keys(identityMap)) });
     const ownerReference = db.collection("users").doc(ownerUid);
     const policyReference = ownerReference.collection("policies").doc(policyId);
     await db.runTransaction(async (transaction) => {

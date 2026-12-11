@@ -26,6 +26,10 @@ jest.mock("../../src/config/firebase", () => ({
   getDb: () => ({}),
 }));
 
+jest.mock("../../src/diary/entry-visibility", () => ({
+  getHiddenEntryIds: async () => new Set<string>(),
+}));
+
 jest.mock("../../src/policy/policy-evaluation.service", () => ({
   PolicyEvaluationService: class {},
 }));

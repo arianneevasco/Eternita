@@ -26,7 +26,7 @@ describe("Firestore security configuration", () => {
       { collectionGroup: "entries", fields: ["isHidden:ASCENDING", "isDraft:ASCENDING", "entryDate:ASCENDING"] },
       { collectionGroup: "entries", fields: ["isHidden:ASCENDING", "isDraft:ASCENDING", "isFavorite:ASCENDING", "entryDate:ASCENDING"] },
       { collectionGroup: "entries", fields: ["isHidden:ASCENDING", "createdAt:DESCENDING"] },
-      { collectionGroup: "entries", fields: ["isDraft:ASCENDING", "publishedAt:DESCENDING"] },
+      { collectionGroup: "entries", fields: ["isDraft:ASCENDING", "sequence:DESCENDING"] },
       { collectionGroup: "policies", fields: ["status:ASCENDING", "createdAt:DESCENDING"] },
       { collectionGroup: "legacyRequests", fields: ["requesterUid:ASCENDING", "requestedAt:DESCENDING"] },
       { collectionGroup: "invites", fields: ["code:ASCENDING", "status:ASCENDING"] },

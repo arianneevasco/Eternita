@@ -216,7 +216,7 @@ export class DiaryController {
   @Delete(":entryId")
   @RequireRoles("owner")
   @ApiOperation({ summary: "Hide an entry from the owner's visible diary list" })
-  @ApiResponse({ status: 200, schema: { example: { entryId: "entry-123", isHidden: true } } })
+  @ApiResponse({ status: 200, schema: { example: { entryId: "entry-123", tombstoneId: "hide_entry-123", sequence: 4, entryHash: "sha256-hex", isHidden: true } } })
   hide(
     @Req() request: any,
     @Param("entryId") entryId: string,

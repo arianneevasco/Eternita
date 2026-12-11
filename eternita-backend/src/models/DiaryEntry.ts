@@ -1,18 +1,26 @@
 import { Entry } from "./Entry";
 
 export class DiaryEntry extends Entry {
-  mood: string;
+  private readonly entryMood: number;
 
   constructor(
     id: string,
     date: string,
     text: string,
     tags: string[] = [],
-    mood: string = "neutral"
+    mood: number = 3
   ) {
     super(id, date, text, tags);
 
-    this.mood = mood;
+    if (!Number.isInteger(mood) || mood < 1 || mood > 5) {
+      throw new Error("Mood must be an integer from 1 to 5.");
+    }
+
+    this.entryMood = mood;
+  }
+
+  get mood(): number {
+    return this.entryMood;
   }
 
   describe(): string {

@@ -11,13 +11,16 @@ jest.mock("@nestjs/common", () => ({
 }));
 jest.mock("../../src/diary/entry-hash", () => ({
   calculateEntryHash: jest.fn(() => "HASH"),
+  calculateVersionedEntryHash: jest.fn(() => "HASH"),
+  calculateHideTombstoneHash: jest.fn(() => "HASH"),
 }));
 import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
-import { calculateEntryHash } from "../../src/diary/entry-hash";
+import { calculateVersionedEntryHash, calculateHideTombstoneHash } from "../../src/diary/entry-hash";
 import { DiaryService } from "../../src/diary/diary.service";
 import { AccessDenied } from "../../src/common/access-denied";
 
-const hash: any = calculateEntryHash;
+const hash: any = calculateVersionedEntryHash;
+const tombstoneHash: any = calculateHideTombstoneHash;
 
 const mockTx: any = { get: jest.fn(), update: jest.fn(), create: jest.fn(), set: jest.fn() };
 const mockQ: any = {};
@@ -55,15 +58,23 @@ const draft = {
   entryType: "DIARYENTRY",
   title: "t",
   originalText: "hello",
+  entryDate: "2026-01-01",
+  entryTime: "12:00",
+  journal: "diary",
+  mood: 3,
+  people: [],
+  tags: [],
+  isFavorite: false,
 };
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockQ.get.mockReset();
   mockTx.get.mockReset();
-  mockTx.get.mockResolvedValue({ exists: false, data: () => undefined });
+  mockTx.get.mockResolvedValue({ exists: true, data: () => ({ lastSeq: 5, email: "alice@example.test", displayName: "Alice" }) });
   mockTx.update.mockReset();
   hash.mockReturnValue("HASH");
+  tombstoneHash.mockReturnValue("HASH");
   mockQ.get.mockResolvedValue({ exists: false, data: () => undefined });
 });
 
@@ -236,8 +247,20 @@ describe("editEntry", () => {
 });
 
 describe("createEntry", () => {
+  const validEntryFields = {
+    entryDate: "2026-01-01",
+    entryTime: "12:00",
+    journal: "diary",
+    mood: 3,
+    people: [],
+    tags: [],
+    isFavorite: false,
+    isDraft: true,
+  };
+
   it("creates a draft with GENESIS hash and no sequence", async () => {
     const result = await service().createEntry("alice", {
+      ...validEntryFields,
       title: "t",
       originalText: "hello",
     } as any);
@@ -256,12 +279,32 @@ describe("createEntry", () => {
     expect(mockTx.set).not.toHaveBeenCalled();
   });
 
+  it("persists the review suggestion separately from the original text", async () => {
+    const originalText = "  maria   visited  baguio .  ";
+    const result = await service().createEntry("alice", {
+      ...validEntryFields,
+      title: "Review mode",
+      originalText,
+      writingMode: "review",
+    });
+
+    expect(result.originalText).toBe(originalText);
+    expect(result.finalText).toBe(originalText);
+    expect(result.suggestedText).toBe("Maria visited baguio.");
+    expect(mockTx.create.mock.calls[0][1]).toMatchObject({
+      originalText,
+      finalText: originalText,
+      suggestedText: "Maria visited baguio.",
+    });
+  });
+
   it("creates a published entry linked to the previous chain entry", async () => {
     mockTx.get
       .mockResolvedValueOnce({ exists: true, data: () => ({ lastSeq: 5 }) })
       .mockResolvedValueOnce({ empty: false, docs: [{ data: () => ({ entryHash: "PREV", sequence: 5 }) }] });
 
     const result = await service().createEntry("alice", {
+      ...validEntryFields,
       title: "t",
       originalText: "hello",
       isDraft: false,
@@ -279,9 +322,11 @@ describe("createEntry", () => {
 
   it("throws Conflict for a duplicate letter title and recipient", async () => {
     mockTx.get
+      .mockResolvedValueOnce({ exists: true, data: () => ({}) })
       .mockResolvedValueOnce({ docs: [{ id: "other" }] });
 
     await expect(service().createEntry("alice", {
+      ...validEntryFields,
       title: "Letter",
       originalText: "hello",
       entryType: "LETTERENTRY",
@@ -292,11 +337,13 @@ describe("createEntry", () => {
   it("throws Conflict for a matching active Letter of Wishes recipient", async () => {
     const itemRef = { collection: () => ({ doc: () => mockQ }) };
     mockTx.get
+      .mockResolvedValueOnce({ exists: true, data: () => ({}) })
       .mockResolvedValueOnce({ docs: [] })
       .mockResolvedValueOnce({ docs: [{ ref: itemRef }] })
       .mockResolvedValueOnce({ exists: true, data: () => ({ active: true }) });
 
     await expect(service().createEntry("alice", {
+      ...validEntryFields,
       title: "Letter",
       originalText: "hello",
       entryType: "LETTERENTRY",
@@ -306,10 +353,12 @@ describe("createEntry", () => {
 
   it("creates an activity record for a letter without storing entry content", async () => {
     mockTx.get
+      .mockResolvedValueOnce({ exists: true, data: () => ({}) })
       .mockResolvedValueOnce({ docs: [] })
       .mockResolvedValueOnce({ docs: [] });
 
     const result = await service().createEntry("alice", {
+      ...validEntryFields,
       title: "Letter",
       originalText: "private letter text",
       entryType: "LETTERENTRY",
@@ -357,22 +406,40 @@ describe("setFavorite and hideEntry", () => {
   });
 
   it("hideEntry updates a diary entry in a transaction and logs metadata", async () => {
-    mockTx.get.mockResolvedValueOnce({ exists: true, data: () => ({ entryType: "DIARYENTRY" }) });
+    mockTx.get
+      .mockResolvedValueOnce({ exists: true, data: () => ({ ownerUid: "alice", entryType: "DIARYENTRY", isDraft: false }) })
+      .mockResolvedValueOnce({ exists: true, data: () => ({ lastSeq: 5, lastHash: "PREV" }) })
+      .mockResolvedValueOnce({ empty: false, docs: [{ data: () => ({ entryHash: "PREV", sequence: 5 }) }] })
+      .mockResolvedValueOnce({ exists: false });
+    mockQ.get.mockResolvedValueOnce({ id: "hide_e1", data: () => ({ sequence: 6, entryHash: "HASH" }) });
 
     const result = await service().hideEntry("alice", "alice", "e1");
 
-    expect(result).toEqual({ entryId: "e1", isHidden: true });
-    expect(mockTx.update).toHaveBeenCalledWith(mockQ, expect.objectContaining({ isHidden: true }));
+    expect(result).toEqual({ entryId: "e1", tombstoneId: "hide_e1", sequence: 6, entryHash: "HASH", isHidden: true });
+    expect(mockTx.update).not.toHaveBeenCalled();
+    expect(mockTx.create).toHaveBeenCalledWith(mockQ, expect.objectContaining({
+      recordType: "tombstone",
+      eventType: "hide",
+      targetEntryId: "e1",
+      sequence: 6,
+      previousHash: "PREV",
+    }));
+    expect(mockTx.set).toHaveBeenCalledWith(mockQ, { lastSeq: 6, lastHash: "HASH" }, { merge: true });
     expect(mockTx.create).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "entryHidden" }));
   });
 
   it("hideEntry uses a transaction and writes an activity record for a letter", async () => {
-    mockTx.get.mockResolvedValueOnce({ exists: true, data: () => ({ entryType: "LETTERENTRY" }) });
+    mockTx.get
+      .mockResolvedValueOnce({ exists: true, data: () => ({ ownerUid: "alice", entryType: "LETTERENTRY", isDraft: false }) })
+      .mockResolvedValueOnce({ exists: true, data: () => ({ lastSeq: 5, lastHash: "PREV" }) })
+      .mockResolvedValueOnce({ empty: false, docs: [{ data: () => ({ entryHash: "PREV", sequence: 5 }) }] })
+      .mockResolvedValueOnce({ exists: false });
+    mockQ.get.mockResolvedValueOnce({ id: "hide_e1", data: () => ({ sequence: 6, entryHash: "HASH" }) });
 
     const result = await service().hideEntry("alice", "alice", "e1");
 
-    expect(result).toEqual({ entryId: "e1", isHidden: true });
-    expect(mockTx.update).toHaveBeenCalledWith(mockQ, expect.objectContaining({ isHidden: true }));
+    expect(result).toEqual({ entryId: "e1", tombstoneId: "hide_e1", sequence: 6, entryHash: "HASH", isHidden: true });
+    expect(mockTx.update).not.toHaveBeenCalled();
     const activityCall = mockTx.create.mock.calls.find(([, data]: any[]) => data?.action === "futureMessageHidden");
     expect(activityCall).toBeTruthy();
     expect(activityCall[1]).toMatchObject({ ownerUid: "alice", actorUid: "alice", entryId: "e1" });

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { FieldValue } from "firebase-admin/firestore";
 import { getDb } from "../config/firebase";
 import { AuthGuard } from "../auth/auth.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -6,12 +7,16 @@ import { createInviteSchema, CreateInviteDto, joinInviteSchema, JoinInviteDto } 
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
 import { writeActivityInTransaction } from "../activity/activity.service";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
+import { PolicyStorageService } from "../policy/policy-storage.service";
 
 @Controller()
 @UseGuards(AuthGuard)
 @ApiTags("People and invitations")
 @ApiBearerAuth()
 export class PeopleController {
+  constructor(private readonly policyStorage: PolicyStorageService) {}
+
   @Post("invites")
   @RequireRoles("owner")
   @ApiOperation({ summary: "Create a beneficiary invitation" })
@@ -106,24 +111,35 @@ export class PeopleController {
       const userSnapshot = await transaction.get(userRef);
 
       if (userSnapshot.exists) {
-        return {
-          error: "This account already has an Alaala profile",
-        };
+        const existingProfile = userSnapshot.data() ?? {};
+        if (existingProfile.role !== "recipient"
+          || (existingProfile.ownerUid !== undefined && existingProfile.ownerUid !== null)) {
+          return {
+            error: "This account already has an Alaala profile",
+          };
+        }
+        transaction.update(userRef, {
+          ownerUid: inviteData.ownerUid,
+          name: body.name,
+          handle: inviteData.handle,
+          deceased: false,
+          updatedAt: now,
+        });
+      } else {
+        transaction.create(userRef, {
+          role: "recipient",
+          ownerUid: inviteData.ownerUid,
+          name: body.name,
+          handle: inviteData.handle,
+          deceased: false,
+          settings: {
+            reminderTime: "20:00",
+            autoLockMinutes: 5,
+            darkMode: false,
+          },
+          createdAt: now,
+        });
       }
-
-      transaction.create(userRef, {
-        role: "recipient",
-        ownerUid: inviteData.ownerUid,
-        name: body.name,
-        handle: inviteData.handle,
-        deceased: false,
-        settings: {
-          reminderTime: "20:00",
-          autoLockMinutes: 5,
-          darkMode: false,
-        },
-        createdAt: now,
-      });
 
       transaction.update(invite.ref, {
         status: "used",
@@ -170,5 +186,96 @@ export class PeopleController {
     });
 
     return { people };
+  }
+
+  @Delete("people/:personUid")
+  @RequireRoles("owner")
+  @ApiOperation({ summary: "Unregister a trusted person from this owner" })
+  @ApiResponse({ status: 200, schema: { example: { uid: "recipient-uid", unregistered: true } } })
+  async unregisterPerson(@Req() request: any, @Param("personUid") personUid: string) {
+    const db = getDb();
+    const ownerUid = request.uid;
+    const personReference = db.collection("users").doc(personUid);
+    const personSnapshot = await personReference.get();
+    const person = personSnapshot.data();
+    if (!personSnapshot.exists || person?.role !== "recipient" || person.ownerUid !== ownerUid) {
+      throw new NotFoundException(CLIENT_MESSAGES.TRUSTED_PERSON_NOT_FOUND);
+    }
+    const policyResult = typeof person.handle === "string" && person.handle.length > 0
+      ? await this.policyStorage.removePersonAccess(ownerUid, person.handle)
+      : undefined;
+
+    await db.runTransaction(async (transaction) => {
+      const ownerReference = db.collection("users").doc(ownerUid);
+      const requestsQuery = ownerReference.collection("legacyRequests")
+        .where("requesterUid", "==", personUid);
+      const invitesQuery = db.collection("invites").where("ownerUid", "==", ownerUid);
+      const [ownerSnapshot, currentPersonSnapshot, requestsSnapshot, invitesSnapshot] = await Promise.all([
+        transaction.get(ownerReference),
+        transaction.get(personReference),
+        transaction.get(requestsQuery),
+        transaction.get(invitesQuery),
+      ]);
+
+      if (ownerSnapshot.data()?.deceased === true) {
+        throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
+      }
+      if (!ownerSnapshot.exists) {
+        throw new NotFoundException(CLIENT_MESSAGES.TRUSTED_PERSON_NOT_FOUND);
+      }
+      const currentPerson = currentPersonSnapshot.data();
+      if (!currentPersonSnapshot.exists || currentPerson?.role !== "recipient" || currentPerson.ownerUid !== ownerUid) {
+        throw new NotFoundException(CLIENT_MESSAGES.TRUSTED_PERSON_NOT_FOUND);
+      }
+
+      const now = new Date();
+      for (const requestDocument of requestsSnapshot.docs) {
+        const request = requestDocument.data();
+        if (request.status === "pending") {
+          transaction.update(requestDocument.ref, {
+            status: "denied",
+            decision: "denied",
+            decisionByUid: ownerUid,
+            decisionAt: now,
+            updatedAt: now,
+          });
+        } else if (["approved", "active", "released"].includes(request.status)) {
+          transaction.update(requestDocument.ref, {
+            status: "revoked",
+            revokedAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+
+      for (const inviteDocument of invitesSnapshot.docs) {
+        const invite = inviteDocument.data();
+        const belongsToPerson = invite.usedByUid === personUid
+          || (invite.status === "pending" && invite.handle === currentPerson.handle);
+        if (belongsToPerson && invite.status !== "revoked") {
+          transaction.update(inviteDocument.ref, { status: "revoked", revokedAt: now });
+        }
+      }
+
+      transaction.update(personReference, {
+        ownerUid: FieldValue.delete(),
+        unregisteredAt: now,
+        updatedAt: now,
+      });
+      writeActivityInTransaction(transaction, ownerUid, ownerUid, {
+        action: "recipientUnregistered",
+        details: { recipientUid: personUid },
+      }, now, db);
+    });
+
+    return {
+      uid: personUid,
+      unregistered: true,
+      ...(policyResult ? {
+        policyId: policyResult.policyId,
+        policyText: policyResult.policyText,
+        compiledFacts: policyResult.compiledFacts,
+      } : {}),
+    };
   }
 }
