@@ -3,6 +3,7 @@ import { Type, type FunctionDeclaration } from "@google/genai";
 import { z } from "zod";
 import { getDb } from "../config/firebase";
 import { AccessDenied } from "../common/access-denied";
+import { assertQuestionNamesUnambiguous } from "./question-name-resolver";
 import { DiaryService } from "../diary/diary.service";
 import { CHAIN_INTEGRITY, type ChainIntegrityVerifier } from "../diary/chain-integrity";
 import { isReleaseDateReached } from "../diary/release-date";
@@ -125,6 +126,22 @@ export class AiToolsService {
 
   getPolicyTextForPrompt(context: AiToolContext, allowFrozenPolicy = false): Promise<string | undefined> {
     return this.policyEvaluation.getPolicyTextForPrompt(context.ownerUid, allowFrozenPolicy);
+  }
+
+  async assertQuestionNamesUnambiguous(context: AiToolContext, question: string): Promise<void> {
+    const db = getDb();
+    const [ownerSnapshot, relatedSnapshot] = await Promise.all([
+      db.collection("users").doc(context.ownerUid).get(),
+      db.collection("users").where("ownerUid", "==", context.ownerUid).get(),
+    ]);
+    const profiles = new Map<string, { uid: string; name?: unknown; handle?: unknown; aliases?: unknown }>();
+    if (ownerSnapshot.exists) {
+      profiles.set(context.ownerUid, { ...ownerSnapshot.data(), uid: context.ownerUid });
+    }
+    for (const document of relatedSnapshot.docs) {
+      profiles.set(document.id, { ...document.data(), uid: document.id });
+    }
+    assertQuestionNamesUnambiguous(question, [...profiles.values()]);
   }
 
   async findPreReleaseLetterDate(context: AiToolContext, question: string): Promise<string | undefined> {

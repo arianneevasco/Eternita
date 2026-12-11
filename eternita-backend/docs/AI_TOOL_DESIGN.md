@@ -4,6 +4,8 @@
 
 Gemini receives no Firestore credentials and cannot select an owner or asker. The authenticated controller creates an `AiToolContext` from the verified request UID and requested owner UID, checks the owner's profile and chain, and verifies a legacy grant before starting the model call. Every model function call is validated and dispatched through `AiToolsService`; unknown functions and invalid arguments are rejected. Tool failures return a neutral tool error or cause the AI endpoint to fail closed. The model is limited to five function-call rounds and twelve tool invocations per request.
 
+Before searching entries or calling Gemini, the controller checks names in the question against the owner's registered people. Ambiguous matches raise `AmbiguousName` and return a neutral clarification message without searching or sending entries to the model.
+
 The model does not receive an entry list at the beginning of a request. It receives only the results of tools which enforce visibility, publication and release-date rules, legacy grant state, chain integrity, and the active or released frozen Prolog policy. Trusted identity values are never function arguments.
 
 ## Model, tools, and instructions

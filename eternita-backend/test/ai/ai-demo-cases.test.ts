@@ -35,6 +35,7 @@ jest.mock("../../src/config/firebase", () => ({
 }));
 
 import { AiController } from "../../src/ai/ai.controller";
+import { AmbiguousName } from "../../src/common/ambiguous-name";
 
 const NEUTRAL = "I cannot answer because no permitted records are available.";
 
@@ -54,8 +55,12 @@ function build(opts: {
   preRelease?: string | undefined;
   getEntry?: any;
   gemini?: any;
+  ambiguousQuestion?: boolean;
 } = {}) {
   const aiTools = {
+    assertQuestionNamesUnambiguous: jest.fn(async () => {
+      if (opts.ambiguousQuestion) throw new AmbiguousName("maria");
+    }),
     execute: jest.fn(async (name: string, args: any) => {
       if (name === "get_entry") return opts.getEntry ?? { permittedEntries: [], output: {}, scannedCount: 1 };
       return opts.search ? opts.search(args) : { permittedEntries: [], scannedCount: 0 };
@@ -155,6 +160,20 @@ describe("six demo cases through AiController", () => {
     );
     expect(noProtocol).toEqual(notPermitted);
     expect(JSON.stringify(noProtocol)).not.toMatch(/Family dinner|e1/);
+    expect(gemini.answerQuestion).not.toHaveBeenCalled();
+  });
+
+  it("rejects an ambiguous question name before searching or calling Gemini", async () => {
+    const question = "What did Maria write?";
+    const { controller, aiTools, gemini } = build({ ambiguousQuestion: true });
+
+    const response = await ask(controller, question);
+
+    expect(response.status).toBe("denied");
+    expect(response.answer).toBe("This name matches more than one person. Please clarify.");
+    expect(response.selectedEntryIds).toEqual([]);
+    expect(response.citations).toEqual([]);
+    expect(aiTools.execute).not.toHaveBeenCalled();
     expect(gemini.answerQuestion).not.toHaveBeenCalled();
   });
 

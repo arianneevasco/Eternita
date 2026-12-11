@@ -16,6 +16,7 @@ import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
 import { CHAIN_INTEGRITY, type ChainIntegrityVerifier } from "../diary/chain-integrity";
 import { CLIENT_MESSAGES } from "../config/error-messages.constants";
+import { AmbiguousName } from "../common/ambiguous-name";
 
 const aiAskSchema = z.object({
   ownerUid: z.string().trim().min(1, CLIENT_MESSAGES.AI_OWNER_UID_REQUIRED),
@@ -70,6 +71,8 @@ export class AiController {
           return this.denied(requesterUid, body, selectedEntries, modelName, startedAt, scanSize);
         }
       }
+
+      await this.aiTools.assertQuestionNamesUnambiguous(toolContext, body.question);
 
       if (isAboutAskerQuestion(body.question)) {
         const search = await this.aiTools.execute("search_entries", { aboutAsker: true, limit: 50 }, toolContext);
@@ -152,6 +155,19 @@ export class AiController {
       };
     } catch (error) {
       await this.writeLog(requesterUid, body, selectedEntries, modelName, "error", startedAt, error, undefined, scanSize);
+      if (error instanceof AmbiguousName) {
+        return {
+          answer: CLIENT_MESSAGES.AMBIGUOUS_NAME_OWNER,
+          status: "denied",
+          error: {
+            code: "AMBIGUOUS_NAME",
+            message: CLIENT_MESSAGES.AMBIGUOUS_NAME_OWNER,
+          },
+          citations: [],
+          selectedEntryIds: [],
+          accessLevels: {},
+        };
+      }
       const code = error instanceof GeminiServiceError
         ? error.code
         : "AI_BACKEND_ERROR";
