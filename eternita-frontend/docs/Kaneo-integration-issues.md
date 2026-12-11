@@ -12,6 +12,3 @@
 - The active-policy endpoint returns no policy after its status changes to `frozen`. The frontend can detect a confirmed trigger from the owner profile, but cannot retrieve authoritative frozen policy text unless the backend exposes it.
 - Review suggestions are computed by the backend writing-mode strategy but are not returned or persisted by the current API. The frontend previews the same deterministic text transformation locally; confirm this remains identical to backend output.
 - Verify sign-in, asker access, denied/release-date states, and citations end-to-end against the shared fictional dataset and running Firebase/backend services.
-
-## Kaneo handoff
-Attach this file to the integration task and link the design outline, grammar, and sample programs. No Kaneo connector is available in this workspace to create the external task directly.
