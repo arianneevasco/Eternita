@@ -521,6 +521,90 @@ protocol recipient:
     expect(filtered.body.selectedEntryIds).not.toContain(future.entryId);
   });
 
+<<<<<<< HEAD
+  it("lets an owner create, list, update, and delete bucket-list items", async () => {
+    const ownerUid = unique("owner");
+    const created = await request(app.getHttpServer()).post("/bucket-list").set("x-test-uid", ownerUid)
+      .send({ title: "Visit the northern lights", notes: "Plan a winter trip" }).expect(201);
+    expect(created.body).toMatchObject({
+      id: expect.any(String), ownerId: ownerUid, title: "Visit the northern lights",
+      notes: "Plan a winter trip", status: "open", completedAt: null,
+    });
+    expect(created.body.createdAt).toEqual(expect.any(String));
+    expect(created.body.updatedAt).toEqual(expect.any(String));
+
+    const listed = await request(app.getHttpServer()).get("/bucket-list").set("x-test-uid", ownerUid).expect(200);
+    expect(listed.body).toContainEqual(created.body);
+    const filtered = await request(app.getHttpServer()).get("/bucket-list?status=open").set("x-test-uid", ownerUid).expect(200);
+    expect(filtered.body.map((item: { id: string }) => item.id)).toContain(created.body.id);
+
+    const updated = await request(app.getHttpServer()).patch(`/bucket-list/${created.body.id}`).set("x-test-uid", ownerUid)
+      .send({ title: "See the northern lights", notes: "Trip planned" }).expect(200);
+    expect(updated.body).toMatchObject({ title: "See the northern lights", notes: "Trip planned", status: "open" });
+
+    const deleted = await request(app.getHttpServer()).delete(`/bucket-list/${created.body.id}`).set("x-test-uid", ownerUid).expect(200);
+    expect(deleted.body).toEqual({ id: created.body.id, deleted: true });
+    const afterDelete = await request(app.getHttpServer()).get("/bucket-list").set("x-test-uid", ownerUid).expect(200);
+    expect(afterDelete.body).not.toContainEqual(expect.objectContaining({ id: created.body.id }));
+  });
+
+  it("sets completedAt when an item is done and clears it when reopened", async () => {
+    const ownerUid = unique("owner");
+    const created = await request(app.getHttpServer()).post("/bucket-list").set("x-test-uid", ownerUid)
+      .send({ title: "Finish the photo album" }).expect(201);
+
+    const done = await request(app.getHttpServer()).patch(`/bucket-list/${created.body.id}`).set("x-test-uid", ownerUid)
+      .send({ status: "done" }).expect(200);
+    expect(done.body.status).toBe("done");
+    expect(done.body.completedAt).toEqual(expect.any(String));
+
+    const reopened = await request(app.getHttpServer()).patch(`/bucket-list/${created.body.id}`).set("x-test-uid", ownerUid)
+      .send({ status: "open" }).expect(200);
+    expect(reopened.body.status).toBe("open");
+    expect(reopened.body.completedAt).toBeNull();
+  });
+
+  it("returns identical not-found responses for another owner's and a missing bucket item", async () => {
+    const ownerUid = unique("owner");
+    const otherOwnerUid = unique("owner");
+    const created = await request(app.getHttpServer()).post("/bucket-list").set("x-test-uid", ownerUid)
+      .send({ title: "Private goal" }).expect(201);
+
+    const otherOwner = await request(app.getHttpServer()).patch(`/bucket-list/${created.body.id}`).set("x-test-uid", otherOwnerUid)
+      .send({ title: "Read another owner's goal" }).expect(404);
+    const missing = await request(app.getHttpServer()).patch(`/bucket-list/${unique("missing")}`).set("x-test-uid", otherOwnerUid)
+      .send({ title: "Missing goal" }).expect(404);
+    expect(otherOwner.status).toBe(missing.status);
+    expect(otherOwner.body).toEqual(missing.body);
+    expect(JSON.stringify(otherOwner.body)).not.toContain(created.body.id);
+  });
+
+  it("rejects unauthenticated bucket-list requests", async () => {
+    await request(app.getHttpServer()).get("/bucket-list").expect(401);
+  });
+
+  it.each([
+    [{ title: "   " }, "blank title"],
+    [{ title: "x".repeat(201) }, "title over 200 characters"],
+    [{ title: "Valid goal", unexpected: true }, "unknown field"],
+  ])("rejects invalid bucket-list input: %s", async (body, _caseName) => {
+    const ownerUid = unique("owner");
+    await request(app.getHttpServer()).post("/bucket-list").set("x-test-uid", ownerUid).send(body).expect(400);
+  });
+
+  it("refuses bucket-list creates, updates, and deletes after the death trigger", async () => {
+    const ownerUid = unique("owner");
+    const created = await request(app.getHttpServer()).post("/bucket-list").set("x-test-uid", ownerUid)
+      .send({ title: "A goal before the trigger" }).expect(201);
+    await getDb().collection("users").doc(ownerUid).set({ deceased: true, deathConfirmedAt: new Date() }, { merge: true });
+
+    await request(app.getHttpServer()).post("/bucket-list").set("x-test-uid", ownerUid)
+      .send({ title: "A goal after the trigger" }).expect(409);
+    await request(app.getHttpServer()).patch(`/bucket-list/${created.body.id}`).set("x-test-uid", ownerUid)
+      .send({ title: "Changed after the trigger" }).expect(409);
+    await request(app.getHttpServer()).delete(`/bucket-list/${created.body.id}`).set("x-test-uid", ownerUid).expect(409);
+  });
+
   it("returns the cataloged safe fallback when Gemini throws for a registered asker", async () => {
     const { ownerUid, requesterUid } = await seedRegisteredAskerQuestion();
     geminiFailureMode = "throw";
