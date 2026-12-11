@@ -109,6 +109,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
         code: "CONFLICT",
         message: CLIENT_MESSAGES.CONFLICT,
       },
+      [HttpStatus.PAYLOAD_TOO_LARGE]: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: CLIENT_MESSAGES.PAYLOAD_TOO_LARGE,
+      },
     };
 
     if (status === HttpStatus.CONFLICT && body && typeof body === "object") {

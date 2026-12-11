@@ -149,6 +149,30 @@ export class GeminiService {
     return this.generate(prompt);
   }
 
+  async transcribeAudio(audio: Buffer, mimeType: string): Promise<string> {
+    let requestPhase: "before_network" | "after_network" = "before_network";
+    try {
+      const request = this.getClient().models.generateContent({
+        model: GEMINI_MODEL_ID,
+        contents: [{
+          role: "user",
+          parts: [
+            {
+              text: 'Transcribe this audio verbatim. Reply only as JSON: {"transcript": string, "language": string}. Use an empty transcript if there is no speech.',
+            },
+            { inlineData: { mimeType, data: audio.toString("base64") } },
+          ],
+        }],
+        config: { responseMimeType: "application/json" },
+      });
+      requestPhase = "after_network";
+      const response = await withTimeout(request, 30_000);
+      return extractGeminiResponse(response).answer;
+    } catch (error) {
+      throw classifyGeminiError(error, { modelId: GEMINI_MODEL_ID, requestPhase });
+    }
+  }
+
   private async generate(prompt: string): Promise<GeminiAnswer> {
 
     let requestPhase: "before_network" | "after_network" = "before_network";
