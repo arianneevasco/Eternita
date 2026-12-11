@@ -165,6 +165,7 @@ export class PolicyStorageService {
     await db.runTransaction(async (transaction) => {
       const owner = await transaction.get(ownerReference);
       const policy = await transaction.get(policyReference);
+      // The death trigger locks policy changes.
       if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
       if (!policy.exists) throw new NotFoundException(CLIENT_MESSAGES.POLICY_NOT_FOUND);
       if (policy.data()?.status !== "active") throw new ConflictException(CLIENT_MESSAGES.POLICY_NOT_ACTIVE);
@@ -180,6 +181,7 @@ export class PolicyStorageService {
     await db.runTransaction(async (transaction) => {
       const owner = await transaction.get(ownerReference);
       const policy = await transaction.get(policyReference);
+      // The death trigger locks policy changes.
       if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
       if (!policy.exists) throw new NotFoundException(CLIENT_MESSAGES.POLICY_NOT_FOUND);
       transaction.delete(policyReference);
@@ -216,6 +218,7 @@ export class PolicyStorageService {
       const ownerReference = db.collection("users").doc(ownerUid);
       const owner = await transaction.get(ownerReference);
       const snapshot = await transaction.get(policyReference);
+      // The death trigger locks policy changes.
       if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
       if (!snapshot.exists) throw new NotFoundException(CLIENT_MESSAGES.POLICY_NOT_FOUND);
       const now = new Date();
