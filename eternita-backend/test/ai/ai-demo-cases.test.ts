@@ -60,9 +60,14 @@ function build(opts: {
       if (name === "get_entry") return opts.getEntry ?? { permittedEntries: [], output: {}, scannedCount: 1 };
       return opts.search ? opts.search(args) : { permittedEntries: [], scannedCount: 0 };
     }),
+    getPolicyTextForPrompt: jest.fn(async (_context: any, _allowFrozenPolicy?: boolean) =>
+      "protocol recipient:\n  may read full of entries tagged family"),
     findPreReleaseLetterDate: jest.fn(async () => opts.preRelease),
   };
-  const gemini = { answerQuestion: jest.fn(async () => opts.gemini ?? { answer: "", permittedEntries: [], scannedCount: 0, modelName: "m" }) };
+  const gemini = {
+    answerQuestion: jest.fn(async (_question: string, _executeTool: any, _ownerPolicyText?: string) =>
+      opts.gemini ?? { answer: "", permittedEntries: [], scannedCount: 0, modelName: "m" }),
+  };
   const citations = { ensureCitations: jest.fn((answer: string) => answer) };
   const aiUseLog = { writeLog: jest.fn(async () => undefined) };
   const legacy = { getLegacyGrantState: jest.fn(async () => ({ active: opts.grantActive ?? true, released: false })) };
@@ -89,7 +94,7 @@ describe("six demo cases through AiController", () => {
 
   it("2. family question returns a cited answer with dates", async () => {
     const family = entry();
-    const { controller } = build({
+    const { controller, gemini } = build({
       search: () => ({ permittedEntries: [family], scannedCount: 3 }),
       gemini: { answer: "He wrote about a family dinner.", permittedEntries: [family], scannedCount: 3, modelName: "m" },
     });
@@ -97,6 +102,11 @@ describe("six demo cases through AiController", () => {
     expect(res.status).toBe("success");
     expect(res.citations).toEqual(["Family dinner (2024-03-02)"]);
     expect(res.citations[0]).toMatch(/\d{4}-\d{2}-\d{2}/);
+    expect(gemini.answerQuestion).toHaveBeenCalledWith(
+      "What did he write about family?",
+      expect.any(Function),
+      "protocol recipient:\n  may read full of entries tagged family",
+    );
   });
 
   it("3. letter before release is refused with only the date", async () => {
@@ -115,7 +125,7 @@ describe("six demo cases through AiController", () => {
     const { controller } = build({
       preRelease: undefined,
       search: () => ({ permittedEntries: [letter], scannedCount: 1 }),
-      getEntry: { permittedEntries: [letter], output: { content: "Dear son, exact words." }, scannedCount: 1 },
+      getEntry: { permittedEntries: [letter], output: { content: "Edited version.", originalText: "Dear son, exact words." }, scannedCount: 1 },
     });
     const res = await ask(controller, "Show me the letter exactly, word for word");
     expect(res.status).toBe("success");

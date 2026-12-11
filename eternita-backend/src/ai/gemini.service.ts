@@ -4,6 +4,7 @@ import { GEMINI_MODEL_ID } from "./gemini.config";
 import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 import { AI_TOOL_DECLARATIONS, type AiToolExecution } from "./ai-tools.service";
 import type { PermittedEntry } from "./access-context";
+import { buildGeminiSystemInstruction } from "./gemini-prompt";
 import {
   classifyGeminiError,
   extractGeminiResponse,
@@ -43,6 +44,7 @@ export class GeminiService {
   async answerQuestion(
     question: string,
     executeTool: (name: string, args: unknown) => Promise<AiToolExecution>,
+    ownerPolicyText?: string,
   ): Promise<GeminiToolAnswer> {
     const contents: Content[] = [{
       role: "user",
@@ -59,13 +61,7 @@ export class GeminiService {
           model: GEMINI_MODEL_ID,
           contents,
           config: {
-            systemInstruction: [
-              "You answer questions about a private diary.",
-              "You have no direct access to the vault. Use only the provided tools to search, check access, or fetch entries.",
-              "Call search_entries before answering questions about diary records. Use get_entry only for IDs returned by search_entries or check_access.",
-              "Never claim diary facts unless returned by an authorized tool. Respect the returned accessLevel and cite factual claims using the exact citation returned by a tool.",
-              "If tools return no permitted records, say you cannot answer from available records.",
-            ].join(" "),
+            systemInstruction: buildGeminiSystemInstruction(ownerPolicyText),
             tools: [{ functionDeclarations: AI_TOOL_DECLARATIONS }],
             toolConfig: { functionCallingConfig: { mode: FunctionCallingConfigMode.AUTO } },
           },

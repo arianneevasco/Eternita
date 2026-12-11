@@ -47,6 +47,7 @@ export interface ToolEntry extends CheckAccessOutput {
   title?: string;
   summary?: string;
   content?: string;
+  originalText?: string;
 }
 
 export interface AiToolExecution {
@@ -61,7 +62,7 @@ export interface AiToolExecution {
 export const AI_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: "search_entries",
-    description: "Search the authenticated asker's policy-permitted published diary entries. Returns only the fields permitted by the active or released frozen policy.",
+    description: "Search the authenticated asker's policy-permitted published diary entries. Returns only fields permitted by the active or released frozen policy. For full access, originalText contains the owner's exact submitted text and is the only source for direct quotations.",
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -82,7 +83,7 @@ export const AI_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
   {
     name: "get_entry",
-    description: "Fetch one entry only after checking the asker's grant, release date, visibility, and Prolog policy. Returns the strongest permitted projection; otherwise returns denied.",
+    description: "Fetch one entry only after checking the asker's grant, release date, visibility, and Prolog policy. Returns the strongest permitted projection; for full access, originalText is the exact submitted text and the only source for direct quotations. Otherwise returns denied.",
     parameters: {
       type: Type.OBJECT,
       properties: { entryId: { type: Type.STRING, description: "Entry identifier returned by search_entries." } },
@@ -120,6 +121,10 @@ export class AiToolsService {
     const tool = this.registry[name as ToolName];
     const input = tool.schema.parse(rawInput);
     return tool.execute(context, input);
+  }
+
+  getPolicyTextForPrompt(context: AiToolContext, allowFrozenPolicy = false): Promise<string | undefined> {
+    return this.policyEvaluation.getPolicyTextForPrompt(context.ownerUid, allowFrozenPolicy);
   }
 
   async findPreReleaseLetterDate(context: AiToolContext, question: string): Promise<string | undefined> {
@@ -233,6 +238,7 @@ export class AiToolsService {
         ...(checked.accessLevel !== "existence" && typeof (projection as any).title === "string" ? { title: (projection as any).title } : {}),
         ...(checked.accessLevel === "summary" && typeof (projection as any).summary === "string" ? { summary: (projection as any).summary } : {}),
         ...(checked.accessLevel === "full" && typeof (projection as any).content === "string" ? { content: (projection as any).content } : {}),
+        ...(checked.accessLevel === "full" && typeof permittedEntry.originalText === "string" ? { originalText: permittedEntry.originalText } : {}),
       };
       return { output: result as unknown as Record<string, unknown>, permittedEntries: [permittedEntry], scannedCount: 1 };
     } catch (error) {
@@ -288,7 +294,11 @@ export class AiToolsService {
       citation: this.citations.formatEntryCitation(entry, accessLevel),
       ...(accessLevel !== "existence" ? { title: entry.title } : {}),
       ...(accessLevel === "summary" ? { summary: entry.summary } : {}),
-      ...(accessLevel === "full" ? { summary: entry.summary, content: entry.finalText ?? entry.originalText } : {}),
+      ...(accessLevel === "full" ? {
+        summary: entry.summary,
+        content: entry.finalText ?? entry.originalText,
+        ...(typeof entry.originalText === "string" ? { originalText: entry.originalText } : {}),
+      } : {}),
       ...(accessLevel === "full" && typeof entry.mood === "number" ? { moodRating: entry.mood } : {}),
       ...(accessLevel === "full" && typeof entry.isFavorite === "boolean" ? { isFavorite: entry.isFavorite } : {}),
     };

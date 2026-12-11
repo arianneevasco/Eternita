@@ -61,6 +61,7 @@ export class AiController {
       if (!ownerSnapshot.exists || ownerSnapshot.data()?.role !== "owner") {
         return this.denied(requesterUid, body, selectedEntries, modelName, startedAt, scanSize);
       }
+      const ownerDeceased = ownerSnapshot.data()?.deceased === true;
       await this.chainIntegrity.assertFirestoreChainValid(body.ownerUid);
       const toolContext: AiToolContext = { requesterUid, ownerUid: body.ownerUid };
       if (requesterUid !== body.ownerUid) {
@@ -102,7 +103,7 @@ export class AiController {
         );
         if (letter) {
           const fetched = await this.aiTools.execute("get_entry", { entryId: letter.entryId }, toolContext);
-          const text = fetched.output.content;
+          const text = fetched.output.originalText;
           if (typeof text === "string") {
             selectedEntries = fetched.permittedEntries;
             await this.writeLog(requesterUid, body, selectedEntries, modelName, "success", startedAt, undefined, undefined, scanSize);
@@ -124,9 +125,14 @@ export class AiController {
         return this.denied(requesterUid, body, [], modelName, startedAt, scanSize);
       }
 
+      const ownerPolicyText = await this.aiTools.getPolicyTextForPrompt(
+        toolContext,
+        ownerDeceased || legacyGrant.released,
+      );
       const result = await this.geminiService.answerQuestion(
         body.question,
         (name, args) => this.aiTools.execute(name, args, toolContext),
+        ownerPolicyText,
       );
       selectedEntries = result.permittedEntries.slice(0, 20);
       scanSize = result.scannedCount;

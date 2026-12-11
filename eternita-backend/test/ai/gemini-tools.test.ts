@@ -21,6 +21,7 @@ jest.mock("@google/genai", () => ({
 }));
 
 import { GeminiService } from "../../src/ai/gemini.service";
+import { buildGeminiSystemInstruction } from "../../src/ai/gemini-prompt";
 
 describe("Gemini callable tool loop", () => {
   beforeEach(() => {
@@ -48,10 +49,16 @@ describe("Gemini callable tool loop", () => {
       output: { entries: [permittedEntry] }, permittedEntries: [permittedEntry], scannedCount: 1,
     }));
 
-    const result = await new GeminiService().answerQuestion("What happened?", executeTool);
+    const ownerPolicy = "protocol maria:\n  may read summary of entries tagged family";
+    const result = await new GeminiService().answerQuestion("What happened?", executeTool, ownerPolicy);
 
     expect(executeTool as any).toHaveBeenCalledWith("search_entries", { query: "family" });
     expect(mockRequests).toHaveLength(2);
+    expect(mockRequests[0].config.systemInstruction).toContain("Never claim to be the owner");
+    expect(mockRequests[0].config.systemInstruction).toContain("exact originalText field");
+    expect(mockRequests[0].config.systemInstruction).toContain("Cite factual claims");
+    expect(mockRequests[0].config.systemInstruction).toContain("<owner_policy>");
+    expect(mockRequests[0].config.systemInstruction).toContain(ownerPolicy);
     expect(mockRequests[0].config.tools[0].functionDeclarations.map((tool: any) => tool.name).sort())
       .toEqual(["check_access", "get_entry", "search_entries"]);
     expect(mockRequests[1].contents[2].parts[0].functionResponse).toMatchObject({
@@ -73,6 +80,15 @@ describe("Gemini callable tool loop", () => {
     });
     expect(result.permittedEntries).toEqual([]);
     expect(result.answer).toBe("I cannot answer because no permitted records are available.");
+  });
+
+  it("builds separate standing instructions that include the owner policy as reference data", () => {
+    const instruction = buildGeminiSystemInstruction("protocol maria:\n  may read full of entries tagged family");
+    expect(instruction).toContain("Never claim to be the owner");
+    expect(instruction).toContain("If the permitted entries do not answer the question");
+    expect(instruction).toContain("backend tools and Prolog checks are the authority");
+    expect(instruction).toContain("<owner_policy>");
+    expect(instruction).toContain("protocol maria:");
   });
 
   it("returns the neutral fallback when prompt injection yields no permitted tool result", async () => {

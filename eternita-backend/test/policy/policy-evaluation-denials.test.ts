@@ -52,6 +52,19 @@ beforeEach(() => {
 });
 
 describe("evaluateAccess denials", () => {
+  it("provides the active owner policy text for model instructions", async () => {
+    await expect(service().getPolicyTextForPrompt("alice")).resolves.toBe("text");
+    expect(storage.getActivePolicy).toHaveBeenCalledWith("alice");
+    expect(storage.getLatestFrozenPolicy).not.toHaveBeenCalled();
+  });
+
+  it("uses a frozen owner policy for instructions only when the caller is released", async () => {
+    storage.getActivePolicy.mockResolvedValue(null);
+    storage.getLatestFrozenPolicy.mockResolvedValue(policy);
+    await expect(service().getPolicyTextForPrompt("alice", true)).resolves.toBe("text");
+    expect(storage.getLatestFrozenPolicy).toHaveBeenCalledWith("alice");
+  });
+
   it("denies a non-letter before its release date", async () => {
     dateReached.mockReturnValue(false);
     const r = await service().evaluateAccess({ ...base, releaseDate: "2099-01-01" });

@@ -55,9 +55,13 @@ function makeService(overrides: Record<string, any> = {}) {
     entryId: entry.entryId, entryDate: entry.entryDate, accessLevel: "summary" as const,
     citation: `[Family memory — ${entry.entryId} — ${entry.entryDate}]`, title: entry.title, summary: entry.summary,
   }))) };
-  const policyEvaluation = { evaluateAccess: jest.fn(async ({ requestedAccess }: { requestedAccess: string }) => ({
-    allowed: requestedAccess === "summary", reason: requestedAccess === "summary" ? "Access granted by policy." : "Access denied by policy.",
-  })) };
+  const policyEvaluation = {
+    evaluateAccess: jest.fn(async ({ requestedAccess }: { requestedAccess: string }) => ({
+      allowed: requestedAccess === "summary", reason: requestedAccess === "summary" ? "Access granted by policy." : "Access denied by policy.",
+    })),
+    getPolicyTextForPrompt: jest.fn(async (_context: any, _allowFrozenPolicy?: boolean) =>
+      "protocol maria:\n  may read summary of entries tagged family"),
+  };
   const legacy = { getLegacyGrantState: jest.fn(async () => ({ active: true, released: false })) };
   const citations = { formatEntryCitation: jest.fn((entry: any, level: string) => `[${level} — ${entry.entryId} — ${entry.entryDate}]`) };
   const chain = { assertFirestoreChainValid: jest.fn(async () => undefined) };
@@ -104,6 +108,25 @@ describe("AI callable vault tools", () => {
     );
     expect(result.output).toMatchObject({ accessLevel: "summary", summary: "A permitted summary" });
     expect(result.output).not.toHaveProperty("content");
+  });
+
+  it("returns exact original text only when full access is allowed", async () => {
+    const harness = makeService();
+    harness.policyEvaluation.evaluateAccess.mockImplementation(async () => ({ allowed: true, reason: "Access granted by policy." }));
+    const result = await harness.service.execute("get_entry", { entryId: "entry-1" }, context);
+
+    expect(result.output).toMatchObject({
+      accessLevel: "full",
+      content: "Private body",
+      originalText: "Private body",
+    });
+  });
+
+  it("loads the owner's policy for instructions and permits frozen policy only when requested", async () => {
+    const harness = makeService();
+    await expect(harness.service.getPolicyTextForPrompt(context, true))
+      .resolves.toContain("protocol maria");
+    expect(harness.policyEvaluation.getPolicyTextForPrompt).toHaveBeenCalledWith(context.ownerUid, true);
   });
 
   it("does not fetch the entry projection when policy denies access", async () => {

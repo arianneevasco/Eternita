@@ -6,13 +6,21 @@ Gemini receives no Firestore credentials and cannot select an owner or asker. Th
 
 The model does not receive an entry list at the beginning of a request. It receives only the results of tools which enforce visibility, publication and release-date rules, legacy grant state, chain integrity, and the active or released frozen Prolog policy. Trusted identity values are never function arguments.
 
+## Model, tools, and instructions
+
+- **Model:** Gemini generates a grounded answer and may request one of the declared functions. It has no direct Firestore access.
+- **Tools:** `AiToolsService` validates calls, binds identity from the authenticated server context, and returns only the projection authorized by the backend.
+- **Instructions:** `buildGeminiSystemInstruction` in `src/ai/gemini-prompt.ts` supplies the standing system instructions separately from the Gemini request loop. The AI controller supplies the owner's active policy, or the frozen policy for the owner / a released beneficiary. The policy is reference context only; tool and Prolog checks remain authoritative.
+
+The instructions prohibit owner impersonation, require answers and citations to be grounded in permitted tool results, and require direct quotations to match the exact `originalText` field. Full-access tool results include `originalText`; lower access levels never expose it. The model must not quote if that field is absent.
+
 ## Callable tools
 
 ### `search_entries`
 
 Input: `{ query?: string, limit?: number, aboutAsker?: boolean }` (`limit` defaults to 20; both the input schema and model declaration constrain it to 1–50). The search independently scans up to 500 visible, published candidates. Its returned `entries` array is capped by `limit`, but the permitted-entry count and scan-size metadata remain based on the complete filtered candidate set (up to 500), not the result cap. The query is evaluated only against the projection the asker may see. `aboutAsker` is a server-supported identity match which returns only policy-permitted entries.
 
-Output: `{ entries: PermittedEntry[] }`. An existence-level result contains only its entry ID, date, access level, and citation; summary-level results add title and summary; full-level results add content and the fields allowed for full access. Hidden, draft, unreleased, denied, and un-evaluable candidates are omitted.
+Output: `{ entries: PermittedEntry[] }`. An existence-level result contains only its entry ID, date, access level, and citation; summary-level results add title and summary; full-level results add content, the exact `originalText`, and the fields allowed for full access. Hidden, draft, unreleased, denied, and un-evaluable candidates are omitted.
 
 ### `check_access`
 
@@ -24,7 +32,7 @@ Output: `{ entryId: string, accessLevel: "existence" | "summary" | "full" | "den
 
 Input: `{ entryId: string }`.
 
-Output: `{ entryId, accessLevel, citation, entryDate?, title?, summary?, content? }`, projected to the strongest level allowed by a fresh access check. If the entry does not exist or access is not allowed, the result is exactly `{ entryId, accessLevel: "denied" }`. It calls the diary viewer access gate after checking policy, so content is never returned on a denial or an authorization race.
+Output: `{ entryId, accessLevel, citation, entryDate?, title?, summary?, content?, originalText? }`, projected to the strongest level allowed by a fresh access check. `originalText` is returned only at full access and is the only permitted source for direct quotations. If the entry does not exist or access is not allowed, the result is exactly `{ entryId, accessLevel: "denied" }`. It calls the diary viewer access gate after checking policy, so content is never returned on a denial or an authorization race.
 
 ## Ask flow
 
@@ -35,5 +43,6 @@ The `/ai/ask` request and response shapes are unchanged. Memory-summary endpoint
 ## Verification
 
 - `test/ai/ai-tools.test.ts` covers the registry, Prolog access-level checks, summary-only fetching, denied fetches, filtered search output, untrusted owner arguments, and unknown tools.
-- `test/ai/gemini-tools.test.ts` covers model tool declarations, server-side dispatch, tool-result round-tripping, and the no-permitted-record safe response.
+- `test/ai/gemini-tools.test.ts` covers model tool declarations, server-side dispatch, active system instructions and owner-policy inclusion, tool-result round-tripping, and the no-permitted-record safe response.
+- `test/policy/policy-evaluation-denials.test.ts` verifies active and released-frozen policy text selection for the prompt.
 - Existing AI access and integration tests cover policy projections, grant gates, hidden/draft/release rules, and neutral endpoint behavior.

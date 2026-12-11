@@ -29,6 +29,7 @@ export interface PermittedEntry {
   title?: string;
   summary?: string;
   content?: string;
+  originalText?: string;
   moodRating?: number;
   isFavorite?: boolean;
 }
@@ -138,6 +139,7 @@ export async function selectPermittedEntries(
         title: entry.title,
         summary: entry.summary,
         content: entry.finalText ?? entry.originalText,
+        ...(typeof entry.originalText === "string" ? { originalText: entry.originalText } : {}),
         ...(typeof entry.mood === "number" ? { moodRating: entry.mood } : {}),
         ...(typeof entry.isFavorite === "boolean" ? { isFavorite: entry.isFavorite } : {}),
       });

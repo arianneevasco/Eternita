@@ -49,6 +49,15 @@ export class PolicyEvaluationService {
     @Inject(LETTER_RELEASE_CLOCK) private readonly clock: () => Date = () => new Date(),
   ) {}
 
+  async getPolicyTextForPrompt(ownerUid: string, allowFrozenPolicy = false): Promise<string | undefined> {
+    const activePolicy = await this.policyStorage.getActivePolicy(ownerUid);
+    const policy = activePolicy ?? (allowFrozenPolicy
+      ? await this.policyStorage.getLatestFrozenPolicy(ownerUid)
+      : null);
+    const policyText = (policy as { policyText?: unknown } | null)?.policyText;
+    return typeof policyText === "string" ? policyText : undefined;
+  }
+
   async evaluateAccess(
     request: AccessRequest,
   ): Promise<AccessDecision> {
