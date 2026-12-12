@@ -31,6 +31,13 @@ export type MemorySummaryKind = "weekly" | "monthly" | "life-story";
 export class GeminiService {
   private ai?: GoogleGenAI;
 
+  /** Provider used only for grounded asker Q&A. Gemini remains the default. */
+  getQuestionModelName(): string {
+    return process.env.AI_PROVIDER?.trim().toLowerCase() === "groq"
+      ? process.env.GROQ_MODEL_ID?.trim() || "openai/gpt-oss-20b"
+      : GEMINI_MODEL_ID;
+  }
+
   private getClient(): GoogleGenAI {
     if (!process.env.GEMINI_API_KEY) {
       throw new GeminiServiceError("GEMINI_CONFIGURATION_MISSING");
@@ -48,6 +55,9 @@ export class GeminiService {
     executeTool: (name: string, args: unknown) => Promise<AiToolExecution>,
     ownerPolicyText?: string,
   ): Promise<GeminiToolAnswer> {
+    if (process.env.AI_PROVIDER?.trim().toLowerCase() === "groq") {
+      return this.answerQuestionWithGroq(question, executeTool, ownerPolicyText);
+    }
     const contents: Content[] = [{
       role: "user",
       parts: [{ text: question }],
@@ -117,6 +127,79 @@ export class GeminiService {
       throw new GeminiServiceError("GEMINI_INVALID_RESPONSE", "malformed_response");
     } catch (error) {
       throw classifyGeminiError(error, { modelId: GEMINI_MODEL_ID, requestPhase });
+    }
+  }
+
+  private async answerQuestionWithGroq(
+    question: string,
+    executeTool: (name: string, args: unknown) => Promise<AiToolExecution>,
+    ownerPolicyText?: string,
+  ): Promise<GeminiToolAnswer> {
+    const modelName = this.getQuestionModelName();
+    const apiKey = process.env.GROQ_API_KEY;
+    if (!apiKey) throw new GeminiServiceError("GEMINI_CONFIGURATION_MISSING");
+
+    const messages: Array<Record<string, unknown>> = [
+      { role: "system", content: buildGeminiSystemInstruction(ownerPolicyText) },
+      { role: "user", content: question },
+    ];
+    const tools = [
+      { name: "search_entries", description: "Search the authenticated asker's policy-permitted published diary entries. Returns only fields permitted by the active or released frozen policy.", parameters: { type: "object", properties: { query: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 50 }, aboutAsker: { type: "boolean" } }, additionalProperties: false } },
+      { name: "check_access", description: "Check the owner's Prolog policy for an entry. Returns access level without entry text.", parameters: { type: "object", properties: { entryId: { type: "string" } }, required: ["entryId"], additionalProperties: false } },
+      { name: "get_entry", description: "Fetch an entry only after the server checks grant, release date, visibility, and Prolog policy.", parameters: { type: "object", properties: { entryId: { type: "string" } }, required: ["entryId"], additionalProperties: false } },
+    ].map((tool) => ({ type: "function", function: tool }));
+
+    const permittedById = new Map<string, PermittedEntry>();
+    let scannedCount = 0;
+    let requestPhase: "before_network" | "after_network" = "before_network";
+    let toolCallCount = 0;
+    try {
+      for (let turn = 0; turn < 5; turn += 1) {
+        requestPhase = "after_network";
+        const response = await withTimeout(fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ model: modelName, messages, tools, tool_choice: "auto", temperature: 0.2 }),
+          signal: AbortSignal.timeout(GEMINI_REQUEST_TIMEOUT_MS),
+        }), GEMINI_REQUEST_TIMEOUT_MS);
+        if (!response.ok) {
+          const status = response.status;
+          throw new GeminiServiceError(status === 429 ? "GEMINI_RATE_LIMITED" : "GEMINI_PROVIDER_ERROR", status === 429 ? "quota_exceeded" : status === 401 ? "invalid_authentication" : status === 403 ? "permission_denied" : "unknown_provider_error");
+        }
+        const payload = await response.json() as {
+          choices?: Array<{ message?: { content?: unknown; tool_calls?: Array<{ id: string; function?: { name?: string; arguments?: string } }> } }>;
+          usage?: unknown;
+        };
+        const message = payload.choices?.[0]?.message;
+        if (!message) throw new GeminiServiceError("GEMINI_INVALID_RESPONSE", "malformed_response");
+        const calls = message.tool_calls ?? [];
+        if (calls.length === 0) {
+          const answer = typeof message.content === "string" ? message.content.trim() : "";
+          if (!answer) throw new GeminiServiceError("GEMINI_INVALID_RESPONSE", "malformed_response");
+          return { answer: permittedById.size ? answer : CLIENT_MESSAGES.NEUTRAL_AI_DENIAL, modelName, tokenUsage: payload.usage, permittedEntries: [...permittedById.values()], scannedCount };
+        }
+        if (toolCallCount + calls.length > 12) throw new GeminiServiceError("GEMINI_INVALID_RESPONSE", "malformed_response");
+        messages.push({ role: "assistant", content: message.content ?? null, tool_calls: calls });
+        for (const call of calls) {
+          toolCallCount += 1;
+          const name = call.function?.name ?? "";
+          let output: Record<string, unknown>;
+          try {
+            const args = JSON.parse(call.function?.arguments ?? "{}");
+            const execution = await executeTool(name, args);
+            output = execution.output;
+            scannedCount = Math.max(scannedCount, execution.scannedCount);
+            for (const entry of execution.permittedEntries) permittedById.set(entry.entryId, entry);
+          } catch {
+            output = { error: CLIENT_MESSAGES.OPERATION_UNAVAILABLE };
+          }
+          messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(output) });
+        }
+      }
+      throw new GeminiServiceError("GEMINI_INVALID_RESPONSE", "malformed_response");
+    } catch (error) {
+      if (error instanceof GeminiServiceError) throw error;
+      throw classifyGeminiError(error, { modelId: modelName, requestPhase });
     }
   }
 

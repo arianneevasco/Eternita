@@ -52,7 +52,7 @@ export class AiController {
   ) {
     const startedAt = Date.now();
     const requesterUid = getAuthenticatedViewerUid(request);
-    const modelName = GEMINI_MODEL_ID;
+    const modelName = this.geminiService.getQuestionModelName();
     let selectedEntries: PermittedEntry[] = [];
     let legacyGrant = { active: true, released: false };
     let scanSize = 0;
