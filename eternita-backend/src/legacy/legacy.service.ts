@@ -131,6 +131,20 @@ export class LegacyService {
     return toSafeResult(snapshot.docs[0].data() as LegacyRequestDocument);
   }
 
+  async listOwnerLegacyRequests(ownerUid: string) {
+    const snapshot = await this.db
+      .collection("users")
+      .doc(ownerUid)
+      .collection("legacyRequests")
+      .orderBy("requestedAt", "desc")
+      .get();
+
+    return snapshot.docs.map((document) => {
+      const request = document.data() as LegacyRequestDocument;
+      return { ...toSafeResult(request), requesterUid: request.requesterUid };
+    });
+  }
+
   async getActiveLegacyGrant(requesterUid: string, ownerUid: string): Promise<LegacyGrantResult> {
     const state = await this.getLegacyGrantState(requesterUid, ownerUid);
     return { active: state.active };

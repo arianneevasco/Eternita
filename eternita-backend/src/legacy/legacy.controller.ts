@@ -44,6 +44,13 @@ export class LegacyController {
     );
   }
 
+  @Get("requests")
+  @RequireRoles("owner")
+  @ApiOperation({ summary: "List access requests for the authenticated owner" })
+  listRequests(@Req() request: { uid: string }) {
+    return this.legacyService.listOwnerLegacyRequests(request.uid);
+  }
+
   @Post("requests/:requestId/approve")
   @RequireRoles("owner")
   @ApiOperation({ summary: "Approve a pending legacy request" })
