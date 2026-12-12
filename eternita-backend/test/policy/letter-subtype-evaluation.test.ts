@@ -55,4 +55,19 @@ describe("letter subtype policy date gates", () => {
     });
     expect(decision.allowed).toBe(false);
   });
+
+  it("uses the frozen policy for Final Wishes without a scheduled release date", async () => {
+    const service = makeService("protocol recipient:\n  may read full of entries tagged family", () => new Date("2040-05-02T16:00:00.000Z"));
+    const decision = await service.evaluateAccess({
+      requesterUid: "recipient-uid",
+      ownerUid: "owner",
+      entryId: "final-wishes",
+      requestedAccess: "full",
+      entryType: "FINALWISHES",
+      allowFrozenPolicy: true,
+      entry: { entryId: "final-wishes", title: "Final wishes", tags: ["family"] },
+    });
+
+    expect(decision).toEqual({ allowed: true, reason: "Access granted by policy." });
+  });
 });

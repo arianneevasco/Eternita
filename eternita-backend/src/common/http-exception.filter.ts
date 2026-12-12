@@ -113,12 +113,20 @@ export class HttpExceptionFilter implements ExceptionFilter {
         code: "PAYLOAD_TOO_LARGE",
         message: CLIENT_MESSAGES.PAYLOAD_TOO_LARGE,
       },
+      [HttpStatus.SERVICE_UNAVAILABLE]: {
+        code: "PHOTO_STORAGE_UNAVAILABLE",
+        message: CLIENT_MESSAGES.PHOTO_STORAGE_UNAVAILABLE,
+      },
     };
 
     if (status === HttpStatus.CONFLICT && body && typeof body === "object") {
       const payload = body as Record<string, unknown>;
       if (
-        (payload.code === "DUPLICATE_LETTER_TITLE_RECIPIENT" || payload.code === "ENTRY_ALREADY_PUBLISHED")
+        (
+          payload.code === "DUPLICATE_LETTER_TITLE_RECIPIENT"
+          || payload.code === "ENTRY_ALREADY_PUBLISHED"
+          || payload.code === "CONSTELLATION_PHOTO_REUPLOAD_REQUIRED"
+        )
         && typeof payload.message === "string"
       ) {
         return { statusCode: status, code: payload.code, message: payload.message } as ErrorBody;

@@ -2,7 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException } 
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import { PolicyEvaluationService } from "../policy/policy-evaluation.service";
 import { LegacyService } from "./legacy.service";
-import { CreateLetterOfWishesDto, EditLetterOfWishesDto } from "./legacy-item.dto";
+import { CreateFinalWishesDto, CreateLetterOfWishesDto, EditLetterOfWishesDto } from "./legacy-item.dto";
 import { isLetterReleaseDateReached, LETTER_RELEASE_CLOCK } from "../diary/letter-release-date";
 import { LETTER_OF_WISHES_DISCLAIMER_V1, LETTER_OF_WISHES_DISCLAIMER_VERSION } from "../config/disclaimer.constants";
 import { CLIENT_MESSAGES } from "../config/error-messages.constants";
@@ -53,9 +53,47 @@ export class LegacyItemService {
     return { itemId: itemReference.id, ...((await itemReference.get()).data() ?? {}), ...this.disclaimer };
   }
 
+  async createFinalWishes(ownerUid: string, dto: CreateFinalWishesDto) {
+    const itemReference = this.db.collection("users").doc(ownerUid).collection("legacyItems").doc();
+    const now = Timestamp.now();
+    const recipientIds = [...new Set(dto.recipientIds)];
+    await this.db.runTransaction(async (transaction) => {
+      const owner = await transaction.get(this.db.collection("users").doc(ownerUid));
+      if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.LEGACY_ITEMS_AFTER_DEATH);
+      transaction.create(itemReference, {
+        itemId: itemReference.id,
+        ownerUid,
+        itemType: "FINALWISHES",
+        title: dto.title,
+        content: dto.content,
+        releaseDate: null,
+        isReleased: false,
+        isDraft: true,
+        isHidden: false,
+        people: dto.people,
+        tags: dto.tags,
+        recipientIds,
+        currentVersion: 1,
+        createdAt: now,
+        updatedAt: now,
+      });
+      for (const recipientId of recipientIds) {
+        transaction.create(itemReference.collection("recipients").doc(recipientId), { recipientId, active: true, createdAt: now, updatedAt: now });
+      }
+      this.writeActivity(transaction, ownerUid, ownerUid, "finalWishesCreated", { itemId: itemReference.id, recipientIds });
+    });
+    return { itemId: itemReference.id, ...((await itemReference.get()).data() ?? {}), ...this.disclaimer };
+  }
+
   async listOwnerLetters(ownerUid: string) {
     const snapshot = await this.db.collection("users").doc(ownerUid).collection("legacyItems")
       .where("itemType", "==", "LETTEROFWISHES").orderBy("createdAt", "desc").get();
+    return snapshot.docs.map((document) => ({ itemId: document.id, ...document.data(), ...this.disclaimer }));
+  }
+
+  async listOwnerFinalWishes(ownerUid: string) {
+    const snapshot = await this.db.collection("users").doc(ownerUid).collection("legacyItems")
+      .where("itemType", "==", "FINALWISHES").orderBy("createdAt", "desc").get();
     return snapshot.docs.map((document) => ({ itemId: document.id, ...document.data(), ...this.disclaimer }));
   }
 
@@ -116,6 +154,23 @@ export class LegacyItemService {
     return { itemId, ...((await itemReference.get()).data() ?? {}), ...this.disclaimer };
   }
 
+  async publishFinalWishes(ownerUid: string, itemId: string, acknowledged: boolean, version: string) {
+    if (!acknowledged || version !== LETTER_OF_WISHES_DISCLAIMER_VERSION) throw new ForbiddenException(CLIENT_MESSAGES.LETTER_WISHES_ACK_REQUIRED);
+    const itemReference = this.itemRef(ownerUid, itemId);
+    await this.db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(itemReference);
+      if (!snapshot.exists || snapshot.data()?.itemType !== "FINALWISHES") throw new NotFoundException(CLIENT_MESSAGES.FINAL_WISHES_NOT_FOUND);
+      const item = snapshot.data() as Record<string, any>;
+      if (item.isDraft !== true) throw new ConflictException(CLIENT_MESSAGES.FINAL_WISHES_ALREADY_PUBLISHED);
+      const owner = await transaction.get(this.db.collection("users").doc(ownerUid));
+      if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.LEGACY_ITEMS_AFTER_DEATH);
+      const now = Timestamp.now();
+      transaction.update(itemReference, { isDraft: false, publishedAt: now, updatedAt: now, disclaimerVersion: version, acknowledgedAt: now });
+      this.writeActivity(transaction, ownerUid, ownerUid, "finalWishesPublished", { itemId, recipientIds: item.recipientIds ?? [], disclaimerVersion: version });
+    });
+    return { itemId, ...((await itemReference.get()).data() ?? {}), ...this.disclaimer };
+  }
+
   async hideLetterOfWishes(ownerUid: string, itemId: string) {
     const ref = this.itemRef(ownerUid, itemId);
     const now = Timestamp.now();
@@ -130,6 +185,20 @@ export class LegacyItemService {
     return { itemId, isHidden: true, ...this.disclaimer };
   }
 
+  async hideFinalWishes(ownerUid: string, itemId: string) {
+    const ref = this.itemRef(ownerUid, itemId);
+    const now = Timestamp.now();
+    await this.db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists || snapshot.data()?.itemType !== "FINALWISHES") throw new NotFoundException(CLIENT_MESSAGES.FINAL_WISHES_NOT_FOUND);
+      const owner = await transaction.get(this.db.collection("users").doc(ownerUid));
+      if (owner.data()?.deceased === true) throw new ConflictException(CLIENT_MESSAGES.LEGACY_ITEMS_AFTER_DEATH);
+      transaction.update(ref, { isHidden: true, updatedAt: now });
+      this.writeActivity(transaction, ownerUid, ownerUid, "finalWishesHidden", { itemId });
+    });
+    return { itemId, isHidden: true, ...this.disclaimer };
+  }
+
   async listRecipientLetters(requesterUid: string, ownerUid: string) {
     const links = await this.db.collectionGroup("recipients").where("recipientId", "==", requesterUid).get();
     const results = [];
@@ -139,6 +208,18 @@ export class LegacyItemService {
       const itemId = itemRef.id;
       const result = await this.getLetterOfWishes(requesterUid, ownerUid, itemId);
       if (result.accessGranted === true) results.push({ itemId, ...result, ...this.disclaimer });
+    }
+    return results;
+  }
+
+  async listRecipientFinalWishes(requesterUid: string, ownerUid: string) {
+    const links = await this.db.collectionGroup("recipients").where("recipientId", "==", requesterUid).get();
+    const results = [];
+    for (const link of links.docs) {
+      const itemRef = link.ref.parent.parent;
+      if (!itemRef || itemRef.parent.parent?.id !== ownerUid || link.data()?.active !== true) continue;
+      const result = await this.getFinalWishes(requesterUid, ownerUid, itemRef.id);
+      if (result.accessGranted === true) results.push({ itemId: itemRef.id, ...result, ...this.disclaimer });
     }
     return results;
   }
@@ -164,6 +245,30 @@ export class LegacyItemService {
     });
     if (!decision.allowed) return unavailable();
     return { accessGranted: true, title: item.title, content: item.content, releaseDate: item.releaseDate, publishedAt: item.publishedAt, ...this.disclaimer };
+  }
+
+  async getFinalWishes(requesterUid: string, ownerUid: string, itemId: string) {
+    const ref = this.itemRef(ownerUid, itemId);
+    const snapshot = await ref.get();
+    const unavailable = () => ({ accessGranted: false, message: CLIENT_MESSAGES.FINAL_WISHES_NOT_AVAILABLE, ...this.disclaimer });
+    if (!snapshot.exists) return unavailable();
+    const item = snapshot.data() as Record<string, any>;
+    if (item.itemType !== "FINALWISHES") return unavailable();
+    if (requesterUid === ownerUid) return { accessGranted: true, ...item, itemId, ...this.disclaimer };
+    if (item.isHidden === true || item.isDraft === true) return unavailable();
+    const [link, owner, grant] = await Promise.all([
+      ref.collection("recipients").doc(requesterUid).get(),
+      this.db.collection("users").doc(ownerUid).get(),
+      this.legacyService.getLegacyGrantState(requesterUid, ownerUid),
+    ]);
+    if (!link.exists || link.data()?.active !== true || owner.data()?.deceased !== true || !grant.active || !grant.released) return unavailable();
+    const decision = await this.policyEvaluation.evaluateAccess({
+      requesterUid, ownerUid, entryId: itemId, requestedAccess: "full",
+      entryType: "FINALWISHES", allowFrozenPolicy: true,
+      entry: { entryId: itemId, title: item.title, people: item.people, tags: item.tags },
+    });
+    if (!decision.allowed) return unavailable();
+    return { accessGranted: true, itemType: "FINALWISHES", title: item.title, content: item.content, ...this.disclaimer };
   }
 
   private itemRef(ownerUid: string, itemId: string) {

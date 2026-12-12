@@ -50,6 +50,15 @@ describe("Firebase configuration", () => {
     });
   });
 
+  it("does not pass storage settings to Firebase Admin", () => {
+    const options = resolveFirebaseOptions({
+      FIREBASE_PROJECT_ID: "eternita-prod",
+      FIREBASE_STORAGE_BUCKET: "eternita-prod.firebasestorage.app",
+    });
+
+    expect(options).not.toHaveProperty("storageBucket");
+  });
+
   it("reports missing and invalid service-account configuration clearly", () => {
     expect(() => resolveFirebaseOptions(
       { FIREBASE_KEY_PATH: "missing.json" },

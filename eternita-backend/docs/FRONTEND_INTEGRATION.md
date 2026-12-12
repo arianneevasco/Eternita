@@ -2,7 +2,7 @@
 
 This guide describes the current backend contract. Deployment URLs and Firebase Web App values are project-specific and are not stored in this repository.
 
-## Connected frontend snapshot (2026-11-29)
+## Connected frontend snapshot (2026-12-13)
 
 The current Expo source is in the sibling checkout `Eternita-frontend/eternita-frontend`. Project feedback says Firebase Authentication and API communication work. Source inspection shows the following call sites; this is not a claim that a complete real-device legacy journey has been verified.
 
@@ -17,10 +17,12 @@ The current Expo source is in the sibling checkout `Eternita-frontend/eternita-f
 | Policy, legacy request lifecycle, death report | No screen/API call | Existing routes and schemas described in API contract sections below | No connected success, pending, denial, transition, or failure states | Backend routes exist; UI is not connected. |
 | Permitted entry and AI | Asker preview and owner Ask screen are static/mock; ask controls are disabled | Backend supports `GET /entries/:entryId?ownerUid=&access=` and `POST /ai/ask` | No API loading/error/citation/refusal rendering | Not connected. Do not treat mock content as API output. |
 | CORS and normalized errors | Backend `src/main.ts` and exception filter; frontend API client parses errors | Actual browser origin must match allowlist; protected request bearer token | Entry screen maps API errors to user-facing generic messages | Development defaults are `http://localhost:8081` and `http://localhost:19006`; configure the actual Expo origin. No production URL is present in source. |
+| Constellation and emotion symbols | Owner Star screen -> owner entries, people, and `/entries/:entryId/constellation-photo` | Authenticated owner; photo upload is multipart `photo`, JPEG/PNG/WebP, max 5 MiB | Select entry stars, linked people, image-picker upload, and mood-symbol filter | Connected. Photos use Cloudinary authenticated delivery and an owner-authenticated backend image proxy; photo metadata remains outside the hash-chained entry document. |
+| Final Wishes | Owner Legacy screen -> `/legacy/items/final-wishes`; Asker Legacy screen -> `/legacy/items/final-wishes/for-owner/:ownerUid` | Owner creates/publishes before trigger; recipient read requires confirmed death, released grant, and policy allow | Separate sealed-item composition and recipient view | Connected. Final Wishes are not date-scheduled Letters of Wishes. |
 
 ### Screen and navigation gaps
 
-Current screens with static or preview-only content include Asker/Ask, Star/mood calendar, Legacy except invite creation, Vault, and face-check. There is no invite-code acceptance screen, beneficiary request/status screen, owner policy/request management screen, beneficiary entry reader, death-report submission/status screen, or citation display. Verify routes/navigation as those screens are connected. The diary has loading/error/empty feedback; static preview screens do not have backend loading/error states because they do not call the backend.
+Current screens with static or preview-only content include Asker/Ask, Vault, and face-check. The Star screen uses real published entries and mood data; Legacy includes the owner/recipient Final Wishes flows. Verify routes/navigation as remaining screens are connected. The diary has loading/error/empty feedback; static preview screens do not have backend loading/error states because they do not call the backend.
 
 The frontend API client receives a token per request. The owner shell refreshes token state through `onIdTokenChanged`, and Firebase `getIdToken()` is used. No explicit retry/re-auth path after a protected API returns 401 was found. The client should refresh once with `getIdToken(true)` and retry only if the backend contract and UX are reviewed; never retry indefinitely or downgrade a 401 to success.
 
@@ -223,6 +225,12 @@ For `LETTERENTRY` and Letter of Wishes only, `YYYY-MM-DD` release dates mean mid
 
 Owners list items at `GET /legacy/items/letters-of-wishes`. Recipients list policy-checked accessible items at `GET /legacy/items/letters-of-wishes/for-owner/:ownerUid`, or read one through `GET /legacy/items/letters-of-wishes/:itemId?ownerUid=<ownerUid>`. Recipient reads require an active grant, active recipient link, released date, and explicit policy allow; deny overrides allow. Every Letter of Wishes response contains `disclaimer` and `disclaimerVersion`; clients should display the disclaimer before publish acknowledgement and must not substitute their own wording. Hidden/draft items are never returned to recipients or AI. Direct Firestore client access remains denied.
 
+### Final Wishes and constellation photos
+
+Final Wishes use the separate `FINALWISHES` type in `users/{ownerUid}/legacyItems`; they do not accept a release date. Owners create and publish them before the death trigger using `POST /legacy/items/final-wishes` and `POST /legacy/items/final-wishes/:itemId/publish` (the same `acknowledged` and `disclaimerVersion` acknowledgement is required). Owner list/read routes are `GET /legacy/items/final-wishes` and `GET /legacy/items/final-wishes/:itemId?ownerUid=<ownerUid>`. Recipient list/read routes are `GET /legacy/items/final-wishes/for-owner/:ownerUid` and `GET /legacy/items/final-wishes/:itemId?ownerUid=<ownerUid>`. Recipient access requires a published, visible item; an active recipient link; a confirmed-deceased owner; a released legacy grant; and a full-read policy allow from the frozen policy. A scheduled-letter date is never used as a substitute for death confirmation. Responses include the personal-message/legal disclaimer.
+
+Constellation photo routes are owner-only: `GET /entries/:entryId/constellation-photo` returns whether a photo exists, `GET /entries/:entryId/constellation-photo/image` streams it after Firebase bearer-token authorization, multipart `POST /entries/:entryId/constellation-photo` accepts field `photo` (JPEG/PNG/WebP, max 5 MiB), and `DELETE /entries/:entryId/constellation-photo` removes the attached photo. Each route requires a published, visible entry. Cloudinary assets use authenticated delivery; the Cloudinary URL is signed and fetched only by the backend, never returned to the client. Image responses are `private, no-store`. Configure backend-only `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`; never put the API secret in Expo variables. The API key also needs permission to delete assets in the app's Cloudinary folder for the remove action. Existing photo metadata from Firebase Storage requires uploading those photos again. No Firestore client rule is opened for photo metadata.
+
 ### Policies and legacy access
 
 **`POST /policies`** body `{"policyText":"..."}` (trimmed, 1–100000 chars); success 201 `{policyId,ownerUid,policyText,compiledFacts,version,status}`. **`GET /policies/active`** returns the active policy object or `null`. **`POST /policies/:policyId/freeze`** has no body; success 201 `{policyId,status:"frozen"}`.
@@ -268,7 +276,7 @@ Some service-level failures intentionally remain HTTP-success result bodies, inc
 
 `CORS_ALLOWED_ORIGINS` is a comma-separated exact-origin allowlist. Development defaults in `src/main.ts` are `http://localhost:8081` and `http://localhost:19006`; set the actual Expo web origin if it differs. For example, `http://localhost:8081,http://localhost:19006`. In production, configure explicit HTTPS origins; an unset allowlist permits no browser origins and `*` is rejected. Native Expo requests are not governed by browser CORS.
 
-Backend settings are documented in [`.env.example`](../.env.example): `APP_ENV`, `PORT`, `FIREBASE_PROJECT_ID`, `FIREBASE_KEY_PATH` or `GOOGLE_APPLICATION_CREDENTIALS`, `FIRESTORE_EMULATOR_HOST`, `GEMINI_API_KEY`, `CORS_ALLOWED_ORIGINS`, and `DEATH_REPORT_CONFIRMATION_DELAY_MINUTES`. The frontend uses `EXPO_PUBLIC_API_BASE_URL` and Firebase Web configuration values above.
+Backend settings are documented in [`.env.example`](../.env.example): `APP_ENV`, `PORT`, `FIREBASE_PROJECT_ID`, `FIREBASE_KEY_PATH` or `GOOGLE_APPLICATION_CREDENTIALS`, `FIRESTORE_EMULATOR_HOST`, the Cloudinary credentials for constellation photos, `GEMINI_API_KEY`, `CORS_ALLOWED_ORIGINS`, and `DEATH_REPORT_CONFIRMATION_DELAY_MINUTES`. The frontend uses `EXPO_PUBLIC_API_BASE_URL` and Firebase Web configuration values above. `EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET` is part of Firebase Web app configuration only; photo uploads no longer use Firebase Storage.
 
 Never expose Firebase Admin credentials or service-account JSON, Gemini API keys, database credentials, backend `.env` secrets, or Firebase ID tokens. Firebase Web App configuration is client configuration; it is not an Admin credential. `.gitignore` excludes `.env` and service-account JSON filename patterns.
 

@@ -14,7 +14,7 @@ export interface AccessRequest {
   entryId: string;
   requestedAccess: AccessLevel;
   releaseDate?: string;
-  entryType?: "LETTERENTRY" | "LETTEROFWISHES";
+  entryType?: "LETTERENTRY" | "LETTEROFWISHES" | "FINALWISHES";
   entry?: {
     entryId: string;
     title?: string;
@@ -62,7 +62,8 @@ export class PolicyEvaluationService {
     request: AccessRequest,
   ): Promise<AccessDecision> {
     const isLetter = request.entryType === "LETTERENTRY" || request.entryType === "LETTEROFWISHES";
-    if (!isLetter && !isReleaseDateReached(request.releaseDate)) {
+    const isFinalWishes = request.entryType === "FINALWISHES";
+    if (!isLetter && !isFinalWishes && !isReleaseDateReached(request.releaseDate)) {
       return {
         allowed: false,
         reason: "Entry is not available yet.",
@@ -123,7 +124,7 @@ export class PolicyEvaluationService {
         )) {
           return { allowed: false, reason: "Letter is not available yet." };
         }
-      } else if (compiled) {
+      } else if (compiled && !isFinalWishes) {
         // Existing regular-entry scheduled release semantics remain unchanged.
         const releaseDecision = evaluateLetterRelease(
           compiled.releases,
