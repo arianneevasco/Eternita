@@ -78,6 +78,7 @@ export async function apiRequest<T>(
     response = await fetch(`${getApiBaseUrl()}${path}`, {
       method: options.method ?? "GET",
       headers,
+      cache: "no-store",
       body:
         options.body === undefined
           ? undefined

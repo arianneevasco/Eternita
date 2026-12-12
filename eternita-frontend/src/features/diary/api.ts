@@ -117,6 +117,14 @@ export interface PublishEntryResult {
   publishedAt: BackendTimestamp;
 }
 
+export interface EditEntryResult {
+  entryId: string;
+  currentVersion: number;
+  updatedAt: BackendTimestamp;
+  finalText: string;
+  suggestedText?: string;
+}
+
 export function publishEntry(
   idToken: string,
   entryId: string
@@ -148,8 +156,8 @@ export function editEntry(
   idToken: string,
   entryId: string,
   input: EditEntryInput
-): Promise<DiaryEntry> {
-  return apiRequest<DiaryEntry>(
+): Promise<EditEntryResult> {
+  return apiRequest<EditEntryResult>(
     `/entries/${encodeURIComponent(entryId)}`,
     {
       method: "PATCH",
@@ -178,10 +186,21 @@ export function hideEntry(
   idToken: string,
   entryId: string
 ): Promise<{ entryId: string; tombstoneId: string; sequence: number; entryHash: string; isHidden: boolean }> {
-  return apiRequest<{ entryId: string; tombstoneId: string; sequence: number; entryHash: string; isHidden: boolean }>(
+  const response = apiRequest<
+    | { entryId: string; tombstoneId: string; sequence: number; entryHash: string; isHidden: boolean }
+    | { accessGranted: false; message: string }
+  >(
     `/entries/${encodeURIComponent(entryId)}`,
     { method: "DELETE", idToken }
   );
+  return response.then((result) => {
+    if (!("tombstoneId" in result) || !result.isHidden) {
+      throw new Error(
+        "The server denied hiding this entry during vault integrity verification. No hide record was written; verify the Vault before retrying.",
+      );
+    }
+    return result;
+  });
 }
 
 export function listEntryVersions(

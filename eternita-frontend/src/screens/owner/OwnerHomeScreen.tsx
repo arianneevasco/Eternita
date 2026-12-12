@@ -18,12 +18,14 @@ import { ApiError } from "../../api/client";
 import { getActivePolicy } from "../../features/api-auxiliary";
 import {
   createEntry,
+  editEntry,
   hideEntry,
   listEntries,
   publishEntry,
   setEntryFavorite,
   type CreateEntryInput,
   type DiaryEntry,
+  type EditEntryInput,
   type WritingMode,
 } from "../../features/diary/api";
 import { transcribeDiaryAudio } from "../../features/speech/api";
@@ -157,6 +159,7 @@ export function OwnerHomeScreen({
   const [selectedMode, setSelectedMode] =
     useState<WritingModeOption>("Verbatim");
   const writingModeTouched = useRef(false);
+  const previousWritingMode = useRef<WritingModeOption>("Verbatim");
   const [hasTouchedWritingMode, setHasTouchedWritingMode] = useState(false);
   const [policyModeLoad, setPolicyModeLoad] = useState<{ token: string; error: string }>();
   const [entryDate, setEntryDate] = useState(() => getLocalDate());
@@ -170,6 +173,8 @@ export function OwnerHomeScreen({
   const [statusMessage, setStatusMessage] = useState("");
   const [loadedToken, setLoadedToken] = useState<string>();
   const [selectedEntry, setSelectedEntry] = useState<DiaryEntryItem>();
+  const [editingEntryId, setEditingEntryId] = useState<string>();
+  const [editingMood, setEditingMood] = useState<number>();
   const [isUpdatingEntry, setIsUpdatingEntry] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -186,6 +191,7 @@ export function OwnerHomeScreen({
     ? policyModeLoad.error
     : "";
   const mustChooseWritingMode =
+    !editingEntryId &&
     !hasTouchedWritingMode &&
     (isPolicyDefaultLoading || Boolean(policyModeError));
 
@@ -296,6 +302,63 @@ export function OwnerHomeScreen({
     setErrorMessage("");
     setStatusMessage("");
 
+    if (editingEntryId) {
+      const currentDraft = entries.find((entry) => entry.id === editingEntryId);
+      if (!currentDraft) {
+        setErrorMessage("This draft is no longer in the diary. Refresh and try again.");
+        setIsSaving(false);
+        return;
+      }
+
+      const mood = editingMood ?? feeling.mood;
+      const editInput: EditEntryInput = {
+        title: input.title,
+        originalText: input.originalText,
+        journal: input.journal,
+        entryDate: input.entryDate,
+        mood,
+        tags: input.tags,
+        writingMode: mode.value,
+      };
+
+      try {
+        const result = await editEntry(requestToken!, editingEntryId, editInput);
+        const updatedEntry: DiaryEntryItem = {
+          ...currentDraft,
+          date: entryDate,
+          category: selectedJournal,
+          excerpt: trimmedText,
+          originalText: trimmedText,
+          processedText: result.finalText,
+          suggestedText: result.suggestedText,
+          writingMode: mode.value,
+          tags: input.tags,
+          mood,
+          aiTone: mood <= 2 ? "moon" : "sparkle",
+        };
+        setEntries((currentEntries) =>
+          currentEntries.map((entry) =>
+            entry.id === editingEntryId ? updatedEntry : entry,
+          ),
+        );
+        setSelectedEntry(updatedEntry);
+        setEditingEntryId(undefined);
+        setEditingMood(undefined);
+        setSelectedMode(previousWritingMode.current);
+        setEntryText("");
+        setEntryTags("");
+        setEntryDate(getLocalDate());
+        setSelectedCategory("All");
+        setActiveTab("Diary");
+        setStatusMessage("Draft updated. Its previous version has been kept.");
+      } catch (error) {
+        setErrorMessage(getEntryErrorMessage(error, "edit"));
+      } finally {
+        setIsSaving(false);
+      }
+      return;
+    }
+
     if (previewMode) {
       const previewText = getWritingPreview(trimmedText, mode.value);
       const localEntry: DiaryEntryItem = {
@@ -347,6 +410,46 @@ export function OwnerHomeScreen({
   const openEntry = (entry: DiaryEntryItem) => {
     setSelectedEntry(entry);
     onOpenEntry?.(entry);
+  };
+
+  const handleBeginDraftEdit = () => {
+    if (
+      !requestToken ||
+      !selectedEntry?.isDraft ||
+      previewMode ||
+      externalEntries
+    ) return;
+
+    setEditingEntryId(selectedEntry.id);
+    previousWritingMode.current = selectedMode;
+    setEditingMood(selectedEntry.mood);
+    setEntryText(selectedEntry.originalText ?? selectedEntry.excerpt);
+    setEntryTags(selectedEntry.tags?.join(", ") ?? "");
+    setEntryDate(selectedEntry.date);
+    const journal = JOURNALS.find((item) => item === selectedEntry.category);
+    if (journal) setSelectedJournal(journal);
+    const feeling = FEELINGS.find((item) => item.mood === selectedEntry.mood);
+    if (feeling) setSelectedFeeling(feeling.label);
+    const mode = WRITING_MODES.find(
+      (item) => item.value === selectedEntry.writingMode,
+    );
+    if (mode) setSelectedMode(mode.label);
+    setErrorMessage("");
+    setStatusMessage("");
+    setSelectedEntry(undefined);
+    setActiveTab("Write");
+  };
+
+  const handleCancelDraftEdit = () => {
+    setEditingEntryId(undefined);
+    setEditingMood(undefined);
+    setSelectedMode(previousWritingMode.current);
+    setEntryText("");
+    setEntryTags("");
+    setEntryDate(getLocalDate());
+    setErrorMessage("");
+    setStatusMessage("Draft editing canceled; the saved draft is unchanged.");
+    setActiveTab("Diary");
   };
 
   const handlePublishEntry = async () => {
@@ -481,14 +584,25 @@ export function OwnerHomeScreen({
     if (!requestToken || !selectedEntry) return;
     setIsUpdatingEntry(true);
     setErrorMessage("");
+    let hideRequestSucceeded = false;
     try {
       await hideEntry(requestToken, selectedEntry.id);
-      setEntries((current) => current.filter((entry) => entry.id !== selectedEntry.id));
+      hideRequestSucceeded = true;
+      const visibleEntries = (await listEntries(requestToken)).map(mapBackendEntry);
+      if (visibleEntries.some((entry) => entry.id === selectedEntry.id)) {
+        setErrorMessage(
+          "The server accepted the hide request but still lists this entry. Check that the app and backend use the same Firebase project and API URL.",
+        );
+        return;
+      }
+      setEntries(visibleEntries);
       setSelectedEntry(undefined);
       setIsHideConfirmOpen(false);
       setStatusMessage("Entry hidden. Its original record remains in the verified chain.");
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Could not hide this entry.");
+      setErrorMessage(hideRequestSucceeded
+        ? "The hide request succeeded, but the diary could not verify the updated list. Refresh and check that the app and backend use the same API URL."
+        : error instanceof Error ? error.message : "Could not hide this entry.");
     } finally {
       setIsUpdatingEntry(false);
     }
@@ -519,7 +633,7 @@ tab === "Write" ? (
                     isDesktop && styles.desktopPageTitle,
                   ]}
                 >
-                  New Entry
+                  {editingEntryId ? "Edit Draft" : "New Entry"}
                 </Text>
                 <Text
                   style={[
@@ -527,7 +641,9 @@ tab === "Write" ? (
                     isDesktop && styles.desktopDateSubtitle,
                   ]}
                 >
-                  Your original is always preserved in your diary.
+                  {editingEntryId
+                    ? "Saving updates this draft and keeps its previous version."
+                    : "Your original is always preserved in your diary."}
                 </Text>
               </View>
 
@@ -660,11 +776,16 @@ tab === "Write" ? (
                 </Text>
                 <View style={styles.optionRow}>
                   {FEELINGS.map((feeling) => {
-                    const selected = selectedFeeling === feeling.label;
+                    const selected = editingEntryId
+                      ? editingMood === feeling.mood
+                      : selectedFeeling === feeling.label;
                     return (
                       <Pressable
                         key={feeling.label}
-                        onPress={() => setSelectedFeeling(feeling.label)}
+                        onPress={() => {
+                          setSelectedFeeling(feeling.label);
+                          if (editingEntryId) setEditingMood(feeling.mood);
+                        }}
                         style={[
                           styles.chip,
                           styles.formChip,
@@ -763,9 +884,19 @@ tab === "Write" ? (
                 accessibilityState={{ disabled: isSaving || mustChooseWritingMode, busy: isSaving }}
               >
                 <Text style={styles.saveButtonText}>
-                  {isSaving ? "Saving..." : "Save Entry"}
+                  {isSaving ? "Saving..." : editingEntryId ? "Update Draft" : "Save Entry"}
                 </Text>
               </Pressable>
+              {editingEntryId ? (
+                <Pressable
+                  onPress={handleCancelDraftEdit}
+                  disabled={isSaving}
+                  style={styles.cancelEditButton}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.cancelEditText}>Cancel Edit</Text>
+                </Pressable>
+              ) : null}
 
               {errorMessage ? (
                 <Text accessibilityRole="alert" style={styles.errorMessage}>
@@ -1093,6 +1224,16 @@ tab === "Write" ? (
               ) : null}
               {selectedEntry?.isDraft ? (
                 <View style={styles.modalActions}>
+                  {!previewMode && !externalEntries ? (
+                    <Pressable
+                      onPress={handleBeginDraftEdit}
+                      disabled={isUpdatingEntry || !requestToken}
+                      style={[styles.modalButton, styles.modalButtonSecondary]}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.modalButtonText}>Edit Draft</Text>
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     onPress={handlePublishEntry}
                     disabled={isUpdatingEntry || (!requestToken && !previewMode) || (Boolean(externalEntries) && !previewMode)}
@@ -1278,7 +1419,7 @@ function getWritingPreview(text: string, mode: WritingMode): string {
 
 function getEntryErrorMessage(
   error: unknown,
-  action: "load" | "save" | "publish"
+  action: "load" | "save" | "edit" | "publish"
 ): string {
   if (error instanceof ApiError) {
     if (error.status === 400) {
@@ -1622,6 +1763,20 @@ const styles = StyleSheet.create({
     fontFamily: "EternitaDisplay",
     fontSize: 16,
     color: "#FFF7EA",
+  },
+  cancelEditButton: {
+    minHeight: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.chipBorder,
+    backgroundColor: COLORS.cardPressed,
+  },
+  cancelEditText: {
+    color: COLORS.inkBrown,
+    fontFamily: "EternitaDisplay",
+    fontSize: 14,
   },
   integrityNote: {
     fontFamily: "Georgia",
