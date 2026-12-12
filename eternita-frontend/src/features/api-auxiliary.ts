@@ -28,7 +28,7 @@ export function savePolicy(idToken: string, policyText: string, policyId?: strin
 }
 
 export function getLegacyStatus(idToken: string, ownerUid: string) {
-  return apiRequest<{ status: string; requestId?: string }>(`/legacy/status/${encodeURIComponent(ownerUid)}`, { idToken });
+  return apiRequest<{ status: string; requestId?: string; canReportDeath?: boolean; deathReportStatus?: "pending" | "confirmed" }>(`/legacy/status/${encodeURIComponent(ownerUid)}`, { idToken });
 }
 
 export function requestLegacyAccess(idToken: string, ownerUid: string) {

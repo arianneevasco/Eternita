@@ -60,3 +60,11 @@ export function freezeActivePolicy(idToken: string, policyId: string) {
     idToken,
   });
 }
+
+export function submitSimulatedDeathReport(idToken: string, ownerUid: string) {
+  return apiRequest<{ reportId: string; status: "pending"; confirmAfter: string }>("/legacy/death-reports", {
+    method: "POST",
+    idToken,
+    body: { ownerUid },
+  });
+}

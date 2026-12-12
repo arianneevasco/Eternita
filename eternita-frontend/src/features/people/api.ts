@@ -4,6 +4,7 @@ import type { UserProfile } from "../account/api";
 export interface CreateInviteInput {
   handle: string;
   name: string;
+  canReportDeath?: boolean;
 }
 
 export interface Invite {
@@ -11,6 +12,7 @@ export interface Invite {
   code: string;
   handle: string;
   name: string;
+  canReportDeath: boolean;
   expiresAt: string;
 }
 
@@ -21,6 +23,7 @@ export interface JoinInput {
 
 export interface Person extends UserProfile {
   deceased?: boolean;
+  canReportDeath?: boolean;
 }
 
 export interface UnregisterPersonResult {
@@ -58,6 +61,17 @@ export function joinWithInvite(
 
 export function listPeople(idToken: string): Promise<{ people: Person[] }> {
   return apiRequest<{ people: Person[] }>("/people", { idToken });
+}
+
+export function setDeathReporter(
+  idToken: string,
+  personUid: string,
+  enabled: boolean,
+): Promise<{ uid: string; canReportDeath: boolean }> {
+  return apiRequest<{ uid: string; canReportDeath: boolean }>(
+    `/people/${encodeURIComponent(personUid)}/death-reporter`,
+    { method: "PATCH", idToken, body: { enabled } },
+  );
 }
 
 export function unregisterTrustedPerson(

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { ApiError } from "../../api/client";
 import { getCurrentProfile } from "../../features/account/api";
-import { createInvite, listPeople, unregisterTrustedPerson, type Invite, type Person } from "../../features/people/api";
+import { createInvite, listPeople, setDeathReporter, unregisterTrustedPerson, type Invite, type Person } from "../../features/people/api";
 import {
   activateLegacyRequest,
   approveLegacyRequest,
@@ -48,6 +48,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const [unregisterPerson, setUnregisterPerson] = useState<Person>();
   const [inviteName, setInviteName] = useState("");
   const [inviteHandle, setInviteHandle] = useState("");
+  const [inviteCanReportDeath, setInviteCanReportDeath] = useState(false);
   const [title, setTitle] = useState("");
   const [wish, setWish] = useState("");
   const [releaseDate, setReleaseDate] = useState("");
@@ -178,12 +179,31 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
         request.requestId === requestId ? { ...request, status: result.status } : request,
       ));
       setMessage(action === "approve"
-        ? "Access request approved. Activate it when you are ready to grant access."
+        ? "Access request approved. Preauthorize it to release access only after the death trigger is confirmed."
         : action === "deny"
           ? "Access request denied."
-          : "Legacy access activated.");
+          : "Post-death access preauthorized. The beneficiary remains locked out until the death trigger is confirmed.");
     } catch (error) {
       setMessage(getLegacyErrorMessage(error, `${action} access request`));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleDeathReporter(person: Person) {
+    if (!idToken) return setMessage("Sign in to the owner account to change death-report permissions.");
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await setDeathReporter(idToken, person.uid, !person.canReportDeath);
+      setPeople((current) => current.map((item) => item.uid === person.uid
+        ? { ...item, canReportDeath: result.canReportDeath }
+        : item));
+      setMessage(result.canReportDeath
+        ? `${person.name} can now submit the simulated death report. This does not grant diary access.`
+        : `${person.name} can no longer submit the simulated death report.`);
+    } catch (error) {
+      setMessage(getLegacyErrorMessage(error, "change death-report permission"));
     } finally {
       setBusy(false);
     }
@@ -380,12 +400,12 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     if (!/^[a-z][a-z0-9_]{0,30}$/.test(handle)) return setMessage("Use a lowercase handle starting with a letter, with up to 31 letters, numbers, or underscores. Use this same handle in their policy.");
     setBusy(true); setMessage("");
     try {
-      const invite = await createInvite(idToken, { name: inviteName.trim(), handle });
+      const invite = await createInvite(idToken, { name: inviteName.trim(), handle, canReportDeath: inviteCanReportDeath });
       setPendingInvite(invite);
       if (ownerUid) void AsyncStorage.setItem(`eternita:pending-invite:${ownerUid}`, JSON.stringify(invite)).catch(() => undefined);
       setShowRegister(false);
       setMessage("Invite created. Share the code; once the Asker joins, use Edit access to create or update their policy.");
-      setInviteName(""); setInviteHandle("");
+      setInviteName(""); setInviteHandle(""); setInviteCanReportDeath(false);
     } catch (error) { setMessage(getLegacyErrorMessage(error, "create invite")); }
     finally { setBusy(false); }
   }
@@ -402,7 +422,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
 
   return <ScrollView contentContainerStyle={[styles.content, compact && styles.contentCompact]} keyboardShouldPersistTaps="handled">
     <Text style={[styles.title, compact && styles.titleCompact]}>Legacy Mode</Text>
-    {visiblePendingInvite && people.length ? <View style={styles.inviteNotice}><Text style={styles.body}>Invitation ready for {visiblePendingInvite.name} ({visiblePendingInvite.handle}). Share this code so they can create an Asker account and join.</Text><Text selectable style={styles.inviteCode}>Invite code: {visiblePendingInvite.code}</Text></View> : null}
+    {visiblePendingInvite && people.length ? <View style={styles.inviteNotice}><Text style={styles.body}>Invitation ready for {visiblePendingInvite.name} ({visiblePendingInvite.handle}). Share this code so they can create an Asker account and join. Diary access stays locked until the death trigger is confirmed.</Text><Text selectable style={styles.inviteCode}>Invite code: {visiblePendingInvite.code}</Text><Text style={styles.personRule}>{visiblePendingInvite.canReportDeath ? "This person is designated to submit the simulated death report; reporting does not grant diary access." : "This person is not designated to submit the death report."}</Text></View> : null}
     {accessRequests.some((request) => request.status === "pending" || request.status === "approved") ? <>
       <Text style={styles.sectionTitle}>Access Requests</Text>
       {accessRequests.filter((request) => request.status === "pending" || request.status === "approved").map((request) => {
@@ -419,7 +439,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
             <Pressable disabled={busy || serverFrozen} onPress={() => changeLegacyRequestStatus(request.requestId, "approve")} style={[styles.smallAction, (busy || serverFrozen) && styles.disabled]}><Text style={styles.actionText}>Approve</Text></Pressable>
             <Pressable disabled={busy || serverFrozen} onPress={() => changeLegacyRequestStatus(request.requestId, "deny")} style={[styles.smallAction, styles.removeAction, (busy || serverFrozen) && styles.disabled]}><Text style={styles.actionText}>Deny</Text></Pressable>
           </View> : <View style={styles.actionRow}>
-            <Pressable disabled={busy || serverFrozen} onPress={() => changeLegacyRequestStatus(request.requestId, "activate")} style={[styles.smallAction, (busy || serverFrozen) && styles.disabled]}><Text style={styles.actionText}>Activate access</Text></Pressable>
+            <Pressable disabled={busy || serverFrozen} onPress={() => changeLegacyRequestStatus(request.requestId, "activate")} style={[styles.smallAction, (busy || serverFrozen) && styles.disabled]}><Text style={styles.actionText}>Preauthorize after death</Text></Pressable>
           </View>}
         </View>;
       })}
@@ -432,7 +452,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
         <View style={styles.personHeading}>
           <View style={{ flex: 1 }}>
             <Text style={styles.personName}>{person.name}</Text>
-            <Text style={styles.body}>Trusted person: {person.handle}</Text>
+            <Text style={styles.body}>Trusted person: {person.handle}{person.canReportDeath ? " · designated death reporter" : ""}</Text>
           </View>
           <Text style={styles.badge}>REGISTERED</Text>
         </View>
@@ -442,6 +462,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
         </View>
         <View style={styles.actionRow}>
           <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => { setAccessPerson(person); setLevels(getCurrentAccessLevels(person)); }}><Text style={styles.actionText}>Edit access</Text></Pressable>
+          <Pressable disabled={serverFrozen || busy} style={[styles.smallAction, (serverFrozen || busy) && styles.disabled]} onPress={() => void toggleDeathReporter(person)}><Text style={styles.actionText}>{person.canReportDeath ? "Remove reporter" : "Allow death report"}</Text></Pressable>
           <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, styles.removeAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => setRemovePerson(person)}><Text style={styles.actionText}>Remove access</Text></Pressable>
           <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, styles.unregisterAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => setUnregisterPerson(person)}><Text style={styles.actionText}>Unregister</Text></Pressable>
         </View>
@@ -452,6 +473,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
         <Text style={styles.badge}>INVITED</Text>
       </View>
       <Text style={styles.inviteCode}>Invite code: {visiblePendingInvite.code}</Text>
+      <Text style={styles.personRule}>{visiblePendingInvite.canReportDeath ? "Designated death reporter" : "Not designated to report death"} · diary access remains locked until confirmation.</Text>
       <Text style={styles.body}>The Asker enters this code when creating their account.</Text>
     </View> : <View style={styles.emptySecondUser}><Text style={styles.emptyCopy}>No one is registered yet. Nobody can see anything.</Text></View>}
     <Pressable disabled={serverFrozen} style={[styles.registerButton, serverFrozen && styles.disabled]} onPress={() => { setShowRegister(true); setMessage(""); }}><Text style={styles.primaryText}>+ Register Second User</Text></Pressable>
@@ -476,6 +498,11 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
             <TextInput value={inviteName} onChangeText={setInviteName} placeholder="Full name" placeholderTextColor="#795638" style={styles.input} />
             <TextInput value={inviteHandle} onChangeText={setInviteHandle} placeholder="Lowercase handle (e.g. maria)" autoCapitalize="none" autoCorrect={false} placeholderTextColor="#795638" style={styles.input} />
             <Text style={styles.body}>Use a handle like maria, not an email address. Use the same handle in their policy. Example name: Maria Dela Cruz.</Text>
+            <Pressable onPress={() => setInviteCanReportDeath((value) => !value)} style={styles.ackRow} accessibilityRole="checkbox" accessibilityState={{ checked: inviteCanReportDeath }}>
+              <MaterialCommunityIcons name={inviteCanReportDeath ? "checkbox-marked" : "checkbox-blank-outline"} size={21} color={ink} />
+              <Text style={styles.body}>Designate as death reporter (does not grant diary access)</Text>
+            </Pressable>
+            <Text style={styles.body}>Choose at least one trusted person to report the simulated death trigger. Only the designated reporter can submit it.</Text>
             <Text style={styles.sectionTitle}>Relationship</Text>
             <View style={[styles.pill, styles.pillSelected]}><Text style={styles.pillText}>Trusted person</Text></View>
             <View style={styles.infoCard}><Text style={styles.badge}>SUGGESTED ACCESS</Text><Text style={styles.body}>Start with the least access. They can learn that entries mentioning them exist, read summaries of family entries, and receive your letter on its date. Business notes stay hidden. Add more only if you need to.</Text></View>

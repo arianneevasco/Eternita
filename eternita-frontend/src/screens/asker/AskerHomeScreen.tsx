@@ -15,9 +15,10 @@ import {
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { BookPageFlip } from "../../components/BookPageFlip";
 import { AssistantLauncher } from "../../components/AssistantLauncher";
+import { ApiError } from "../../api/client";
 import { askBackend, getLegacyStatus, requestLegacyAccess, type AskResult } from "../../features/api-auxiliary";
 import { getRecipientEntrySummary } from "../../features/diary/api";
-import { listRecipientLettersOfWishes, type RecipientLetterOfWishes } from "../../features/legacy/api";
+import { listRecipientLettersOfWishes, submitSimulatedDeathReport, type RecipientLetterOfWishes } from "../../features/legacy/api";
 
 type Props = {
   onSignOut: () => void;
@@ -46,6 +47,7 @@ const LEGACY_STATUS_COPY: Record<string, { title: string; detail: string }> = {
   not_requested: { title: "No access request yet", detail: "You can ask the owner to review a request to access permitted memories." },
   pending: { title: "Request pending", detail: "Your request was sent. The owner needs to review it." },
   approved: { title: "Request approved", detail: "The owner approved your request. Access becomes available when it is activated." },
+  preauthorized: { title: "Pre-authorized · locked", detail: "The owner invited you and set your access policy. Diary access stays locked until the simulated death report is confirmed." },
   active: { title: "Access active", detail: "You can ask questions about memories allowed by the owner's policy." },
   released: { title: "Access released", detail: "Released memories remain subject to the owner's policy." },
   denied: { title: "Request denied", detail: "The owner did not approve this request. You may send another request if appropriate." },
@@ -83,7 +85,10 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
   const [isTurningPage, setIsTurningPage] = useState(false);
   const [question, setQuestion] = useState("");
   const [accessStatus, setAccessStatus] = useState("unknown");
+  const [canReportDeath, setCanReportDeath] = useState(false);
   const [legacyRefreshCount, setLegacyRefreshCount] = useState(0);
+  const [deathReportPending, setDeathReportPending] = useState(false);
+  const [showDeathReportConfirm, setShowDeathReportConfirm] = useState(false);
   const [recipientLetters, setRecipientLetters] = useState<RecipientLetterOfWishes[]>([]);
   const [lettersLoading, setLettersLoading] = useState(false);
   const [lettersError, setLettersError] = useState("");
@@ -95,8 +100,26 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
 
   useEffect(() => {
     if (!idToken || !ownerUid) return;
-    void getLegacyStatus(idToken, ownerUid).then((result) => setAccessStatus(result.status)).catch(() => setAccessStatus("unavailable"));
+    void getLegacyStatus(idToken, ownerUid).then((result) => {
+      setAccessStatus(result.status);
+      setCanReportDeath(result.canReportDeath === true);
+      setDeathReportPending(result.deathReportStatus === "pending");
+    }).catch(() => setAccessStatus("unavailable"));
   }, [idToken, ownerUid, legacyRefreshCount]);
+
+  useEffect(() => {
+    if (!deathReportPending || !idToken || !ownerUid) return;
+    const interval = setInterval(() => {
+      void getLegacyStatus(idToken, ownerUid)
+        .then((result) => {
+          setAccessStatus(result.status);
+          setCanReportDeath(result.canReportDeath === true);
+          if (result.status === "released") setDeathReportPending(false);
+        })
+        .catch(() => undefined);
+    }, 5_000);
+    return () => clearInterval(interval);
+  }, [deathReportPending, idToken, ownerUid]);
 
   useEffect(() => {
     if (!idToken || !ownerUid || activeTab !== "Legacy") return;
@@ -122,6 +145,33 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
     try { const result = await requestLegacyAccess(idToken, ownerUid); setAccessStatus(result.status); setMessage("Access request sent to the owner."); }
     catch (error) { setMessage(error instanceof Error ? error.message : "Could not request access."); }
     finally { setBusy(false); }
+  }
+
+  async function reportOwnerDeath() {
+    if (!idToken || !ownerUid) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await submitSimulatedDeathReport(idToken, ownerUid);
+      setDeathReportPending(true);
+      setShowDeathReportConfirm(false);
+      setMessage("Simulated death report submitted. Diary access remains locked while the report is pending confirmation.");
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setDeathReportPending(true);
+        setShowDeathReportConfirm(false);
+        setMessage("A simulated death report is already pending. Diary access stays locked until confirmation.");
+      } else {
+        setMessage(error instanceof Error ? error.message : "Could not submit the simulated death report.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function confirmDeathReport() {
+    setMessage("");
+    setShowDeathReportConfirm(true);
   }
 
   async function submitQuestion() {
@@ -257,16 +307,28 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
           >
             <View style={styles.accessHeading}>
               <Text style={styles.lockGlyph}>⌑</Text>
-              <Text style={styles.accessTitle}>{accessStatus === "active" || accessStatus === "released" ? "Access is active" : `Access is ${accessStatus}`}</Text>
+              <Text style={styles.accessTitle}>{accessStatus === "preauthorized" ? "Pre-authorized · locked" : accessStatus === "active" || accessStatus === "released" ? "Access is active" : `Access is ${accessStatus}`}</Text>
               <View style={styles.statusBadge}>
                 <Text style={styles.statusText}>PRIVATE</Text>
               </View>
             </View>
             <Text style={styles.accessCopy}>
-              The owner decides what can be shared. Access is available only
-              when the owner’s rules allow it and legacy access is active.
+              {accessStatus === "preauthorized"
+                ? canReportDeath
+                  ? "The owner invited you and saved a policy for you. Diary access stays locked until the simulated death report is confirmed. You are designated to submit that report."
+                  : "The owner invited you and saved a policy for you. Diary access stays locked until the simulated death report is confirmed. Another trusted person was designated to submit the report."
+                : "The owner decides what can be shared. Access is available only when the owner’s rules allow it and legacy access is active."}
             </Text>
-            {accessStatus !== "active" && accessStatus !== "released" ? <Pressable onPress={requestAccess} disabled={busy} style={styles.askButton}><Text style={styles.askButtonText}>{busy ? "Please wait…" : "Request access"}</Text></Pressable> : null}
+            {accessStatus === "preauthorized" && canReportDeath ? <Pressable onPress={confirmDeathReport} disabled={busy || deathReportPending} style={styles.askButton}><Text style={styles.askButtonText}>{deathReportPending ? "Report pending confirmation" : busy ? "Please wait…" : "Submit simulated death report"}</Text></Pressable> : null}
+            {showDeathReportConfirm && accessStatus === "preauthorized" && canReportDeath ? <View style={styles.deathConfirm}>
+              <Text style={styles.accessCopy}>This is a classroom simulation, not proof of death. Access stays locked until the report is confirmed.</Text>
+              <View style={styles.deathConfirmActions}>
+                <Pressable onPress={() => void reportOwnerDeath()} disabled={busy} style={[styles.deathConfirmSubmit, busy && styles.askButtonMuted]} accessibilityRole="button"><Text style={styles.askButtonText}>{busy ? "Submitting…" : "Confirm and submit"}</Text></Pressable>
+                <Pressable onPress={() => setShowDeathReportConfirm(false)} disabled={busy} style={styles.deathConfirmCancel} accessibilityRole="button"><Text style={styles.deathConfirmCancelText}>Cancel</Text></Pressable>
+              </View>
+            </View> : null}
+            {message ? <Text accessibilityRole="alert" style={styles.roleError}>{message}</Text> : null}
+            {["not_requested", "denied", "revoked", "cancelled"].includes(accessStatus) ? <Pressable onPress={requestAccess} disabled={busy} style={styles.askButton}><Text style={styles.askButtonText}>{busy ? "Please wait…" : "Request access"}</Text></Pressable> : null}
           </View>
 
           <View style={styles.askSection}>
@@ -354,12 +416,26 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                   <MaterialCommunityIcons name="key-outline" size={22} color={COLORS.accent} />
                   <Text style={styles.accessTitle}>{(LEGACY_STATUS_COPY[accessStatus] ?? LEGACY_STATUS_COPY.unknown).title}</Text>
                 </View>
-                <Text style={styles.accessCopy}>{(LEGACY_STATUS_COPY[accessStatus] ?? LEGACY_STATUS_COPY.unknown).detail}</Text>
+                <Text style={styles.accessCopy}>{accessStatus === "preauthorized" && !canReportDeath
+                  ? "The owner invited you and saved a policy for you. You cannot read entries until the death report is confirmed; another trusted person was designated to submit it."
+                  : (LEGACY_STATUS_COPY[accessStatus] ?? LEGACY_STATUS_COPY.unknown).detail}</Text>
                 {["not_requested", "denied", "revoked", "cancelled"].includes(accessStatus) ? (
                   <Pressable onPress={requestAccess} disabled={busy} style={styles.askButton} accessibilityRole="button">
                     <Text style={styles.askButtonText}>{busy ? "Please wait…" : "Request access"}</Text>
                   </Pressable>
                 ) : null}
+                {accessStatus === "preauthorized" && canReportDeath ? (
+                  <Pressable onPress={confirmDeathReport} disabled={busy || deathReportPending} style={styles.askButton} accessibilityRole="button">
+                    <Text style={styles.askButtonText}>{deathReportPending ? "Report pending confirmation" : busy ? "Please wait…" : "Submit simulated death report"}</Text>
+                  </Pressable>
+                ) : null}
+                {showDeathReportConfirm && accessStatus === "preauthorized" && canReportDeath ? <View style={styles.deathConfirm}>
+                  <Text style={styles.accessCopy}>This is a classroom simulation, not proof of death. Access stays locked until the report is confirmed.</Text>
+                  <View style={styles.deathConfirmActions}>
+                    <Pressable onPress={() => void reportOwnerDeath()} disabled={busy} style={[styles.deathConfirmSubmit, busy && styles.askButtonMuted]} accessibilityRole="button"><Text style={styles.askButtonText}>{busy ? "Submitting…" : "Confirm and submit"}</Text></Pressable>
+                    <Pressable onPress={() => setShowDeathReportConfirm(false)} disabled={busy} style={styles.deathConfirmCancel} accessibilityRole="button"><Text style={styles.deathConfirmCancelText}>Cancel</Text></Pressable>
+                  </View>
+                </View> : null}
                 {message ? <Text accessibilityRole="alert" style={styles.roleError}>{message}</Text> : null}
               </View>
               <View style={styles.roleInfoCard}>
@@ -680,6 +756,11 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.light,
   },
+  deathConfirm: { width: "100%", gap: 10, padding: 12, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, backgroundColor: "#FFE0B6" },
+  deathConfirmActions: { width: "100%", flexDirection: "row", gap: 8 },
+  deathConfirmSubmit: { flex: 1, minHeight: 40, alignItems: "center", justifyContent: "center", paddingHorizontal: 10, borderRadius: 20, backgroundColor: COLORS.accent },
+  deathConfirmCancel: { minHeight: 40, alignItems: "center", justifyContent: "center", paddingHorizontal: 14, borderWidth: 1, borderColor: COLORS.border, borderRadius: 20, backgroundColor: COLORS.card },
+  deathConfirmCancelText: { color: COLORS.ink, fontFamily: "Georgia", fontSize: 13, fontWeight: "700" },
   askButtonGlyph: {
     fontSize: 14,
     color: COLORS.light,
