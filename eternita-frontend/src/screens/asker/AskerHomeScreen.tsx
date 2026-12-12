@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Animated,
   Easing,
   Modal,
@@ -16,6 +17,7 @@ import { BookPageFlip } from "../../components/BookPageFlip";
 import { AssistantLauncher } from "../../components/AssistantLauncher";
 import { askBackend, getLegacyStatus, requestLegacyAccess, type AskResult } from "../../features/api-auxiliary";
 import { getRecipientEntrySummary } from "../../features/diary/api";
+import { listRecipientLettersOfWishes, type RecipientLetterOfWishes } from "../../features/legacy/api";
 
 type Props = {
   onSignOut: () => void;
@@ -26,6 +28,10 @@ type Props = {
 };
 
 type Tab = "Diary" | "Write" | "Ask" | "Star" | "Legacy" | "Vault";
+
+// Keep denied/no-match outcomes deliberately indistinguishable: the UI must not
+// reveal whether matching entries exist when none are permitted for this asker.
+const NO_SHAREABLE_RECORDS_MESSAGE = "I have nothing I can share about that.";
 type SharedEntryState = "available" | "existence" | "restricted" | "unavailable";
 type SharedEntrySummary = { id: string; date: string; accessLevel: string; state: SharedEntryState; summary: string | null };
 
@@ -77,6 +83,10 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
   const [isTurningPage, setIsTurningPage] = useState(false);
   const [question, setQuestion] = useState("");
   const [accessStatus, setAccessStatus] = useState("unknown");
+  const [legacyRefreshCount, setLegacyRefreshCount] = useState(0);
+  const [recipientLetters, setRecipientLetters] = useState<RecipientLetterOfWishes[]>([]);
+  const [lettersLoading, setLettersLoading] = useState(false);
+  const [lettersError, setLettersError] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [answer, setAnswer] = useState<AskResult>();
@@ -86,7 +96,25 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
   useEffect(() => {
     if (!idToken || !ownerUid) return;
     void getLegacyStatus(idToken, ownerUid).then((result) => setAccessStatus(result.status)).catch(() => setAccessStatus("unavailable"));
-  }, [idToken, ownerUid]);
+  }, [idToken, ownerUid, legacyRefreshCount]);
+
+  useEffect(() => {
+    if (!idToken || !ownerUid || activeTab !== "Legacy") return;
+    let active = true;
+    setLettersLoading(true);
+    setLettersError("");
+    void listRecipientLettersOfWishes(idToken, ownerUid)
+      .then((result) => {
+        if (active) setRecipientLetters(result);
+      })
+      .catch((error: unknown) => {
+        if (active) setLettersError(error instanceof Error ? error.message : "Could not load letters of wishes.");
+      })
+      .finally(() => {
+        if (active) setLettersLoading(false);
+      });
+    return () => { active = false; };
+  }, [activeTab, idToken, ownerUid, legacyRefreshCount]);
 
   async function requestAccess() {
     if (!idToken || !ownerUid) return;
@@ -101,8 +129,12 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
     setBusy(true); setMessage("");
     try {
       const result = await askBackend(idToken, ownerUid, question.trim());
-      setAnswer(result); setQuestion("");
-      if (result.status !== "success") setMessage(result.error?.message ?? "No permitted memory was available to answer this question.");
+      setAnswer(result.status === "denied"
+        ? { ...result, answer: NO_SHAREABLE_RECORDS_MESSAGE, citations: [], selectedEntryIds: [], accessLevels: {} }
+        : result);
+      setQuestion("");
+      if (result.status === "denied") setMessage("");
+      else if (result.status === "error") setMessage("The answer is unavailable right now. Please try again.");
       if (result.status === "success" && result.selectedEntryIds?.length) {
         const summaries = await Promise.all(result.selectedEntryIds.map(async (entryId, index) => {
           const accessLevel = result.accessLevels?.[entryId] ?? "summary";
@@ -303,7 +335,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
             >
               {answer?.answer ?? "Eternita never shares private memories by default."}
             </Text>
-            {answer ? <Text style={styles.answerState}>{answer.status === "denied" ? "ACCESS DENIED · PRIVATE OR NOT YET RELEASED" : answer.status === "error" ? "ANSWER UNAVAILABLE" : "ANSWER"}</Text> : null}
+            {answer ? <Text style={styles.answerState}>{answer.status === "denied" ? "NO SHAREABLE RECORDS" : answer.status === "error" ? "ANSWER UNAVAILABLE" : "ANSWER"}</Text> : null}
             {answer?.citations?.length ? <View style={styles.citationsBlock}><Text style={styles.citationHeading}>CITED ENTRIES</Text><View style={styles.citationRow}>{answer.selectedEntryIds.map((entryId, index) => {
               const entry = sharedEntries.find((candidate) => candidate.id === entryId);
               const label = entry?.date ?? answer.citations[index]?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? "Entry date";
@@ -333,6 +365,37 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
               <View style={styles.roleInfoCard}>
                 <Text style={styles.sectionTitle}>What access means</Text>
                 <Text style={styles.accessCopy}>The owner’s policy decides which memories you can see and when. Approved access does not allow you to edit or delete entries.</Text>
+              </View>
+              <View style={styles.roleInfoCard}>
+                <View style={styles.accessHeading}>
+                  <MaterialCommunityIcons name="email-outline" size={22} color={COLORS.accent} />
+                  <Text style={styles.accessTitle}>Letters of Wishes</Text>
+                </View>
+                <Text style={styles.accessCopy}>Published letters appear here only when their release date has arrived and the owner’s policy permits access.</Text>
+                {lettersLoading ? <ActivityIndicator color={COLORS.accent} /> : null}
+                {lettersError ? <Text accessibilityRole="alert" style={styles.roleError}>{lettersError}</Text> : null}
+                {!lettersLoading && !lettersError && recipientLetters.length === 0 ? (
+                  <Text style={styles.accessCopy}>No letters are currently available to you.</Text>
+                ) : null}
+                {recipientLetters.map((letter) => (
+                  <View key={letter.itemId} style={styles.summaryCard}>
+                    <Text style={styles.emptyTitle}>{letter.title}</Text>
+                    <Text style={styles.citationText}>
+                      {letter.releaseDate ? `Released ${letter.releaseDate}` : "Released"}
+                    </Text>
+                    <Text selectable style={styles.summaryText}>{letter.content}</Text>
+                    <Text style={styles.readOnly}>Read-only · personal message, not a legal will</Text>
+                  </View>
+                ))}
+                <Pressable
+                  onPress={() => setLegacyRefreshCount((count) => count + 1)}
+                  disabled={lettersLoading}
+                  style={styles.diaryAskButton}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: lettersLoading }}
+                >
+                  <Text style={styles.diaryAskText}>{lettersLoading ? "Refreshing…" : "Refresh access and letters"}</Text>
+                </Pressable>
               </View>
             </View>
           ) : activeTab === "Write" ? (

@@ -1,9 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AudioModule,
+  RecordingPresets,
+  setAudioModeAsync,
+  useAudioRecorder,
+} from "expo-audio";
+import { File as ExpoFile } from "expo-file-system";
+import {
   Pressable,
   Animated,
   Easing,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -176,6 +184,8 @@ export function OwnerHomeScreen({
   const [editingEntryId, setEditingEntryId] = useState<string>();
   const [editingMood, setEditingMood] = useState<number>();
   const [isUpdatingEntry, setIsUpdatingEntry] = useState(false);
+  const nativeAudioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const nativeRecordingActiveRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -492,7 +502,99 @@ export function OwnerHomeScreen({
     }
   };
 
+  const transcribeRecordedAudio = async (audio: Blob, fileName: string) => {
+    if (audio.size > 10 * 1024 * 1024) {
+      setErrorMessage("Recording is too large. Keep it under 10 MB and try again.");
+      return;
+    }
+    if (!audio.size) {
+      setErrorMessage("No audio was recorded. Try recording again.");
+      return;
+    }
+    if (!requestToken) {
+      setErrorMessage("Sign in to your owner account to transcribe a diary entry.");
+      return;
+    }
+
+    setIsTranscribingAudio(true);
+    try {
+      const result = await transcribeDiaryAudio(requestToken, audio, fileName);
+      setEntryText((current) =>
+        [current.trim(), result.transcript].filter(Boolean).join("\n"),
+      );
+      setStatusMessage(`Transcript added (${result.language}). Review it before saving.`);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Could not transcribe the recording.");
+    } finally {
+      setIsTranscribingAudio(false);
+    }
+  };
+
+  const handleNativeRecording = async () => {
+    if (isRecordingAudio) {
+      try {
+        await nativeAudioRecorder.stop();
+        nativeRecordingActiveRef.current = false;
+        setIsRecordingAudio(false);
+        const uri = nativeAudioRecorder.uri;
+        if (!uri) {
+          setErrorMessage("No audio was recorded. Try recording again.");
+          return;
+        }
+        const audioFile = new ExpoFile(uri);
+        const fileName = audioFile.name || "diary-entry.m4a";
+        await transcribeRecordedAudio(audioFile, fileName);
+      } catch (error) {
+        setErrorMessage(error instanceof Error
+          ? `Could not finish recording: ${error.message}`
+          : "Could not finish recording. Please try again.");
+      } finally {
+        try {
+          await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+        } catch (error) {
+          console.error("Could not reset the audio session after recording.", error);
+        }
+      }
+      return;
+    }
+
+    if (!requestToken || previewMode || externalEntries) {
+      setErrorMessage("Sign in to your owner account to transcribe a diary entry.");
+      return;
+    }
+
+    setErrorMessage("");
+    setStatusMessage("");
+    try {
+      const permission = await AudioModule.requestRecordingPermissionsAsync();
+      if (!permission.granted) {
+        setErrorMessage("Allow microphone access in your device settings to record a diary entry.");
+        return;
+      }
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await nativeAudioRecorder.prepareToRecordAsync();
+      nativeAudioRecorder.record();
+      nativeRecordingActiveRef.current = true;
+      setIsRecordingAudio(true);
+    } catch (error) {
+      nativeRecordingActiveRef.current = false;
+      setIsRecordingAudio(false);
+      try {
+        await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+      } catch (modeError) {
+        console.error("Could not reset the audio session after a recording error.", modeError);
+      }
+      setErrorMessage(error instanceof Error
+        ? `Could not start recording: ${error.message}`
+        : "Could not start recording. Allow microphone access and try again.");
+    }
+  };
+
   const handleToggleRecording = async () => {
+    if (Platform.OS !== "web") {
+      await handleNativeRecording();
+      return;
+    }
     if (isRecordingAudio) {
       recorderRef.current?.stop();
       return;
@@ -548,23 +650,12 @@ export function OwnerHomeScreen({
         const audio = new Blob(audioChunksRef.current, {
           type: recorder.mimeType || audioChunksRef.current[0]?.type || "audio/webm",
         });
-        if (!audio.size) {
-          setErrorMessage("No audio was recorded. Try recording again.");
-          return;
-        }
-
-        setIsTranscribingAudio(true);
-        try {
-          const result = await transcribeDiaryAudio(requestToken, audio);
-          setEntryText((current) =>
-            [current.trim(), result.transcript].filter(Boolean).join("\n"),
-          );
-          setStatusMessage(`Transcript added (${result.language}). Review it before saving.`);
-        } catch (error) {
-          setErrorMessage(error instanceof Error ? error.message : "Could not transcribe the recording.");
-        } finally {
-          setIsTranscribingAudio(false);
-        }
+        const fileName = audio.type.includes("mp4")
+          ? "diary-entry.m4a"
+          : audio.type.includes("ogg")
+            ? "diary-entry.ogg"
+            : "diary-entry.webm";
+        await transcribeRecordedAudio(audio, fileName);
       };
       recorder.onerror = () => {
         setErrorMessage("Recording failed. Check microphone access and try again.");
@@ -615,7 +706,13 @@ export function OwnerHomeScreen({
       recorder.stop();
     }
     mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
-  }, []);
+    if (nativeRecordingActiveRef.current) {
+      nativeRecordingActiveRef.current = false;
+      void nativeAudioRecorder.stop()
+        .then(() => setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }))
+        .catch((error) => console.error("Could not stop the native recorder during screen cleanup.", error));
+    }
+  }, [nativeAudioRecorder]);
 
   function renderTabContent(tab: BottomTab) {
     return (

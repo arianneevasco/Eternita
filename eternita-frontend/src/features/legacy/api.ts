@@ -11,13 +11,33 @@ export type LetterOfWishes = {
   disclaimerVersion: string;
 };
 
+export type RecipientLetterOfWishes = {
+  itemId: string;
+  title: string;
+  content: string;
+  releaseDate: string | null;
+  disclaimer: string;
+  disclaimerVersion: string;
+};
+
 export function listLettersOfWishes(idToken: string) {
   return apiRequest<LetterOfWishes[]>("/legacy/items/letters-of-wishes", { idToken });
 }
 
+export function listRecipientLettersOfWishes(idToken: string, ownerUid: string) {
+  return apiRequest<RecipientLetterOfWishes[]>(
+    `/legacy/items/letters-of-wishes/for-owner/${encodeURIComponent(ownerUid)}`,
+    { idToken },
+  );
+}
+
 export function createLetterOfWishes(
   idToken: string,
-  input: Pick<LetterOfWishes, "title" | "content" | "recipientIds"> & { releaseDate?: string },
+  input: Pick<LetterOfWishes, "title" | "content" | "recipientIds"> & {
+    releaseDate?: string;
+    people?: string[];
+    tags?: string[];
+  },
 ) {
   return apiRequest<LetterOfWishes>("/legacy/items/letters-of-wishes", {
     method: "POST",

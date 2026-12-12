@@ -5,7 +5,15 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWin
 import { ApiError } from "../../api/client";
 import { getCurrentProfile } from "../../features/account/api";
 import { createInvite, listPeople, unregisterTrustedPerson, type Invite, type Person } from "../../features/people/api";
-import { getActivePolicy, savePolicy } from "../../features/api-auxiliary";
+import {
+  activateLegacyRequest,
+  approveLegacyRequest,
+  denyLegacyRequest,
+  getActivePolicy,
+  listOwnerLegacyRequests,
+  savePolicy,
+  type OwnerLegacyRequest,
+} from "../../features/api-auxiliary";
 import { createLetterOfWishes, listLettersOfWishes, publishLetterOfWishes, type LetterOfWishes } from "../../features/legacy/api";
 import type { DiaryEntryItem } from "./OwnerHomeScreen";
 
@@ -20,6 +28,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const { width } = useWindowDimensions();
   const compact = width < 600;
   const [people, setPeople] = useState<Person[]>([]);
+  const [accessRequests, setAccessRequests] = useState<OwnerLegacyRequest[]>([]);
   const [pendingInvite, setPendingInvite] = useState<Invite>();
   const [letters, setLetters] = useState<LetterOfWishes[]>([]);
   const [policy, setPolicy] = useState("");
@@ -58,6 +67,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const calendarDateCount = new Date(calendarYear, calendarMonthNumber, 0).getDate();
   const calendarStartOffset = new Date(calendarYear, calendarMonthNumber - 1, 1).getDay();
   const calendarCells = [...Array(calendarStartOffset).fill(null), ...Array.from({ length: calendarDateCount }, (_, index) => index + 1)];
+  const selectedRecipient = people.find((person) => person.uid === recipientId);
 
   function changeCalendarMonth(amount: number) {
     const next = new Date(calendarYear, calendarMonthNumber - 1 + amount, 1);
@@ -143,12 +153,41 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       void listPeople(idToken)
         .then((result) => setPeople(result.people))
         .catch((error: unknown) => setMessage(getLegacyErrorMessage(error, "refresh trusted people")));
+      void listOwnerLegacyRequests(idToken)
+        .then(setAccessRequests)
+        .catch((error: unknown) => setMessage(getLegacyErrorMessage(error, "refresh access requests")));
     };
+    refreshPeople();
     const interval = setInterval(refreshPeople, 8000);
     return () => clearInterval(interval);
   }, [idToken]);
 
   const tags = useMemo(() => [...new Set(entries.flatMap((entry) => entry.tags ?? []).filter((tag) => /^[a-z][a-z0-9_]{0,30}$/.test(tag)))], [entries]);
+
+  async function changeLegacyRequestStatus(requestId: string, action: "approve" | "deny" | "activate") {
+    if (!idToken) return setMessage("Sign in to the owner account to manage access requests.");
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = action === "approve"
+        ? await approveLegacyRequest(idToken, requestId)
+        : action === "deny"
+          ? await denyLegacyRequest(idToken, requestId)
+          : await activateLegacyRequest(idToken, requestId);
+      setAccessRequests((current) => current.map((request) =>
+        request.requestId === requestId ? { ...request, status: result.status } : request,
+      ));
+      setMessage(action === "approve"
+        ? "Access request approved. Activate it when you are ready to grant access."
+        : action === "deny"
+          ? "Access request denied."
+          : "Legacy access activated.");
+    } catch (error) {
+      setMessage(getLegacyErrorMessage(error, `${action} access request`));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function compilePolicy() {
     if (!idToken) return setMessage("Sign in to save the access policy.");
@@ -312,11 +351,21 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   }
 
   async function saveWish() {
-    if (!idToken || !recipientId || !title.trim() || !wish.trim()) return setMessage("Choose a trusted person and complete the title and message.");
+    if (!idToken) return setMessage("Sign in to the owner account before saving this message.");
+    if (!recipientId || !selectedRecipient) return setMessage(people.length
+      ? "Tap a trusted person's name to choose who may read this letter."
+      : "Register a trusted person before saving this letter.");
+    if (!title.trim() || !wish.trim()) return setMessage("Complete the title and message before saving.");
     if (releaseDate && !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) return setMessage("Enter the release date as YYYY-MM-DD.");
     setBusy(true); setMessage("");
     try {
-      await createLetterOfWishes(idToken, { title: title.trim(), content: wish.trim(), recipientIds: [recipientId], ...(releaseDate ? { releaseDate } : {}) });
+      await createLetterOfWishes(idToken, {
+        title: title.trim(),
+        content: wish.trim(),
+        recipientIds: [recipientId],
+        people: [toPolicyIdentifier(selectedRecipient.handle)],
+        ...(releaseDate ? { releaseDate } : {}),
+      });
       setLetters(await listLettersOfWishes(idToken));
       setShowWish(false); setTitle(""); setWish(""); setReleaseDate("");
       setMessage("Message saved as a draft. Publish it when you are ready.");
@@ -354,6 +403,27 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   return <ScrollView contentContainerStyle={[styles.content, compact && styles.contentCompact]} keyboardShouldPersistTaps="handled">
     <Text style={[styles.title, compact && styles.titleCompact]}>Legacy Mode</Text>
     {visiblePendingInvite && people.length ? <View style={styles.inviteNotice}><Text style={styles.body}>Invitation ready for {visiblePendingInvite.name} ({visiblePendingInvite.handle}). Share this code so they can create an Asker account and join.</Text><Text selectable style={styles.inviteCode}>Invite code: {visiblePendingInvite.code}</Text></View> : null}
+    {accessRequests.some((request) => request.status === "pending" || request.status === "approved") ? <>
+      <Text style={styles.sectionTitle}>Access Requests</Text>
+      {accessRequests.filter((request) => request.status === "pending" || request.status === "approved").map((request) => {
+        const requester = people.find((person) => person.uid === request.requesterUid);
+        return <View key={request.requestId} style={styles.personCard}>
+          <View style={styles.personHeading}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.personName}>{requester?.name ?? "Asker"}</Text>
+              <Text style={styles.body}>{requester?.handle ?? "Access request"}</Text>
+            </View>
+            <Text style={styles.badge}>{request.status.toUpperCase()}</Text>
+          </View>
+          {request.status === "pending" ? <View style={styles.actionRow}>
+            <Pressable disabled={busy || serverFrozen} onPress={() => changeLegacyRequestStatus(request.requestId, "approve")} style={[styles.smallAction, (busy || serverFrozen) && styles.disabled]}><Text style={styles.actionText}>Approve</Text></Pressable>
+            <Pressable disabled={busy || serverFrozen} onPress={() => changeLegacyRequestStatus(request.requestId, "deny")} style={[styles.smallAction, styles.removeAction, (busy || serverFrozen) && styles.disabled]}><Text style={styles.actionText}>Deny</Text></Pressable>
+          </View> : <View style={styles.actionRow}>
+            <Pressable disabled={busy || serverFrozen} onPress={() => changeLegacyRequestStatus(request.requestId, "activate")} style={[styles.smallAction, (busy || serverFrozen) && styles.disabled]}><Text style={styles.actionText}>Activate access</Text></Pressable>
+          </View>}
+        </View>;
+      })}
+    </> : null}
     <Text style={styles.sectionTitle}>Second User: {registeredSecondUserCount || (visiblePendingInvite ? 1 : "None")}</Text>
     {people.length ? people.map((person) => {
       const accessRules = getPolicyRulesForPerson(policy, person);
@@ -420,7 +490,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       </View>
     </Modal>
 
-    <Modal transparent visible={showWish} animationType="slide" onRequestClose={() => setShowWish(false)}><View style={styles.backdrop}><View style={[styles.sheet, compact && styles.sheetCompact]}><ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled"><Text style={styles.sectionTitle}>Letter of Wishes</Text><Text style={styles.sheetTitle}>Write a message or wish</Text><View style={styles.pills}><Text style={styles.pillSelected}>Letter (open on a date)</Text><Text style={styles.pill}>Final wishes</Text></View><TextInput value={title} onChangeText={setTitle} placeholder="Title, e.g. To my friend" placeholderTextColor="#795638" style={styles.input}/><Text style={styles.sectionTitle}>Who may read it</Text><View style={styles.pills}>{people.length ? people.map((person) => <Pressable key={person.uid} onPress={() => setRecipientId(person.uid)} style={[styles.pill, recipientId === person.uid && styles.pillSelected]}><Text style={styles.pillText}>{person.name}</Text></Pressable>) : <Text style={styles.body}>Register a trusted person first.</Text>}</View><Text style={styles.sectionTitle}>Your message</Text><TextInput multiline value={wish} onChangeText={setWish} placeholder="Dear..." placeholderTextColor="#795638" style={styles.messageInput}/><Text style={styles.sectionTitle}>Opens on</Text><Pressable accessibilityRole="button" accessibilityLabel="Choose release date" onPress={() => { const month = releaseDate.slice(0, 7); if (month) setCalendarMonth(month); setShowCalendar((open) => !open); }} style={styles.dateButton}><Text style={[styles.dateButtonText, !releaseDate && styles.datePlaceholder]}>{releaseDate || "Choose a date"}</Text><MaterialCommunityIcons name="calendar-month-outline" size={20} color={ink}/></Pressable>{showCalendar ? <View style={styles.calendar}><View style={styles.calendarHeader}><Pressable accessibilityLabel="Previous month" onPress={() => changeCalendarMonth(-1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-left" size={22} color={ink}/></Pressable><Text style={styles.calendarMonth}>{new Date(calendarYear, calendarMonthNumber - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Text><Pressable accessibilityLabel="Next month" onPress={() => changeCalendarMonth(1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-right" size={22} color={ink}/></Pressable></View><View style={styles.calendarGrid}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <Text key={day} style={[styles.weekday, styles.calendarCell]}>{day}</Text>)}</View><View style={styles.calendarGrid}>{calendarCells.map((day, index) => day === null ? <View key={`blank-${index}`} style={styles.calendarCell}/> : <Pressable key={day} accessibilityRole="button" accessibilityLabel={`${calendarMonth}-${String(day).padStart(2, "0")}`} onPress={() => chooseReleaseDate(day)} style={[styles.calendarCell, styles.calendarDay, releaseDate === `${calendarMonth}-${String(day).padStart(2, "0")}` && styles.calendarDaySelected]}><Text style={styles.calendarDayText}>{day}</Text></Pressable>)}</View></View> : null}<View style={styles.disclaimer}><MaterialCommunityIcons name="scale-balance" size={14} color="#A52D22"/><Text style={styles.disclaimerText}>Not a legal will. Philippine law has formal requirements for wills.</Text></View><View style={styles.actionRow}><Pressable disabled={busy} onPress={saveWish} style={styles.saveButton}><Text style={styles.primaryText}>{busy ? "Saving..." : "Save Message"}</Text></Pressable><Pressable onPress={() => setShowWish(false)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
+    <Modal transparent visible={showWish} animationType="slide" onRequestClose={() => setShowWish(false)}><View style={styles.backdrop}><View style={[styles.sheet, compact && styles.sheetCompact]}><ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled"><Text style={styles.sectionTitle}>Letter of Wishes</Text><Text style={styles.sheetTitle}>Write a message or wish</Text><View style={styles.pills}><Text style={styles.pillSelected}>Letter (open on a date)</Text><Text style={styles.pill}>Final wishes</Text></View><TextInput value={title} onChangeText={setTitle} placeholder="Title, e.g. To my friend" placeholderTextColor="#795638" style={styles.input}/><Text style={styles.sectionTitle}>Who may read it</Text><View style={styles.pills}>{people.length ? people.map((person) => <Pressable key={person.uid} accessibilityRole="button" accessibilityState={{ selected: recipientId === person.uid }} onPress={() => setRecipientId(person.uid)} style={[styles.pill, recipientId === person.uid && styles.pillSelected]}><Text style={styles.pillText}>{person.name}</Text></Pressable>) : <Text style={styles.body}>Register a trusted person first.</Text>}</View><Text style={styles.body}>{selectedRecipient ? `Selected: ${selectedRecipient.name}` : "Tap a trusted person's name to select who may read this letter."}</Text><Text style={styles.sectionTitle}>Your message</Text><TextInput multiline value={wish} onChangeText={setWish} placeholder="Dear..." placeholderTextColor="#795638" style={styles.messageInput}/><Text style={styles.sectionTitle}>Opens on</Text><Pressable accessibilityRole="button" accessibilityLabel="Choose release date" onPress={() => { const month = releaseDate.slice(0, 7); if (month) setCalendarMonth(month); setShowCalendar((open) => !open); }} style={styles.dateButton}><Text style={[styles.dateButtonText, !releaseDate && styles.datePlaceholder]}>{releaseDate || "Choose a date"}</Text><MaterialCommunityIcons name="calendar-month-outline" size={20} color={ink}/></Pressable>{showCalendar ? <View style={styles.calendar}><View style={styles.calendarHeader}><Pressable accessibilityLabel="Previous month" onPress={() => changeCalendarMonth(-1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-left" size={22} color={ink}/></Pressable><Text style={styles.calendarMonth}>{new Date(calendarYear, calendarMonthNumber - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Text><Pressable accessibilityLabel="Next month" onPress={() => changeCalendarMonth(1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-right" size={22} color={ink}/></Pressable></View><View style={styles.calendarGrid}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <Text key={day} style={[styles.weekday, styles.calendarCell]}>{day}</Text>)}</View><View style={styles.calendarGrid}>{calendarCells.map((day, index) => day === null ? <View key={`blank-${index}`} style={styles.calendarCell}/> : <Pressable key={day} accessibilityRole="button" accessibilityLabel={`${calendarMonth}-${String(day).padStart(2, "0")}`} onPress={() => chooseReleaseDate(day)} style={[styles.calendarCell, styles.calendarDay, releaseDate === `${calendarMonth}-${String(day).padStart(2, "0")}` && styles.calendarDaySelected]}><Text style={styles.calendarDayText}>{day}</Text></Pressable>)}</View></View> : null}<View style={styles.disclaimer}><MaterialCommunityIcons name="scale-balance" size={14} color="#A52D22"/><Text style={styles.disclaimerText}>Not a legal will. Philippine law has formal requirements for wills.</Text></View><View style={styles.actionRow}><Pressable disabled={busy} onPress={saveWish} style={styles.saveButton}><Text style={styles.primaryText}>{busy ? "Saving..." : "Save Message"}</Text></Pressable><Pressable onPress={() => setShowWish(false)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
 
     <Modal transparent visible={Boolean(publishItem)} animationType="slide" onRequestClose={() => setPublishItem(undefined)}><View style={styles.backdrop}><View style={styles.sheet}><ScrollView contentContainerStyle={styles.sheetContent}><Text style={styles.sectionTitle}>Letter of Wishes</Text><Text style={styles.sheetTitle}>Before you publish</Text><Text style={styles.body}>{publishItem?.disclaimer}</Text><Pressable style={styles.ackRow} onPress={() => setAck((value) => !value)}><MaterialCommunityIcons name={ack ? "checkbox-marked" : "checkbox-blank-outline"} size={21} color={ink}/><Text style={styles.body}>I understand this disclaimer.</Text></Pressable><View style={styles.actionRow}><Pressable disabled={!ack || busy} onPress={publishWish} style={[styles.saveButton, (!ack || busy) && styles.dimmed]}><Text style={styles.primaryText}>{busy ? "Publishing..." : "Publish"}</Text></Pressable><Pressable onPress={() => setPublishItem(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
 
