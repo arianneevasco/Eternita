@@ -14,13 +14,18 @@ jest.mock("../../src/diary/entry-hash", () => ({
   calculateVersionedEntryHash: jest.fn(() => "HASH"),
   calculateHideTombstoneHash: jest.fn(() => "HASH"),
 }));
+jest.mock("../../src/diary/entry-visibility", () => ({
+  getHiddenEntryIds: jest.fn(),
+}));
 import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { calculateVersionedEntryHash, calculateHideTombstoneHash } from "../../src/diary/entry-hash";
+import { getHiddenEntryIds } from "../../src/diary/entry-visibility";
 import { DiaryService } from "../../src/diary/diary.service";
 import { AccessDenied } from "../../src/common/access-denied";
 
 const hash: any = calculateVersionedEntryHash;
 const tombstoneHash: any = calculateHideTombstoneHash;
+const hiddenIds: any = getHiddenEntryIds;
 
 const mockTx: any = { get: jest.fn(), update: jest.fn(), create: jest.fn(), set: jest.fn() };
 const mockQ: any = {};
@@ -75,6 +80,8 @@ beforeEach(() => {
   mockTx.update.mockReset();
   hash.mockReturnValue("HASH");
   tombstoneHash.mockReturnValue("HASH");
+  hiddenIds.mockReset();
+  hiddenIds.mockResolvedValue(new Set<string>());
   mockQ.get.mockResolvedValue({ exists: false, data: () => undefined });
 });
 
@@ -480,6 +487,19 @@ describe("diary query helpers", () => {
     const result = await service().listEntries("alice", "Personal");
 
     expect(result).toEqual([{ entryId: "e1", journal: "Personal", isHidden: false }]);
+  });
+
+  it("uses Firestore document IDs when excluding tombstoned entries", async () => {
+    hiddenIds.mockResolvedValueOnce(new Set(["entry-doc-id"]));
+    mockQ.get.mockResolvedValueOnce({
+      docs: [
+        { id: "entry-doc-id", data: () => ({ entryId: "stale-entry-id", isHidden: false }) },
+      ],
+    });
+
+    const result = await service().listEntries("alice");
+
+    expect(result).toEqual([]);
   });
 
   it("lists distinct non-empty journals", async () => {

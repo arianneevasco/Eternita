@@ -59,7 +59,7 @@ export class DiaryService {
     const hiddenIds = await getHiddenEntryIds(ownerUid);
     return snapshot.docs
       .filter((document) => !hiddenIds.has(document.id) && document.data().isHidden !== true)
-      .map((document) => ({ entryId: document.id, ...document.data() }));
+      .map((document) => ({ ...document.data(), entryId: document.id }));
   }
 
   async editFutureMessage(ownerUid: string, entryId: string, dto: EditFutureMessageDto) {
@@ -228,8 +228,8 @@ export class DiaryService {
       .get();
 
     const entries: Array<Record<string, any>> = snapshot.docs.map((document) => ({
-      entryId: document.id,
       ...document.data(),
+      entryId: document.id,
     }));
     const hiddenIds = await getHiddenEntryIds(ownerUid);
     const visibleEntries = entries.filter((entry) => !hiddenIds.has(entry.entryId));
