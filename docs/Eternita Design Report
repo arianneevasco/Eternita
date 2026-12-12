@@ -1,0 +1,76 @@
+# Eternita Design Report (draft)
+
+## Team
+
+1. Arianne R. Evasco (Back End)
+2. Lea Marie B. Gozarin (UI/UX Designer)
+3. Lyza Gwen B. Guatno (Quality Assurance)
+4. Lovely E. Montaño (Front End)
+
+Diagrams: [Use Case](docs/uml/usecase.drawio.png), [Sequence](docs/uml/SequenceDiagram.drawio.png), [Class](docs/uml/ClassDiagramEternita.drawio.png). These were last updated on 2026-11-23, so some parts are older than the final code.
+
+## 1. How the system is built
+
+Mobile app (Expo / React Native), backend (NestJS), Firebase login, Firestore database, SWI-Prolog for access rules, and the AI model (Groq, openai/gpt-oss-20b).
+
+## 2. Diary model
+
+Main parts: Owner, Beneficiary, Vault, Protocol, Grant, and the entry classes. Entries are saved in Firestore under each user. An entry has a title, original text, final text, date, mood (1 to 5), tags, people, and flags for favorite, draft, and hidden. Letters and future messages also have a release date.
+Paradigm: object-oriented. Each class keeps its own data and rules, so it is easy to keep things valid.
+
+## 3. How an entry is processed
+
+Create → check the input → apply the writing mode → clean the text (normalize, fix, diff, find names and topics) → save → publish with a hash.
+Paradigm: functional for the text steps (same input, same output, easy to test). Object-oriented for the services.
+
+## 4. Writing modes
+
+| Mode | What it does |
+|---|---|
+| Verbatim | Keeps the text exactly as written. |
+| Light fix | Fixes small spelling and format problems. |
+| Review | Keeps the text but prepares a suggested fix. (The suggestion is not saved yet.) |
+
+Paradigm: Strategy pattern (object-oriented). Each mode is its own class with the same method, so we can swap them per entry.
+
+## 5. Access rules
+
+Rules become facts like `grant(person, entry, level)` and `deny(person, entry, level)`. Levels: existence, summary, full. A person gets access only if a grant covers the level and no deny blocks it. If there is no rule, access is denied. The check runs in the backend every time, before showing anything or calling the AI.
+Paradigm: logic programming (Prolog), because rules and exceptions fit facts and rules well.
+
+## 6. When rules conflict
+
+A deny always beats a grant. A deny blocks the level it names and every higher level. For example, "may not see existence" blocks everything, while "may not read full" blocks only full. This keeps private topics protected even when a wide permission exists. No other priority exists.
+
+## 7. Policy language
+
+Statements: `may [not] see/read existence|summary|full of entries mentioning/tagged X`, `release letter ... to NAME when date ...`, `transfer custody to NAME ...`, and `default writing mode ...`. The grammar is in `eternita-backend/docs/policy-grammar.ebnf`.
+Steps: lexer → parser → compiler → Prolog. The policy is frozen after the death trigger. Custody transfer is saved but does not do a handover yet.
+Paradigm: functional for lexer, parser, compiler. Logic for the final check.
+
+## 8. Grounded Q&A
+
+The backend checks the user, owner, chain, and grant. Then the AI (Groq, openai/gpt-oss-20b) uses three tools. Every tool call checks access again. Denied entries never reach the AI. The answer has dates, or a neutral refusal. See `ai-design-note.md`.
+
+## 9. Immutability and hash chain
+
+- Published entries cannot be edited. Only drafts can.
+- "Delete" does not erase. It adds a hide marker (tombstone).
+- Each published entry stores a SHA-256 hash of its content plus the previous hash. The first one links to `GENESIS`.
+- The chain check recalculates everything. If an entry is changed or removed, a link breaks and the first bad entry is reported.
+- Limit: this finds tampering but cannot stop someone with full database access from rewriting everything.
+
+## 10. Extra features
+
+Speech-to-text, bucket list, mood calendar, mood insights, on-this-day, memory summaries, activity log, people and invitations, death report and verification, letters of wishes, favorite, and hide.
+
+## 11. What we would change next
+
+| Problem now | Change | Why |
+|---|---|---|
+| Hash chain lives in the same database | Save the latest hash somewhere outside | Catch a full rewrite |
+| Review suggestion not saved | Save and return it | The app recomputes it now |
+| Policy errors lack line and column in the API | Return them | Better editor messages |
+| Custody transfer only saved | Build the handover | Policy promises it |
+| Some diagram features are not built (face unlock, reminders, auto-lock) | Build them or remove them from the diagrams | Docs should match the app |
+| Failing tests | Fix them | Prove the privacy rules work |
