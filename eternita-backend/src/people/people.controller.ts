@@ -1,9 +1,9 @@
-import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Param, Patch, Post, Req, UseGuards } from "@nestjs/common";
 import { FieldValue } from "firebase-admin/firestore";
 import { getDb } from "../config/firebase";
 import { AuthGuard } from "../auth/auth.guard";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
-import { createInviteSchema, CreateInviteDto, joinInviteSchema, JoinInviteDto } from "./people.dto";
+import { createInviteSchema, CreateInviteDto, deathReporterSchema, DeathReporterDto, joinInviteSchema, JoinInviteDto } from "./people.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
 import { writeActivityInTransaction } from "../activity/activity.service";
@@ -20,8 +20,8 @@ export class PeopleController {
   @Post("invites")
   @RequireRoles("owner")
   @ApiOperation({ summary: "Create a beneficiary invitation" })
-  @ApiBody({ schema: { type: "object", additionalProperties: false, required: ["handle", "name"], properties: { handle: { type: "string", minLength: 1, maxLength: 100, example: "maria_santos" }, name: { type: "string", minLength: 1, maxLength: 100, example: "Maria Santos" } } } })
-  @ApiCreatedResponse({ schema: { example: { inviteId: "invite-123", code: "A1B2C3", handle: "maria_santos", name: "Maria Santos", expiresAt: "2026-12-05T10:30:00.000Z" } } })
+  @ApiBody({ schema: { type: "object", additionalProperties: false, required: ["handle", "name"], properties: { handle: { type: "string", minLength: 1, maxLength: 100, example: "maria_santos" }, name: { type: "string", minLength: 1, maxLength: 100, example: "Maria Santos" }, canReportDeath: { type: "boolean", default: false, description: "Allows submitting the simulated death report only; does not grant diary access." } } } })
+  @ApiCreatedResponse({ schema: { example: { inviteId: "invite-123", code: "A1B2C3", handle: "maria_santos", name: "Maria Santos", canReportDeath: false, expiresAt: "2026-12-05T10:30:00.000Z" } } })
   @ApiBadRequestResponse({ description: "Invalid request data", schema: { example: { statusCode: 400, code: "VALIDATION_ERROR", message: "Invalid request data", errors: { handle: ["Too small: expected string to have >=1 characters"] } } } })
   @ApiUnauthorizedResponse({ description: "Missing, invalid, or expired Firebase ID token" })
   async createInvite(
@@ -48,6 +48,7 @@ export class PeopleController {
         code,
         handle: body.handle,
         name: body.name,
+        canReportDeath: body.canReportDeath,
         status: "pending",
         createdAt: now,
         expiresAt,
@@ -62,6 +63,7 @@ export class PeopleController {
       code,
       handle: body.handle,
       name: body.name,
+      canReportDeath: body.canReportDeath,
       expiresAt,
     };
   }
@@ -107,6 +109,12 @@ export class PeopleController {
         };
       }
 
+      const ownerRef = db.collection("users").doc(inviteData.ownerUid);
+      const ownerSnapshot = await transaction.get(ownerRef);
+      if (!ownerSnapshot.exists || ownerSnapshot.data()?.deceased === true) {
+        return { error: "Invitation is no longer available" };
+      }
+
       const userRef = db.collection("users").doc(uid);
       const userSnapshot = await transaction.get(userRef);
 
@@ -122,6 +130,7 @@ export class PeopleController {
           ownerUid: inviteData.ownerUid,
           name: body.name,
           handle: inviteData.handle,
+          canReportDeath: inviteData.canReportDeath === true,
           deceased: false,
           updatedAt: now,
         });
@@ -131,6 +140,7 @@ export class PeopleController {
           ownerUid: inviteData.ownerUid,
           name: body.name,
           handle: inviteData.handle,
+          canReportDeath: inviteData.canReportDeath === true,
           deceased: false,
           settings: {
             reminderTime: "20:00",
@@ -145,6 +155,26 @@ export class PeopleController {
         status: "used",
         usedByUid: uid,
         usedAt: now,
+      });
+      const grantReference = ownerRef.collection("legacyRequests").doc();
+      // Redeeming an owner-issued invitation records the owner's prior
+      // authorization. It is dormant: only death confirmation releases it.
+      transaction.create(grantReference, {
+        requestId: grantReference.id,
+        ownerUid: inviteData.ownerUid,
+        requesterUid: uid,
+        status: "preauthorized",
+        canReportDeath: inviteData.canReportDeath === true,
+        decision: "approved",
+        decisionByUid: inviteData.ownerUid,
+        decisionAt: now,
+        activatedAt: null,
+        revokedAt: null,
+        releasedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        requestedAt: now,
+        inviteId: invite.id,
       });
       writeActivityInTransaction(transaction, inviteData.ownerUid, uid, {
         action: "roleAssigned", details: { inviteId: invite.id, recipientUid: uid, role: "recipient" },
@@ -182,10 +212,53 @@ export class PeopleController {
         ownerUid: data.ownerUid,
         name: data.name,
         handle: data.handle,
+        canReportDeath: data.canReportDeath === true,
       };
     });
 
     return { people };
+  }
+
+  @Patch("people/:personUid/death-reporter")
+  @RequireRoles("owner")
+  @ApiOperation({ summary: "Designate or remove a trusted person as simulated death reporter" })
+  async setDeathReporter(
+    @Req() request: any,
+    @Param("personUid") personUid: string,
+    @Body(new ZodValidationPipe(deathReporterSchema)) body: DeathReporterDto,
+  ) {
+    const db = getDb();
+    const ownerUid = request.uid;
+    const ownerReference = db.collection("users").doc(ownerUid);
+    const personReference = db.collection("users").doc(personUid);
+
+    await db.runTransaction(async (transaction) => {
+      const [ownerSnapshot, personSnapshot] = await Promise.all([
+        transaction.get(ownerReference),
+        transaction.get(personReference),
+      ]);
+      if (ownerSnapshot.data()?.deceased === true) {
+        throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
+      }
+      const person = personSnapshot.data();
+      if (!ownerSnapshot.exists || !personSnapshot.exists || person?.role !== "recipient" || person.ownerUid !== ownerUid) {
+        throw new NotFoundException(CLIENT_MESSAGES.TRUSTED_PERSON_NOT_FOUND);
+      }
+      const grants = await transaction.get(ownerReference.collection("legacyRequests").where("requesterUid", "==", personUid));
+      const now = new Date();
+      transaction.update(personReference, { canReportDeath: body.enabled, updatedAt: now });
+      for (const grant of grants.docs) {
+        if (["preauthorized", "active", "released"].includes(grant.data().status)) {
+          transaction.update(grant.ref, { canReportDeath: body.enabled, updatedAt: now });
+        }
+      }
+      writeActivityInTransaction(transaction, ownerUid, ownerUid, {
+        action: "deathReporterChanged",
+        details: { requesterUid: personUid, canReportDeath: body.enabled },
+      }, now, db);
+    });
+
+    return { uid: personUid, canReportDeath: body.enabled };
   }
 
   @Delete("people/:personUid")
@@ -239,7 +312,7 @@ export class PeopleController {
             decisionAt: now,
             updatedAt: now,
           });
-        } else if (["approved", "active", "released"].includes(request.status)) {
+        } else if (["approved", "preauthorized", "active", "released"].includes(request.status)) {
           transaction.update(requestDocument.ref, {
             status: "revoked",
             revokedAt: now,

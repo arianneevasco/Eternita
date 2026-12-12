@@ -21,13 +21,14 @@ jest.setTimeout(30_000);
     await getDb().collection("users").doc(ownerUid).set({ uid: ownerUid, role: "owner", deceased: false, lastSeq: 0, lastHash: "GENESIS" });
   }
 
-  async function seedGrant(ownerUid: string, requesterUid: string, status: string) {
+  async function seedGrant(ownerUid: string, requesterUid: string, status: string, canReportDeath = false) {
     const reference = getDb().collection("users").doc(ownerUid).collection("legacyRequests").doc(uid("grant"));
     const now = new Date();
     await reference.set({
       requestId: reference.id, ownerUid, requesterUid, status,
-      decision: status === "denied" ? "denied" : ["approved", "active", "released"].includes(status) ? "approved" : null,
-      decisionByUid: ["denied", "approved", "active", "released"].includes(status) ? ownerUid : null,
+      canReportDeath,
+      decision: status === "denied" ? "denied" : ["approved", "preauthorized", "active", "released"].includes(status) ? "approved" : null,
+      decisionByUid: ["denied", "approved", "preauthorized", "active", "released"].includes(status) ? ownerUid : null,
       decisionAt: null, activatedAt: status === "active" || status === "released" ? now : null,
       revokedAt: status === "revoked" ? now : null, releasedAt: status === "released" ? now : null,
       createdAt: now, updatedAt: now, requestedAt: now,
@@ -66,7 +67,7 @@ jest.setTimeout(30_000);
 
   async function submitDueReport(ownerUid = uid("owner"), beneficiary = uid("recipient")) {
     await seedOwner(ownerUid);
-    await seedGrant(ownerUid, beneficiary, "active");
+    await seedGrant(ownerUid, beneficiary, "active", true);
     const response = await request(app.getHttpServer()).post("/legacy/death-reports")
       .set("x-test-uid", beneficiary).send({ ownerUid }).expect(201);
     await new Promise((resolve) => setTimeout(resolve, 700));
@@ -129,11 +130,19 @@ jest.setTimeout(30_000);
     const owner = uid("owner");
     const beneficiary = "recipient";
     await seedOwner(owner);
-    await seedGrant(owner, beneficiary, "active");
+    await seedGrant(owner, beneficiary, "preauthorized", true);
+    await seedPolicy(owner);
+    await seedEntry(owner, "preauthorized-entry");
+    const locked = await request(app.getHttpServer()).get("/entries/preauthorized-entry")
+      .query({ ownerUid: owner, access: "full" }).set("x-test-uid", beneficiary).expect(200);
+    expect(locked.body.accessGranted).toBe(false);
 
     const response = await request(app.getHttpServer()).post("/legacy/death-reports")
       .set("x-test-uid", beneficiary).send({ ownerUid: owner }).expect(201);
     expect(response.body.status).toBe("pending");
+    const status = await request(app.getHttpServer()).get(`/legacy/status/${owner}`)
+      .set("x-test-uid", beneficiary).expect(200);
+    expect(status.body).toMatchObject({ status: "preauthorized", deathReportStatus: "pending" });
     const report = await getDb().collection("users").doc(owner).collection("deathReports").doc(response.body.reportId).get();
     expect(report.data()?.status).toBe("pending");
     expect(report.data()).toMatchObject({
@@ -150,25 +159,30 @@ jest.setTimeout(30_000);
   it("rejects self-report, ineligible beneficiaries, duplicate reports, and unauthenticated requests", async () => {
     const owner = uid("owner");
     const beneficiary = "recipient";
+    const notDesignated = uid("not-designated");
     await seedOwner(owner);
-    await seedGrant(owner, beneficiary, "active");
+    await seedGrant(owner, beneficiary, "active", true);
+    await seedGrant(owner, notDesignated, "preauthorized", false);
 
     await request(app.getHttpServer()).post("/legacy/death-reports").set("x-test-uid", owner).send({ ownerUid: owner }).expect(403);
     await request(app.getHttpServer()).post("/legacy/death-reports").set("x-test-uid", uid("stranger")).send({ ownerUid: owner }).expect(403);
+    await request(app.getHttpServer()).post("/legacy/death-reports").set("x-test-uid", notDesignated).send({ ownerUid: owner }).expect(403);
     await request(app.getHttpServer()).post("/legacy/death-reports").set("x-test-uid", beneficiary).send({ ownerUid: owner }).expect(201);
     await request(app.getHttpServer()).post("/legacy/death-reports").set("x-test-uid", beneficiary).send({ ownerUid: owner }).expect(409);
     await request(app.getHttpServer()).post("/legacy/death-reports").send({ ownerUid: owner }).expect(401);
   });
 
-  it("confirms after the delay, exposes owner status, freezes policies, and releases active grants", async () => {
+  it("confirms after the simulation delay, freezes policies, and releases active and preauthorized grants", async () => {
     const owner = uid("owner");
     const beneficiary = "recipient";
     const denied = uid("denied");
     const pending = uid("pending");
+    const preauthorized = uid("preauthorized");
     await seedOwner(owner);
-    await seedGrant(owner, beneficiary, "active");
+    await seedGrant(owner, beneficiary, "active", true);
     await seedGrant(owner, denied, "denied");
     await seedGrant(owner, pending, "pending");
+    await seedGrant(owner, preauthorized, "preauthorized");
     const policyId = await seedPolicy(owner);
     await seedEntry(owner, "visible");
     await seedEntry(owner, "restricted", { tags: ["private"] });
@@ -189,6 +203,7 @@ jest.setTimeout(30_000);
     expect(policySnapshot.data()?.status).toBe("frozen");
     expect(policySnapshot.data()?.frozenAt).toBeDefined();
     expect(grants.docs.find((doc) => doc.data().requesterUid === beneficiary)?.data().status).toBe("released");
+    expect(grants.docs.find((doc) => doc.data().requesterUid === preauthorized)?.data().status).toBe("released");
     expect(grants.docs.find((doc) => doc.data().requesterUid === denied)?.data().status).toBe("denied");
     expect(grants.docs.find((doc) => doc.data().requesterUid === pending)?.data().status).toBe("pending");
 

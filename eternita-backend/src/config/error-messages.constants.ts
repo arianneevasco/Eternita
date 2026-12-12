@@ -36,7 +36,7 @@ export const CLIENT_MESSAGES = {
   OWNER_ONLY_PUBLISH: "Only the owner can publish an entry.",
   DEATH_REPORT_SELF: "The owner cannot submit a death report for themselves.",
   OWNER_ALREADY_DECEASED: "This owner is already marked deceased.",
-  DEATH_REPORT_REQUIRES_GRANT: "An active legacy grant is required to submit a death report.",
+  DEATH_REPORT_REQUIRES_GRANT: "An owner-issued beneficiary invitation is required to submit a death report.",
   DEATH_REPORT_ALREADY_ACTIVE: "An active death report already exists for this beneficiary.",
   INVALID_CALENDAR_DATE: "Invalid calendar date.",
   FUTURE_MESSAGES_MUST_BE_DRAFTS: "Future messages must be created as drafts.",

@@ -35,11 +35,20 @@ export class DeathVerificationService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly db: Firestore = getFirestore()) {}
 
   onModuleInit() {
+    const pollIntervalMs = this.getPollIntervalMs();
+    console.info(`[DeathVerification] Worker started; polling every ${pollIntervalMs}ms`);
     this.scheduler = setInterval(() => {
       if (this.polling) return;
       this.polling = true;
-      void this.confirmDueReports().catch(() => undefined).finally(() => { this.polling = false; });
-    }, this.getPollIntervalMs());
+      void this.confirmDueReports()
+        .then((confirmed) => {
+          if (confirmed > 0) console.info(`[DeathVerification] Confirmed ${confirmed} due report(s)`);
+        })
+        .catch((error: unknown) => {
+          console.error("[DeathVerification] Poll failed", error);
+        })
+        .finally(() => { this.polling = false; });
+    }, pollIntervalMs);
     this.scheduler.unref?.();
   }
 
@@ -60,7 +69,13 @@ export class DeathVerificationService implements OnModuleInit, OnModuleDestroy {
       }
 
       const grants = await transaction.get(ownerReference.collection("legacyRequests").where("requesterUid", "==", submittedByUid));
-      const eligible = grants.docs.some((document) => ["active", "released"].includes(document.data().status));
+      const reporter = await transaction.get(this.db.collection("users").doc(submittedByUid));
+      const eligible = grants.docs.some((document) =>
+        ["active", "preauthorized", "released"].includes(document.data().status)
+        && document.data().canReportDeath === true,
+      ) || (reporter.data()?.role === "recipient"
+        && reporter.data()?.ownerUid === ownerUid
+        && reporter.data()?.canReportDeath === true);
       if (!eligible) {
         throw new ForbiddenException(CLIENT_MESSAGES.DEATH_REPORT_REQUIRES_GRANT);
       }
@@ -162,7 +177,7 @@ export class DeathVerificationService implements OnModuleInit, OnModuleDestroy {
 
       const ownerReference = this.db.collection("users").doc(report.ownerUid);
       const policies = await transaction.get(ownerReference.collection("policies").where("status", "==", "active"));
-      const grants = await transaction.get(ownerReference.collection("legacyRequests").where("status", "==", "active"));
+      const grants = await transaction.get(ownerReference.collection("legacyRequests").where("status", "in", ["active", "preauthorized"]));
 
       transaction.update(reportReference, {
         status: "confirmed",

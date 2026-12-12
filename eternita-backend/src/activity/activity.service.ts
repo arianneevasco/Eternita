@@ -25,6 +25,7 @@ export interface ActivityDetailsByAction {
   legacyRequestApproved: { requestId?: string; requesterUid?: string; status?: string };
   legacyRequestDenied: { requestId?: string; requesterUid?: string; status?: string };
   legacyRequestActivated: { requestId?: string; requesterUid?: string; status?: string };
+  legacyGrantPreauthorized: { requestId?: string; requesterUid?: string; status?: string };
   legacyRequestRevoked: { requestId?: string; requesterUid?: string; status?: string };
   legacyRequestCancelled: { requestId?: string; requesterUid?: string; status?: string };
   policyCreated: { policyId?: string; version?: number; status?: string; supersededPolicyIds?: string[] };
@@ -34,6 +35,7 @@ export interface ActivityDetailsByAction {
   recipientJoined: { inviteId?: string; recipientUid?: string; role?: string };
   recipientUnregistered: { recipientUid?: string };
   roleAssigned: { inviteId?: string; recipientUid?: string; role?: string };
+  deathReporterChanged: { requesterUid?: string; canReportDeath?: boolean };
   sessionStarted: { sessionIdHash?: string };
   diaryEntryCreated: { entryId?: string };
   diaryEntryUpdated: { entryId?: string; changedFields?: string[] };
@@ -60,11 +62,13 @@ const ACTIVITY_DETAIL_ALLOWLIST: Record<ActivityAction, readonly string[]> = {
   policyFrozen: ["policyId", "status"],
   legacyAccessRequested: ["requestId", "requesterUid", "status"], legacyRequestApproved: ["requestId", "requesterUid", "status"],
   legacyRequestDenied: ["requestId", "requesterUid", "status"], legacyRequestActivated: ["requestId", "requesterUid", "status"],
+  legacyGrantPreauthorized: ["requestId", "requesterUid", "status"],
   legacyRequestRevoked: ["requestId", "requesterUid", "status"], legacyRequestCancelled: ["requestId", "requesterUid", "status"],
   policyCreated: ["policyId", "version", "status", "supersededPolicyIds"], profileUpdated: ["changedFields"],
   securitySettingsChanged: ["changedFields"], inviteCreated: ["inviteId", "role"],
   recipientJoined: ["inviteId", "recipientUid", "role"], recipientUnregistered: ["recipientUid"],
   roleAssigned: ["inviteId", "recipientUid", "role"],
+  deathReporterChanged: ["requesterUid", "canReportDeath"],
   sessionStarted: ["sessionIdHash"], diaryEntryCreated: ["entryId"], diaryEntryUpdated: ["entryId", "changedFields"],
   diaryEntryPublished: ["entryId"], entryFavoriteChanged: ["entryId", "changedFields"], entryHidden: ["entryId"],
 };

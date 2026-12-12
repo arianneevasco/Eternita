@@ -238,7 +238,7 @@ protocol recipient:
     const inviteResponse = await request(app.getHttpServer())
       .post("/invites")
       .set("x-test-uid", ownerUid)
-      .send({ handle: "recipient", name: "Recipient" })
+      .send({ handle: "recipient", name: "Recipient", canReportDeath: true })
       .expect(201);
 
     const joined = await request(app.getHttpServer())
@@ -248,6 +248,16 @@ protocol recipient:
       .expect(201);
 
     expect(joined.body).toMatchObject({ uid: recipientUid, role: "recipient", ownerUid });
+
+    const accessStatus = await request(app.getHttpServer())
+      .get(`/legacy/status/${ownerUid}`)
+      .set("x-test-uid", recipientUid)
+      .expect(200);
+    expect(accessStatus.body).toMatchObject({ status: "preauthorized", canReportDeath: true });
+    await seedPolicy(ownerUid, "active", "protocol recipient:\n  may read full of entries tagged family");
+    const familyEntry = await seedEntry(ownerUid, unique("invited-family"));
+    const beforeDeath = await readEntry(recipientUid, ownerUid, familyEntry.entryId).expect(200);
+    expect(beforeDeath.body.accessGranted).toBe(false);
 
     const duplicate = await request(app.getHttpServer())
       .post("/auth/join")
@@ -266,6 +276,7 @@ protocol recipient:
       ownerUid,
       name: "Recipient Name",
       handle: "recipient",
+      canReportDeath: true,
     });
     expect(people.body.people[0]).not.toHaveProperty("settings");
     expect(people.body.people[0]).not.toHaveProperty("deceased");

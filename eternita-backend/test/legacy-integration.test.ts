@@ -92,7 +92,16 @@ jest.setTimeout(30_000);
       .post(`/legacy/requests/${created.body.requestId}/activate`)
       .set("x-test-uid", ownerUid)
       .expect(201);
-    expect(activated.body.status).toBe("active");
+    expect(activated.body.status).toBe("preauthorized");
+
+    // Simulate a record persisted by the old lifecycle, which granted access
+    // before the death trigger. It must now appear dormant while owner is alive.
+    await (await storedRequest(ownerUid, created.body.requestId).then((snapshot) => snapshot.ref)).update({ status: "active" });
+    const status = await request(app.getHttpServer())
+      .get(`/legacy/status/${ownerUid}`)
+      .set("x-test-uid", requesterUid)
+      .expect(200);
+    expect(status.body.status).toBe("preauthorized");
 
     const revoked = await request(app.getHttpServer())
       .post(`/legacy/requests/${created.body.requestId}/revoke`)

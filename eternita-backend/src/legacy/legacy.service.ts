@@ -12,6 +12,7 @@ import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 export type LegacyRequestStatus =
   | "pending"
   | "approved"
+  | "preauthorized"
   | "denied"
   | "active"
   | "revoked"
@@ -25,6 +26,7 @@ export interface LegacyRequestDocument {
   ownerUid: string;
   requesterUid: string;
   status: LegacyRequestStatus;
+  canReportDeath?: boolean;
   decision: LegacyDecision;
   decisionByUid: string | null;
   decisionAt: Timestamp | null;
@@ -39,6 +41,7 @@ export interface LegacyRequestDocument {
 export interface LegacyRequestSafeResult {
   requestId: string;
   status: LegacyRequestStatus;
+  canReportDeath?: boolean;
   decision: LegacyDecision;
   decisionAt: Timestamp | null;
   activatedAt: Timestamp | null;
@@ -55,7 +58,7 @@ export interface LegacyGrantState extends LegacyGrantResult {
   released: boolean;
 }
 
-const DUPLICATE_STATUSES: LegacyRequestStatus[] = ["pending", "approved", "active"];
+const DUPLICATE_STATUSES: LegacyRequestStatus[] = ["pending", "approved", "preauthorized", "active"];
 
 @Injectable()
 export class LegacyService {
@@ -114,7 +117,11 @@ export class LegacyService {
     });
   }
 
-  async getLegacyRequestStatus(ownerUid: string, requesterUid: string): Promise<LegacyRequestSafeResult | { status: "not_requested" }> {
+  async getLegacyRequestStatus(ownerUid: string, requesterUid: string): Promise<(LegacyRequestSafeResult | { status: "not_requested" | "preauthorized" | "released"; canReportDeath?: boolean }) & { deathReportStatus?: "pending" | "confirmed" }> {
+    const reportSnapshotPromise = this.db.collection("users").doc(ownerUid)
+      .collection("deathReports")
+      .where("submittedByUid", "==", requesterUid)
+      .get();
     const snapshot = await this.db
       .collection("users")
       .doc(ownerUid)
@@ -124,11 +131,41 @@ export class LegacyService {
       .limit(1)
       .get();
 
+    const reportSnapshot = await reportSnapshotPromise;
+    const latestReport = reportSnapshot.docs
+      .sort((a, b) => timestampMillis(b.data().submittedAt) - timestampMillis(a.data().submittedAt))[0];
+    const reportStatus = latestReport?.data().status;
+    const deathReportStatus = reportStatus === "pending" || reportStatus === "confirmed"
+      ? reportStatus
+      : undefined;
+    const includeReportStatus = <T extends object>(result: T) => ({
+      ...result,
+      ...(deathReportStatus ? { deathReportStatus } : {}),
+    });
+
     if (snapshot.empty) {
-      return { status: "not_requested" };
+      const [owner, requester] = await Promise.all([
+        this.db.collection("users").doc(ownerUid).get(),
+        this.db.collection("users").doc(requesterUid).get(),
+      ]);
+      const linkedInvitee = requester.data()?.role === "recipient" && requester.data()?.ownerUid === ownerUid;
+      if (linkedInvitee) return includeReportStatus({
+        status: owner.data()?.deceased === true ? "released" : "preauthorized",
+        canReportDeath: requester.data()?.canReportDeath === true,
+      });
+      return includeReportStatus({ status: "not_requested" as const });
     }
 
-    return toSafeResult(snapshot.docs[0].data() as LegacyRequestDocument);
+    const request = snapshot.docs[0].data() as LegacyRequestDocument;
+    const safeResult = toSafeResult(request);
+    // Old records may still say "active" because the previous lifecycle
+    // allowed access during the owner's lifetime. Keep them dormant until the
+    // death trigger is confirmed, just like newly preauthorized grants.
+    if (request.status === "active") {
+      const owner = await this.db.collection("users").doc(ownerUid).get();
+      if (owner.data()?.deceased !== true) safeResult.status = "preauthorized";
+    }
+    return includeReportStatus(safeResult);
   }
 
   async listOwnerLegacyRequests(ownerUid: string) {
@@ -160,14 +197,31 @@ export class LegacyService {
       .where("requesterUid", "==", requesterUid)
       .get();
 
-    const grant = snapshot.docs.find((document) => {
-        const data = document.data() as LegacyRequestDocument;
-        return data.ownerUid === ownerUid && (data.status === "active" || data.status === "released");
-    });
+    const ownerGrants = snapshot.docs.filter((document) => document.data().ownerUid === ownerUid);
+    ownerGrants.sort((a, b) => timestampMillis(b.data().requestedAt) - timestampMillis(a.data().requestedAt));
+    const ownerGrant = ownerGrants[0];
 
+    const status = ownerGrant?.data().status as LegacyRequestStatus | undefined;
+    if (!ownerGrant) {
+      // Existing invitees created before dormant grant records were introduced
+      // remain preauthorized by their owner-linked recipient profile.
+      const [owner, requester] = await Promise.all([
+        this.db.collection("users").doc(ownerUid).get(),
+        this.db.collection("users").doc(requesterUid).get(),
+      ]);
+      const linkedInvitee = requester.data()?.role === "recipient" && requester.data()?.ownerUid === ownerUid;
+      const released = linkedInvitee && owner.data()?.deceased === true;
+      return { active: released, released };
+    }
+    const owner = status === "active"
+      ? await this.db.collection("users").doc(ownerUid).get()
+      : undefined;
     return {
-      active: Boolean(grant),
-      released: grant?.data().status === "released",
+      // Invitation-backed preauthorization is intentionally dormant until the
+      // death-trigger transaction changes it to "released".
+      // Legacy active grants are treated as dormant while their owner is alive.
+      active: status === "released" || (status === "active" && owner?.data()?.deceased === true),
+      released: status === "released",
     };
   }
 
@@ -188,13 +242,13 @@ export class LegacyService {
   }
 
   activateLegacyRequest(requestId: string, authenticatedUid: string) {
-    return this.transitionRequest(requestId, authenticatedUid, "owner", ["approved"], "active", (_data, now) => ({
+    return this.transitionRequest(requestId, authenticatedUid, "owner", ["approved"], "preauthorized", (_data, now) => ({
       activatedAt: now,
     }));
   }
 
   revokeLegacyRequest(requestId: string, authenticatedUid: string) {
-    return this.transitionRequest(requestId, authenticatedUid, "owner", ["approved", "active", "released"], "revoked", (_data, now) => ({
+    return this.transitionRequest(requestId, authenticatedUid, "owner", ["approved", "preauthorized", "active", "released"], "revoked", (_data, now) => ({
       revokedAt: now,
     }));
   }
@@ -239,6 +293,7 @@ export class LegacyService {
       transaction.update(document.ref, { ...changes, status: nextStatus, updatedAt: now });
       const eventByStatus = {
         approved: "legacyRequestApproved",
+        preauthorized: "legacyGrantPreauthorized",
         denied: "legacyRequestDenied",
         active: "legacyRequestActivated",
         revoked: "legacyRequestRevoked",
@@ -264,6 +319,7 @@ function toSafeResult(data: LegacyRequestDocument): LegacyRequestSafeResult {
   return {
     requestId: data.requestId,
     status: data.status,
+      canReportDeath: data.canReportDeath === true,
     decision: data.decision,
     decisionAt: data.decisionAt,
     activatedAt: data.activatedAt,
@@ -271,4 +327,12 @@ function toSafeResult(data: LegacyRequestDocument): LegacyRequestSafeResult {
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
   };
+}
+
+function timestampMillis(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  if (value && typeof value === "object" && "toMillis" in value && typeof value.toMillis === "function") {
+    return value.toMillis();
+  }
+  return 0;
 }
