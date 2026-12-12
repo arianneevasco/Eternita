@@ -47,7 +47,7 @@ type CategoryFilter =
   | "Travel"
   | "Favorite";
 type EntrySource = "VOICE" | "TEXT";
-type BottomTab = "Diary" | "Write" | "Ask" | "Star" | "Legacy" | "Vault";
+type BottomTab = "Diary" | "Write" | "Bucket" | "Ask" | "Star" | "Legacy" | "Vault";
 type JournalCategory = Exclude<CategoryFilter, "All" | "Favorite">;
 type Feeling = "Soft care" | "Happiness" | "Pride" | "Peace";
 type WritingModeOption = "Verbatim" | "Light Fix" | "Review";
@@ -133,6 +133,7 @@ const WRITING_MODES: {
 const BOTTOM_TABS: { key: BottomTab; label: string; glyph: string }[] = [
   { key: "Diary", label: "Diary", glyph: "▭" },
   { key: "Write", label: "Write", glyph: "✎" },
+  { key: "Bucket", label: "Bucket", glyph: "☑" },
   { key: "Ask", label: "Ask", glyph: "✦" },
   { key: "Star", label: "Star", glyph: "✺" },
   { key: "Legacy", label: "Legacy", glyph: "⌛" },
@@ -1402,7 +1403,7 @@ tab === "Write" ? (
                 accessibilityRole="button"
                 accessibilityState={{ selected: isActive }}
               >
-                <MaterialCommunityIcons name={({ Diary: "book-outline", Write: "pencil-outline", Ask: "star-four-points", Star: "brightness-5", Legacy: "timer-sand", Vault: "link-variant" } as const)[tab.key]} size={21} color={isActive ? COLORS.activeBrown : "#8C5B2B"} />
+                <MaterialCommunityIcons name={({ Diary: "book-outline", Write: "pencil-outline", Bucket: "format-list-bulleted", Ask: "star-four-points", Star: "brightness-5", Legacy: "timer-sand", Vault: "link-variant" } as const)[tab.key]} size={21} color={isActive ? COLORS.activeBrown : "#8C5B2B"} />
                 <Text
                   style={[styles.tabLabel, isActive && styles.tabActiveColor]}
                 >

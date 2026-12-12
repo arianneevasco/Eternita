@@ -12,9 +12,10 @@ import {
 } from "../../features/diary/api";
 import { listPeople, type Person } from "../../features/people/api";
 import { LegacyModeScreen } from "./LegacyModeScreen";
+import { BucketListScreen } from "./BucketListScreen";
 import type { DiaryEntryItem } from "./OwnerHomeScreen";
 
-type Screen = "Ask" | "Star" | "Legacy" | "Vault";
+type Screen = "Ask" | "Star" | "Legacy" | "Vault" | "Bucket";
 type Props = { screen: Screen; entries: DiaryEntryItem[]; idToken?: string; ownerUid?: string; onOpenEntry?: (entry: DiaryEntryItem) => void; onOpenRegister?: () => void };
 const ink = "#48280E";
 const edge = "#684016";
@@ -402,6 +403,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
     </ScrollView>;
   }
 
+  if (screen === "Bucket") return <BucketListScreen idToken={idToken} />;
   if (screen === "Legacy") return <LegacyModeScreen entries={entries} idToken={idToken} ownerUid={ownerUid} />;
 
   return <ScrollView contentContainerStyle={styles.content}>
