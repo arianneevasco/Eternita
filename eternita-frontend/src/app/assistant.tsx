@@ -40,6 +40,54 @@ type SpeechWindow = Window & {
 const QUICK_PROMPTS = ["Summarize my day", "What did I write about family?", "What did I write about travel?"];
 const greeting = "Hi! I'm Eternita AI. Ask me about your diary, your mood, or what you wrote. I only use entries you're allowed to see.";
 
+function formatAssistantAnswer(answer: string, entryIds: string[] = []): string {
+  const safeAnswer = entryIds.reduce((text, id) => id ? text.split(id).join("") : text, answer);
+  const lines = safeAnswer.split(/\r?\n/);
+  const formatted: string[] = [];
+  let tableRows: string[] = [];
+
+  const flushTable = () => {
+    if (!tableRows.length) return;
+    const rows = tableRows
+      .map((line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim()))
+      .filter((cells) => cells.length > 1 && !cells.every((cell) => /^:?-{2,}:?$/.test(cell)));
+    const headers = rows.shift()?.map((cell) => cell.replace(/[*_`]/g, "").toLowerCase()) ?? [];
+    const titleIndex = headers.findIndex((header) => header.includes("title"));
+    const accessIndex = headers.findIndex((header) => header.includes("access"));
+    const contentIndex = headers.findIndex((header) => header.includes("content"));
+    const citationIndex = headers.findIndex((header) => header.includes("citation"));
+    const datePattern = /\d{4}-\d{2}-\d{2}/;
+    for (const cells of rows) {
+      const citation = citationIndex >= 0 ? cells[citationIndex] ?? "" : "";
+      const date = citation.match(datePattern)?.[0] ?? cells.find((cell) => datePattern.test(cell))?.match(datePattern)?.[0];
+      const title = titleIndex >= 0 ? cells[titleIndex] : "";
+      const access = accessIndex >= 0 ? cells[accessIndex] : "";
+      const content = contentIndex >= 0 ? cells[contentIndex] : "";
+      const heading = [date, title].filter(Boolean).join(" · ") || "Shared memory";
+      const cleanedContent = content.replace(/[*_`]/g, "").trim();
+      formatted.push(`${heading}${access ? ` (${access.replace(/[*_`]/g, "")})` : ""}${cleanedContent ? `\n${cleanedContent}` : ""}`);
+    }
+    tableRows = [];
+  };
+
+  for (const line of lines) {
+    if (line.trim().startsWith("|") && line.includes("|")) {
+      tableRows.push(line);
+      continue;
+    }
+    flushTable();
+    if (/^\s*sources?:/i.test(line)) continue;
+    formatted.push(line.replace(/[*_`]/g, "").trimEnd());
+  }
+  flushTable();
+  return formatted.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function citationDateLabel(citation: string): string | undefined {
+  const date = citation.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+  return date ? new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : undefined;
+}
+
 export default function AssistantRoute() {
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -100,11 +148,12 @@ export default function AssistantRoute() {
       const response = result.status === "success"
         ? result.answer
         : result.error?.message ?? result.answer ?? "I couldn't find an answer in the entries you're allowed to see.";
+      const citationDates = [...new Set((result.citations ?? []).map(citationDateLabel).filter((date): date is string => Boolean(date)))];
       setMessages((current) => [...current, {
         id: `${sequence}-assistant`,
         role: "assistant",
-        text: response,
-        citations: result.citations,
+        text: formatAssistantAnswer(response, result.selectedEntryIds),
+        citations: citationDates,
       }]);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not reach Eternita AI. Please try again.");
@@ -186,7 +235,7 @@ export default function AssistantRoute() {
             <View key={message.id} style={[styles.messageRow, message.role === "user" && styles.userRow]}>
               <View style={[styles.bubble, message.role === "user" ? styles.userBubble : styles.assistantBubble]}>
                 <Text style={styles.messageText}>{message.text}</Text>
-                {message.citations?.length ? <Text style={styles.citations}>Sources: {message.citations.join("  ")}</Text> : null}
+                {message.citations?.length ? <Text style={styles.citations}>Sources: {message.citations.join(" · ")}</Text> : null}
               </View>
             </View>
           ))}
@@ -247,8 +296,8 @@ const styles = StyleSheet.create({
   bubble: { maxWidth: "82%", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 14 },
   assistantBubble: { backgroundColor: "#FFC17E", borderTopLeftRadius: 5 },
   userBubble: { backgroundColor: "#D9903F", borderTopRightRadius: 5 },
-  messageText: { color: ink, fontFamily: "Georgia", fontSize: 12, lineHeight: 17 },
-  citations: { color: "#6C4727", marginTop: 6, fontFamily: "Georgia", fontSize: 9, lineHeight: 13 },
+  messageText: { color: ink, fontFamily: "Georgia", fontSize: 13, lineHeight: 19 },
+  citations: { color: "#6C4727", marginTop: 8, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#B77A3D", fontFamily: "Georgia", fontSize: 10, lineHeight: 14 },
   promptScroller: { flexGrow: 0, flexShrink: 0, height: 42, maxHeight: 42 },
   quickPrompts: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 4 },
   promptChip: { minHeight: 34, paddingHorizontal: 12, justifyContent: "center", borderWidth: 1, borderColor: "#A06A34", borderRadius: 18, backgroundColor: "#FFC17E" },
