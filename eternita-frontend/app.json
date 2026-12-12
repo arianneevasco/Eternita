@@ -30,7 +30,8 @@
         {
           "microphonePermission": "Allow Eternita to record diary entries."
         }
-      ]
+      ],
+      "expo-image"
     ]
   }
 }

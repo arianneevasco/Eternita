@@ -1,4 +1,4 @@
-import { apiRequest } from "../../api/client";
+import { apiRequest, getApiUrl } from "../../api/client";
 
 export type WritingMode = "verbatim" | "lightfix" | "review";
 
@@ -107,6 +107,46 @@ export function listEntries(
   return apiRequest<DiaryEntry[] | { entries: DiaryEntry[] }>("/entries", {
     idToken,
   }).then((result) => Array.isArray(result) ? result : result.entries);
+}
+
+export function getConstellationPhoto(idToken: string, entryId: string) {
+  const path = `/entries/${encodeURIComponent(entryId)}/constellation-photo`;
+  return apiRequest<{ entryId: string; hasPhoto: boolean }>(path, { idToken })
+    .then(({ entryId: resultEntryId, hasPhoto }) => ({
+      entryId: resultEntryId,
+      photoUrl: hasPhoto ? getApiUrl(`${path}/image`) : null,
+    }));
+}
+
+export function uploadConstellationPhoto(
+  idToken: string,
+  entryId: string,
+  uri: string,
+  mimeType: string,
+  fileName: string,
+) {
+  const path = `/entries/${encodeURIComponent(entryId)}/constellation-photo`;
+  return fetch(uri)
+    .then(async (response) => {
+      if (!response.ok) throw new Error("Could not read the selected photo.");
+      const sourceBlob = await response.blob();
+      const formData = new FormData();
+      formData.append("photo", new Blob([sourceBlob], { type: mimeType }), fileName);
+      return apiRequest<{ entryId: string; hasPhoto: boolean }>(
+        path,
+        { method: "POST", idToken, body: formData },
+      ).then(({ entryId: resultEntryId, hasPhoto }) => ({
+        entryId: resultEntryId,
+        photoUrl: hasPhoto ? getApiUrl(`${path}/image`) : null,
+      }));
+    });
+}
+
+export function removeConstellationPhoto(idToken: string, entryId: string) {
+  return apiRequest<{ entryId: string; removed: boolean }>(
+    `/entries/${encodeURIComponent(entryId)}/constellation-photo`,
+    { method: "DELETE", idToken },
+  );
 }
 
 export interface PublishEntryResult {

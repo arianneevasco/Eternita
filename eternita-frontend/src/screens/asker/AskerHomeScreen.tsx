@@ -18,7 +18,13 @@ import { AssistantLauncher } from "../../components/AssistantLauncher";
 import { ApiError } from "../../api/client";
 import { askBackend, getLegacyStatus, requestLegacyAccess, type AskResult } from "../../features/api-auxiliary";
 import { getRecipientEntrySummary } from "../../features/diary/api";
-import { listRecipientLettersOfWishes, submitSimulatedDeathReport, type RecipientLetterOfWishes } from "../../features/legacy/api";
+import {
+  listRecipientFinalWishes,
+  listRecipientLettersOfWishes,
+  submitSimulatedDeathReport,
+  type RecipientFinalWishes,
+  type RecipientLetterOfWishes,
+} from "../../features/legacy/api";
 
 type Props = {
   onSignOut: () => void;
@@ -90,8 +96,11 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
   const [deathReportPending, setDeathReportPending] = useState(false);
   const [showDeathReportConfirm, setShowDeathReportConfirm] = useState(false);
   const [recipientLetters, setRecipientLetters] = useState<RecipientLetterOfWishes[]>([]);
+  const [recipientFinalWishes, setRecipientFinalWishes] = useState<RecipientFinalWishes[]>([]);
   const [lettersLoading, setLettersLoading] = useState(false);
   const [lettersError, setLettersError] = useState("");
+  const [finalWishesLoading, setFinalWishesLoading] = useState(false);
+  const [finalWishesError, setFinalWishesError] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [answer, setAnswer] = useState<AskResult>();
@@ -124,18 +133,42 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
   useEffect(() => {
     if (!idToken || !ownerUid || activeTab !== "Legacy") return;
     let active = true;
-    setLettersLoading(true);
-    setLettersError("");
-    void listRecipientLettersOfWishes(idToken, ownerUid)
-      .then((result) => {
-        if (active) setRecipientLetters(result);
-      })
-      .catch((error: unknown) => {
-        if (active) setLettersError(error instanceof Error ? error.message : "Could not load letters of wishes.");
-      })
-      .finally(() => {
-        if (active) setLettersLoading(false);
-      });
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setLettersLoading(true);
+      setLettersError("");
+      return listRecipientLettersOfWishes(idToken, ownerUid)
+        .then((result) => {
+          if (active) setRecipientLetters(result);
+        })
+        .catch((error: unknown) => {
+          if (active) setLettersError(error instanceof Error ? error.message : "Could not load letters of wishes.");
+        })
+        .finally(() => {
+          if (active) setLettersLoading(false);
+        });
+    });
+    return () => { active = false; };
+  }, [activeTab, idToken, ownerUid, legacyRefreshCount]);
+
+  useEffect(() => {
+    if (!idToken || !ownerUid || activeTab !== "Legacy") return;
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setFinalWishesLoading(true);
+      setFinalWishesError("");
+      return listRecipientFinalWishes(idToken, ownerUid)
+        .then((result) => {
+          if (active) setRecipientFinalWishes(result);
+        })
+        .catch((error: unknown) => {
+          if (active) setFinalWishesError(error instanceof Error ? error.message : "Could not load Final Wishes.");
+        })
+        .finally(() => {
+          if (active) setFinalWishesLoading(false);
+        });
+    });
     return () => { active = false; };
   }, [activeTab, idToken, ownerUid, legacyRefreshCount]);
 
@@ -471,6 +504,34 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                   accessibilityState={{ disabled: lettersLoading }}
                 >
                   <Text style={styles.diaryAskText}>{lettersLoading ? "Refreshing…" : "Refresh access and letters"}</Text>
+                </Pressable>
+              </View>
+              <View style={styles.roleInfoCard}>
+                <View style={styles.accessHeading}>
+                  <MaterialCommunityIcons name="book-heart-outline" size={22} color={COLORS.accent} />
+                  <Text style={styles.accessTitle}>Final Wishes</Text>
+                </View>
+                <Text style={styles.accessCopy}>Final Wishes are separate from letters scheduled for a date. They appear only after the death trigger is confirmed, your grant is released, and the owner’s policy permits access.</Text>
+                {finalWishesLoading ? <ActivityIndicator color={COLORS.accent} /> : null}
+                {finalWishesError ? <Text accessibilityRole="alert" style={styles.roleError}>{finalWishesError}</Text> : null}
+                {!finalWishesLoading && !finalWishesError && recipientFinalWishes.length === 0 ? (
+                  <Text style={styles.accessCopy}>No Final Wishes are currently available to you.</Text>
+                ) : null}
+                {recipientFinalWishes.map((item) => (
+                  <View key={item.itemId} style={styles.summaryCard}>
+                    <Text style={styles.emptyTitle}>{item.title}</Text>
+                    <Text selectable style={styles.summaryText}>{item.content}</Text>
+                    <Text style={styles.readOnly}>Read-only · personal message, not a legal will</Text>
+                  </View>
+                ))}
+                <Pressable
+                  onPress={() => setLegacyRefreshCount((count) => count + 1)}
+                  disabled={finalWishesLoading}
+                  style={styles.diaryAskButton}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: finalWishesLoading }}
+                >
+                  <Text style={styles.diaryAskText}>{finalWishesLoading ? "Refreshing…" : "Refresh Final Wishes"}</Text>
                 </Pressable>
               </View>
             </View>

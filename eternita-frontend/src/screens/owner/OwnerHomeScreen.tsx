@@ -54,6 +54,7 @@ type WritingModeOption = "Verbatim" | "Light Fix" | "Review";
 
 export type DiaryEntryItem = {
   id: string;
+  title?: string;
   date: string;
   time?: string;
   category: string;
@@ -61,6 +62,7 @@ export type DiaryEntryItem = {
   excerpt: string;
   aiTone: "sparkle" | "moon";
   tags?: string[];
+  people?: string[];
   starred?: boolean;
   isDraft?: boolean;
   mood?: number;
@@ -1153,6 +1155,7 @@ tab === "Write" ? (
               entries={activeData}
               idToken={requestToken}
               ownerUid={ownerUid}
+              onOpenEntry={openEntry}
               onOpenRegister={onOpenRegister}
             />
           )
@@ -1476,6 +1479,7 @@ function isValidEntryDate(value: string): boolean {
 function mapBackendEntry(entry: DiaryEntry): DiaryEntryItem {
   return {
     id: entry.entryId ?? entry.id,
+    title: entry.title,
     date: entry.entryDate,
     time: entry.entryTime,
     category: entry.journal,
@@ -1487,6 +1491,7 @@ function mapBackendEntry(entry: DiaryEntry): DiaryEntryItem {
     writingMode: entry.writingMode ?? "verbatim",
     aiTone: entry.mood <= 2 ? "moon" : "sparkle",
     tags: entry.tags,
+    people: entry.people,
     starred: entry.isFavorite,
     isDraft: entry.isDraft ?? true,
     mood: entry.mood,

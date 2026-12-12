@@ -14,7 +14,16 @@ import {
   savePolicy,
   type OwnerLegacyRequest,
 } from "../../features/api-auxiliary";
-import { createLetterOfWishes, listLettersOfWishes, publishLetterOfWishes, type LetterOfWishes } from "../../features/legacy/api";
+import {
+  createFinalWishes,
+  createLetterOfWishes,
+  listFinalWishes,
+  listLettersOfWishes,
+  publishFinalWishes,
+  publishLetterOfWishes,
+  type FinalWishes,
+  type LetterOfWishes,
+} from "../../features/legacy/api";
 import type { DiaryEntryItem } from "./OwnerHomeScreen";
 
 type Props = { entries: DiaryEntryItem[]; idToken?: string; ownerUid?: string };
@@ -31,6 +40,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const [accessRequests, setAccessRequests] = useState<OwnerLegacyRequest[]>([]);
   const [pendingInvite, setPendingInvite] = useState<Invite>();
   const [letters, setLetters] = useState<LetterOfWishes[]>([]);
+  const [finalWishes, setFinalWishes] = useState<FinalWishes[]>([]);
   const [policy, setPolicy] = useState("");
   const [policyId, setPolicyId] = useState<string>();
   const [policySyntax, setPolicySyntax] = useState<{ line: number; column: number; expected?: string }>();
@@ -43,6 +53,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const [busy, setBusy] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
   const [showWish, setShowWish] = useState(false);
+  const [wishType, setWishType] = useState<"LETTEROFWISHES" | "FINALWISHES">("LETTEROFWISHES");
   const [showRegister, setShowRegister] = useState(false);
   const [removePerson, setRemovePerson] = useState<Person>();
   const [unregisterPerson, setUnregisterPerson] = useState<Person>();
@@ -58,7 +69,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
   });
   const [recipientId, setRecipientId] = useState("");
-  const [publishItem, setPublishItem] = useState<LetterOfWishes>();
+  const [publishItem, setPublishItem] = useState<LetterOfWishes | FinalWishes>();
   const [ack, setAck] = useState(false);
   const [accessPerson, setAccessPerson] = useState<Person>();
   const [levels, setLevels] = useState<Record<string, AccessLevel>>({});
@@ -87,14 +98,17 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       listPeople(idToken),
       getActivePolicy(idToken),
       listLettersOfWishes(idToken),
+      listFinalWishes(idToken),
       getCurrentProfile(idToken),
-    ]).then(async ([peopleResult, policyResult, lettersResult, profileResult]) => {
+    ]).then(async ([peopleResult, policyResult, lettersResult, finalWishesResult, profileResult]) => {
       if (!current) return;
       const failures: string[] = [];
       if (peopleResult.status === "fulfilled") setPeople(peopleResult.value.people);
       else failures.push(getLegacyErrorMessage(peopleResult.reason, "load trusted people"));
       if (lettersResult.status === "fulfilled") setLetters(lettersResult.value);
       else failures.push(getLegacyErrorMessage(lettersResult.reason, "load letters"));
+      if (finalWishesResult.status === "fulfilled") setFinalWishes(finalWishesResult.value);
+      else failures.push(getLegacyErrorMessage(finalWishesResult.reason, "load final wishes"));
 
       const activePolicy = policyResult.status === "fulfilled" ? policyResult.value : undefined;
       if (policyResult.status === "rejected") failures.push(getLegacyErrorMessage(policyResult.reason, "load policy"));
@@ -376,19 +390,26 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       ? "Tap a trusted person's name to choose who may read this letter."
       : "Register a trusted person before saving this letter.");
     if (!title.trim() || !wish.trim()) return setMessage("Complete the title and message before saving.");
-    if (releaseDate && !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) return setMessage("Enter the release date as YYYY-MM-DD.");
+    if (wishType === "LETTEROFWISHES" && releaseDate && !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) return setMessage("Enter the release date as YYYY-MM-DD.");
     setBusy(true); setMessage("");
     try {
-      await createLetterOfWishes(idToken, {
+      const input = {
         title: title.trim(),
         content: wish.trim(),
         recipientIds: [recipientId],
         people: [toPolicyIdentifier(selectedRecipient.handle)],
-        ...(releaseDate ? { releaseDate } : {}),
-      });
-      setLetters(await listLettersOfWishes(idToken));
-      setShowWish(false); setTitle(""); setWish(""); setReleaseDate("");
-      setMessage("Message saved as a draft. Publish it when you are ready.");
+      };
+      if (wishType === "FINALWISHES") {
+        await createFinalWishes(idToken, input);
+        setFinalWishes(await listFinalWishes(idToken));
+      } else {
+        await createLetterOfWishes(idToken, { ...input, ...(releaseDate ? { releaseDate } : {}) });
+        setLetters(await listLettersOfWishes(idToken));
+      }
+      setShowWish(false); setTitle(""); setWish(""); setReleaseDate(""); setWishType("LETTEROFWISHES");
+      setMessage(wishType === "FINALWISHES"
+        ? "Final Wishes saved as a sealed draft. They can only be released after the death trigger is confirmed."
+        : "Message saved as a draft. Publish it when you are ready.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not save the message."); }
     finally { setBusy(false); }
   }
@@ -414,8 +435,16 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     if (!idToken || !publishItem || !ack) return;
     setBusy(true);
     try {
-      await publishLetterOfWishes(idToken, publishItem.itemId, publishItem.disclaimerVersion);
-      setLetters(await listLettersOfWishes(idToken)); setPublishItem(undefined); setAck(false); setMessage("Letter of Wishes published.");
+      if (publishItem.itemType === "FINALWISHES") {
+        await publishFinalWishes(idToken, publishItem.itemId, publishItem.disclaimerVersion);
+        setFinalWishes(await listFinalWishes(idToken));
+        setMessage("Final Wishes published and sealed until confirmed death and permitted access.");
+      } else {
+        await publishLetterOfWishes(idToken, publishItem.itemId, publishItem.disclaimerVersion);
+        setLetters(await listLettersOfWishes(idToken));
+        setMessage("Letter of Wishes published.");
+      }
+      setPublishItem(undefined); setAck(false);
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not publish this letter."); }
     finally { setBusy(false); }
   }
@@ -448,6 +477,8 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     {people.length ? people.map((person) => {
       const accessRules = getPolicyRulesForPerson(policy, person);
       const recipientLetters = letters.filter((letter) => letter.recipientIds?.includes(person.uid));
+      const recipientFinalWishes = finalWishes.filter((item) => item.recipientIds?.includes(person.uid));
+      const recipientItems = [...recipientLetters, ...recipientFinalWishes];
       return <View key={person.uid} style={[styles.personCard, styles.registeredPersonCard]}>
         <View style={styles.personHeading}>
           <View style={{ flex: 1 }}>
@@ -458,7 +489,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
         </View>
         <View style={styles.personDetails}>
           {accessRules.length ? accessRules.map((rule, index) => <Text key={`${person.uid}-rule-${index}`} style={styles.personRule}>•  {rule}</Text>) : <Text style={styles.personRule}>•  No access rules are saved for this person yet.</Text>}
-          {recipientLetters.map((letter) => <Text key={letter.itemId} style={styles.personRule}>•  Letter “{letter.title}” {letter.releaseDate ? `opens on ${letter.releaseDate}` : letter.isDraft === false ? "is published" : "is a draft"}</Text>)}
+          {recipientItems.map((item) => <Text key={item.itemId} style={styles.personRule}>•  {item.itemType === "FINALWISHES" ? "Final Wishes" : "Letter"} “{item.title}” {item.itemType === "FINALWISHES" ? (item.isDraft === false ? "is sealed until confirmed death" : "is a draft") : item.releaseDate ? `opens on ${item.releaseDate}` : item.isDraft === false ? "is published" : "is a draft"}</Text>)}
         </View>
         <View style={styles.actionRow}>
           <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => { setAccessPerson(person); setLevels(getCurrentAccessLevels(person)); }}><Text style={styles.actionText}>Edit access</Text></Pressable>
@@ -483,9 +514,9 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     <View style={styles.infoCard}><Text style={styles.body}>{frozenDemo || serverFrozen ? "After it, the policy is frozen and the second user may ask questions." : "After it, the policy is frozen and the second user may ask questions."}</Text><Pressable disabled={serverFrozen} style={[styles.triggerButton, (frozenDemo || serverFrozen) && styles.triggerReset, serverFrozen && styles.disabled]} onPress={() => { setFrozenDemo((value) => !value); setMessage(frozenDemo ? "Demo reset." : "Demo trigger fired. No backend action was sent."); }}><Text style={styles.triggerText}>{serverFrozen ? "Death Trigger Confirmed" : frozenDemo ? "Reset Demo" : "Fire trigger (Simulate)"}</Text></Pressable></View>
     <Pressable style={styles.policyHeading} onPress={() => setExpanded((value) => !value)}><Text style={styles.policyTitle}>{expanded ? "▾" : "▸"} Advanced Policy Text And Prolog Facts</Text><Text style={styles.policyHint}>Registering or editing a second user rewrites these rules.</Text></Pressable>
     {expanded ? <View style={styles.policyPanel}>{serverFrozen || frozenDemo ? <Text accessibilityRole="alert" style={styles.message}>Death trigger confirmed · policy is read-only.</Text> : null}<TextInput editable={!serverFrozen && !frozenDemo} value={policy} onChangeText={(value) => { setPolicy(value); setPolicySyntax(undefined); }} multiline style={[styles.policyInput, policySyntax && styles.policyInputError]} placeholder={'protocol trusted_person:\n  may see existence of entries mentioning trusted_person\n  default writing mode lightfix'} placeholderTextColor="#795638" />{policySyntax ? <View accessibilityRole="alert" style={styles.syntaxError}><Text style={styles.syntaxTitle}>PolicySyntaxError · line {policySyntax.line}, column {policySyntax.column}</Text><Text style={styles.syntaxLine}>{policy.split(/\r?\n/)[policySyntax.line - 1] ?? ""}</Text><Text style={styles.syntaxCaret}>{" ".repeat(Math.max(0, policySyntax.column - 1))}^</Text></View> : null}<Pressable disabled={policyBusy || frozenDemo || serverFrozen} style={[styles.compileButton, (frozenDemo || serverFrozen) && styles.disabled]} onPress={compilePolicy}><Text style={styles.primaryText}>{policyBusy ? "Checking..." : "Check and Save"}</Text></Pressable><Text style={styles.sectionTitle}>Compiled Facts</Text><Text style={styles.facts}>{facts || "No compiled facts yet."}</Text></View> : null}
-    <Text style={styles.sectionTitle}>Future Message and Wishes</Text>
-    {letters.map((letter) => <View key={letter.itemId} style={styles.letterCard}><View style={styles.personHeading}><View style={{ flex: 1 }}><Text style={styles.letterTitle}>✉ {letter.title}</Text><Text style={styles.body}>{letter.releaseDate ? "Opens on " + letter.releaseDate : "Not released yet"}</Text></View><Text style={styles.badge}>{letter.isDraft === false ? "LETTER" : "DRAFT"}</Text></View><Text numberOfLines={2} style={styles.body}>{letter.content}</Text>{letter.isDraft !== false ? <Pressable onPress={() => { setPublishItem(letter); setAck(false); }} style={styles.publishButton}><Text style={styles.primaryText}>Publish letter</Text></Pressable> : null}</View>)}
-    <Pressable disabled={serverFrozen} style={[styles.writeButton, serverFrozen && styles.disabled]} onPress={() => { setShowWish(true); setMessage(""); }}><Text style={styles.primaryText}>+ Write a message or wish</Text></Pressable>
+    <Text style={styles.sectionTitle}>Letters and Final Wishes</Text>
+    {[...letters, ...finalWishes].map((item) => <View key={item.itemId} style={styles.letterCard}><View style={styles.personHeading}><View style={{ flex: 1 }}><Text style={styles.letterTitle}>✉ {item.title}</Text><Text style={styles.body}>{item.itemType === "FINALWISHES" ? "Released only after the death trigger is confirmed" : item.releaseDate ? "Opens on " + item.releaseDate : "No scheduled date"}</Text></View><Text style={styles.badge}>{item.itemType === "FINALWISHES" ? "FINAL WISHES" : item.isDraft === false ? "LETTER" : "DRAFT"}</Text></View><Text numberOfLines={2} style={styles.body}>{item.content}</Text>{item.isDraft !== false ? <Pressable onPress={() => { setPublishItem(item); setAck(false); }} style={styles.publishButton}><Text style={styles.primaryText}>Publish {item.itemType === "FINALWISHES" ? "Final Wishes" : "letter"}</Text></Pressable> : null}</View>)}
+    <Pressable disabled={serverFrozen} style={[styles.writeButton, serverFrozen && styles.disabled]} onPress={() => { setShowWish(true); setWishType("LETTEROFWISHES"); setMessage(""); }}><Text style={styles.primaryText}>+ Write a letter or Final Wishes</Text></Pressable>
     <View style={styles.disclaimer}><MaterialCommunityIcons name="scale-balance" size={14} color="#A52D22"/><Text style={styles.disclaimerText}>Not a legal will. Philippine law has formal requirements for wills.</Text></View>
     {message ? <Text accessibilityRole="alert" style={styles.message}>{message}</Text> : null}
 
@@ -517,7 +548,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       </View>
     </Modal>
 
-    <Modal transparent visible={showWish} animationType="slide" onRequestClose={() => setShowWish(false)}><View style={styles.backdrop}><View style={[styles.sheet, compact && styles.sheetCompact]}><ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled"><Text style={styles.sectionTitle}>Letter of Wishes</Text><Text style={styles.sheetTitle}>Write a message or wish</Text><View style={styles.pills}><Text style={styles.pillSelected}>Letter (open on a date)</Text><Text style={styles.pill}>Final wishes</Text></View><TextInput value={title} onChangeText={setTitle} placeholder="Title, e.g. To my friend" placeholderTextColor="#795638" style={styles.input}/><Text style={styles.sectionTitle}>Who may read it</Text><View style={styles.pills}>{people.length ? people.map((person) => <Pressable key={person.uid} accessibilityRole="button" accessibilityState={{ selected: recipientId === person.uid }} onPress={() => setRecipientId(person.uid)} style={[styles.pill, recipientId === person.uid && styles.pillSelected]}><Text style={styles.pillText}>{person.name}</Text></Pressable>) : <Text style={styles.body}>Register a trusted person first.</Text>}</View><Text style={styles.body}>{selectedRecipient ? `Selected: ${selectedRecipient.name}` : "Tap a trusted person's name to select who may read this letter."}</Text><Text style={styles.sectionTitle}>Your message</Text><TextInput multiline value={wish} onChangeText={setWish} placeholder="Dear..." placeholderTextColor="#795638" style={styles.messageInput}/><Text style={styles.sectionTitle}>Opens on</Text><Pressable accessibilityRole="button" accessibilityLabel="Choose release date" onPress={() => { const month = releaseDate.slice(0, 7); if (month) setCalendarMonth(month); setShowCalendar((open) => !open); }} style={styles.dateButton}><Text style={[styles.dateButtonText, !releaseDate && styles.datePlaceholder]}>{releaseDate || "Choose a date"}</Text><MaterialCommunityIcons name="calendar-month-outline" size={20} color={ink}/></Pressable>{showCalendar ? <View style={styles.calendar}><View style={styles.calendarHeader}><Pressable accessibilityLabel="Previous month" onPress={() => changeCalendarMonth(-1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-left" size={22} color={ink}/></Pressable><Text style={styles.calendarMonth}>{new Date(calendarYear, calendarMonthNumber - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Text><Pressable accessibilityLabel="Next month" onPress={() => changeCalendarMonth(1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-right" size={22} color={ink}/></Pressable></View><View style={styles.calendarGrid}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <Text key={day} style={[styles.weekday, styles.calendarCell]}>{day}</Text>)}</View><View style={styles.calendarGrid}>{calendarCells.map((day, index) => day === null ? <View key={`blank-${index}`} style={styles.calendarCell}/> : <Pressable key={day} accessibilityRole="button" accessibilityLabel={`${calendarMonth}-${String(day).padStart(2, "0")}`} onPress={() => chooseReleaseDate(day)} style={[styles.calendarCell, styles.calendarDay, releaseDate === `${calendarMonth}-${String(day).padStart(2, "0")}` && styles.calendarDaySelected]}><Text style={styles.calendarDayText}>{day}</Text></Pressable>)}</View></View> : null}<View style={styles.disclaimer}><MaterialCommunityIcons name="scale-balance" size={14} color="#A52D22"/><Text style={styles.disclaimerText}>Not a legal will. Philippine law has formal requirements for wills.</Text></View><View style={styles.actionRow}><Pressable disabled={busy} onPress={saveWish} style={styles.saveButton}><Text style={styles.primaryText}>{busy ? "Saving..." : "Save Message"}</Text></Pressable><Pressable onPress={() => setShowWish(false)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
+    <Modal transparent visible={showWish} animationType="slide" onRequestClose={() => setShowWish(false)}><View style={styles.backdrop}><View style={[styles.sheet, compact && styles.sheetCompact]}><ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled"><Text style={styles.sectionTitle}>{wishType === "FINALWISHES" ? "Final Wishes" : "Letter of Wishes"}</Text><Text style={styles.sheetTitle}>Write a message or wish</Text><View style={styles.pills}><Pressable accessibilityRole="button" accessibilityState={{ selected: wishType === "LETTEROFWISHES" }} onPress={() => setWishType("LETTEROFWISHES")} style={[styles.pill, wishType === "LETTEROFWISHES" && styles.pillSelected]}><Text style={styles.pillText}>Letter (open on a date)</Text></Pressable><Pressable accessibilityRole="button" accessibilityState={{ selected: wishType === "FINALWISHES" }} onPress={() => { setWishType("FINALWISHES"); setReleaseDate(""); setShowCalendar(false); }} style={[styles.pill, wishType === "FINALWISHES" && styles.pillSelected]}><Text style={styles.pillText}>Final Wishes (after death)</Text></Pressable></View>{wishType === "FINALWISHES" ? <Text style={styles.body}>Final Wishes are prepared now and remain sealed until the death trigger is confirmed, the recipient’s grant is released, and the saved policy allows access.</Text> : null}<TextInput value={title} onChangeText={setTitle} placeholder="Title, e.g. To my friend" placeholderTextColor="#795638" style={styles.input}/><Text style={styles.sectionTitle}>Who may read it</Text><View style={styles.pills}>{people.length ? people.map((person) => <Pressable key={person.uid} accessibilityRole="button" accessibilityState={{ selected: recipientId === person.uid }} onPress={() => setRecipientId(person.uid)} style={[styles.pill, recipientId === person.uid && styles.pillSelected]}><Text style={styles.pillText}>{person.name}</Text></Pressable>) : <Text style={styles.body}>Register a trusted person first.</Text>}</View><Text style={styles.body}>{selectedRecipient ? `Selected: ${selectedRecipient.name}` : "Tap a trusted person's name to select who may read this message."}</Text><Text style={styles.sectionTitle}>Your message</Text><TextInput multiline value={wish} onChangeText={setWish} placeholder="Dear..." placeholderTextColor="#795638" style={styles.messageInput}/>{wishType === "LETTEROFWISHES" ? <><Text style={styles.sectionTitle}>Opens on</Text><Pressable accessibilityRole="button" accessibilityLabel="Choose release date" onPress={() => { const month = releaseDate.slice(0, 7); if (month) setCalendarMonth(month); setShowCalendar((open) => !open); }} style={styles.dateButton}><Text style={[styles.dateButtonText, !releaseDate && styles.datePlaceholder]}>{releaseDate || "Choose a date"}</Text><MaterialCommunityIcons name="calendar-month-outline" size={20} color={ink}/></Pressable>{showCalendar ? <View style={styles.calendar}><View style={styles.calendarHeader}><Pressable accessibilityLabel="Previous month" onPress={() => changeCalendarMonth(-1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-left" size={22} color={ink}/></Pressable><Text style={styles.calendarMonth}>{new Date(calendarYear, calendarMonthNumber - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}</Text><Pressable accessibilityLabel="Next month" onPress={() => changeCalendarMonth(1)} style={styles.monthArrow}><MaterialCommunityIcons name="chevron-right" size={22} color={ink}/></Pressable></View><View style={styles.calendarGrid}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => <Text key={day} style={[styles.weekday, styles.calendarCell]}>{day}</Text>)}</View><View style={styles.calendarGrid}>{calendarCells.map((day, index) => day === null ? <View key={`blank-${index}`} style={styles.calendarCell}/> : <Pressable key={day} accessibilityRole="button" accessibilityLabel={`${calendarMonth}-${String(day).padStart(2, "0")}`} onPress={() => chooseReleaseDate(day)} style={[styles.calendarCell, styles.calendarDay, releaseDate === `${calendarMonth}-${String(day).padStart(2, "0")}` && styles.calendarDaySelected]}><Text style={styles.calendarDayText}>{day}</Text></Pressable>)}</View></View> : null}</> : null}<View style={styles.disclaimer}><MaterialCommunityIcons name="scale-balance" size={14} color="#A52D22"/><Text style={styles.disclaimerText}>Not a legal will. Philippine law has formal requirements for wills.</Text></View><View style={styles.actionRow}><Pressable disabled={busy} onPress={saveWish} style={styles.saveButton}><Text style={styles.primaryText}>{busy ? "Saving..." : wishType === "FINALWISHES" ? "Save Final Wishes" : "Save Letter"}</Text></Pressable><Pressable onPress={() => setShowWish(false)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
 
     <Modal transparent visible={Boolean(publishItem)} animationType="slide" onRequestClose={() => setPublishItem(undefined)}><View style={styles.backdrop}><View style={styles.sheet}><ScrollView contentContainerStyle={styles.sheetContent}><Text style={styles.sectionTitle}>Letter of Wishes</Text><Text style={styles.sheetTitle}>Before you publish</Text><Text style={styles.body}>{publishItem?.disclaimer}</Text><Pressable style={styles.ackRow} onPress={() => setAck((value) => !value)}><MaterialCommunityIcons name={ack ? "checkbox-marked" : "checkbox-blank-outline"} size={21} color={ink}/><Text style={styles.body}>I understand this disclaimer.</Text></Pressable><View style={styles.actionRow}><Pressable disabled={!ack || busy} onPress={publishWish} style={[styles.saveButton, (!ack || busy) && styles.dimmed]}><Text style={styles.primaryText}>{busy ? "Publishing..." : "Publish"}</Text></Pressable><Pressable onPress={() => setPublishItem(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable></View></ScrollView></View></View></Modal>
 

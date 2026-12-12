@@ -29,6 +29,10 @@ function getApiBaseUrl(): string {
   return baseUrl;
 }
 
+export function getApiUrl(path: string): string {
+  return `${getApiBaseUrl()}${path}`;
+}
+
 function getApplicationError(payload: unknown): string | undefined {
   if (!payload || typeof payload !== "object") {
     return undefined;
@@ -75,7 +79,7 @@ export async function apiRequest<T>(
 
   let response: Response;
   try {
-    response = await fetch(`${getApiBaseUrl()}${path}`, {
+    response = await fetch(getApiUrl(path), {
       method: options.method ?? "GET",
       headers,
       cache: "no-store",

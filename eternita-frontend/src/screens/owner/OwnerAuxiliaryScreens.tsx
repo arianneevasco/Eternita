@@ -1,13 +1,21 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
+import { Image } from "expo-image";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { askBackend, getMoodCalendar, getOnThisDay, type AskResult, type MoodDay, type OnThisDayEntry } from "../../features/api-auxiliary";
-import { checkOwnerEntryChain } from "../../features/diary/api";
+import {
+  checkOwnerEntryChain,
+  getConstellationPhoto,
+  removeConstellationPhoto,
+  uploadConstellationPhoto,
+} from "../../features/diary/api";
+import { listPeople, type Person } from "../../features/people/api";
 import { LegacyModeScreen } from "./LegacyModeScreen";
 import type { DiaryEntryItem } from "./OwnerHomeScreen";
 
 type Screen = "Ask" | "Star" | "Legacy" | "Vault";
-type Props = { screen: Screen; entries: DiaryEntryItem[]; idToken?: string; ownerUid?: string; onOpenRegister?: () => void };
+type Props = { screen: Screen; entries: DiaryEntryItem[]; idToken?: string; ownerUid?: string; onOpenEntry?: (entry: DiaryEntryItem) => void; onOpenRegister?: () => void };
 const ink = "#48280E";
 const edge = "#684016";
 const orange = "#FFAB58";
@@ -20,10 +28,27 @@ function recentMonths(count = 12) {
   });
 }
 const moods = [
-  { label: "Soft care", icon: "star-four-points" as const },
-  { label: "Happiness", icon: "weather-sunny" as const },
-  { label: "Pride", icon: null },
-  { label: "Peace", icon: "moon-waning-crescent" as const },
+  { label: "Soft care", icon: "star-four-points" as const, mood: 1 },
+  { label: "Happiness", icon: "weather-sunny" as const, mood: 4 },
+  { label: "Pride", icon: null, mood: 5 },
+  { label: "Peace", icon: "moon-waning-crescent" as const, mood: 3 },
+];
+const STAR_POSITIONS = [
+  { x: 0.1, y: 0.25 }, { x: 0.23, y: 0.15 }, { x: 0.43, y: 0.29 },
+  { x: 0.66, y: 0.15 }, { x: 0.86, y: 0.31 }, { x: 0.35, y: 0.61 },
+  { x: 0.71, y: 0.73 }, { x: 0.13, y: 0.79 }, { x: 0.54, y: 0.46 },
+  { x: 0.9, y: 0.63 }, { x: 0.26, y: 0.44 }, { x: 0.61, y: 0.88 },
+];
+const BACKDROP_STARS = [
+  { x: 0.06, y: 0.14, size: 2 }, { x: 0.14, y: 0.53, size: 2 },
+  { x: 0.19, y: 0.83, size: 3 }, { x: 0.31, y: 0.39, size: 2 },
+  { x: 0.37, y: 0.76, size: 2 }, { x: 0.49, y: 0.12, size: 3 },
+  { x: 0.52, y: 0.57, size: 2 }, { x: 0.59, y: 0.34, size: 2 },
+  { x: 0.68, y: 0.84, size: 3 }, { x: 0.73, y: 0.45, size: 2 },
+  { x: 0.79, y: 0.18, size: 2 }, { x: 0.84, y: 0.72, size: 2 },
+  { x: 0.94, y: 0.17, size: 3 }, { x: 0.96, y: 0.51, size: 2 },
+  { x: 0.42, y: 0.91, size: 2 }, { x: 0.05, y: 0.91, size: 2 },
+  { x: 0.28, y: 0.08, size: 2 }, { x: 0.91, y: 0.91, size: 2 },
 ];
 
 function Saturn({ small = false }: { small?: boolean }) {
@@ -34,7 +59,7 @@ function Card({ children, style }: { children: ReactNode; style?: object }) {
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
-export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid }: Props) {
+export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpenEntry }: Props) {
   const { width } = useWindowDimensions();
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
@@ -47,6 +72,15 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid }: Pro
   const [moodDays, setMoodDays] = useState<MoodDay[]>([]);
   const [onThisDay, setOnThisDay] = useState<OnThisDayEntry[]>([]);
   const [calendarError, setCalendarError] = useState("");
+  const [selectedMood, setSelectedMood] = useState<number>();
+  const [people, setPeople] = useState<Person[]>([]);
+  const [constellationEntry, setConstellationEntry] = useState<DiaryEntryItem>();
+  const [constellationPhotoUrl, setConstellationPhotoUrl] = useState<string | null>(null);
+  const [constellationPhotoLoading, setConstellationPhotoLoading] = useState(false);
+  const [constellationPhotoBusy, setConstellationPhotoBusy] = useState(false);
+  const [constellationPhotoRemoving, setConstellationPhotoRemoving] = useState(false);
+  const [constellationPhotoError, setConstellationPhotoError] = useState("");
+  const [starfieldSize, setStarfieldSize] = useState({ width: 0, height: 0 });
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultMessage, setVaultMessage] = useState("");
   const [vaultDemoTampered, setVaultDemoTampered] = useState(false);
@@ -58,6 +92,14 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid }: Pro
   }, [entries]);
   const calendarMonth = availableMonths.includes(month) ? month : availableMonths[0] ?? month;
   const chainEntries = useMemo(() => entries.filter((entry) => !entry.isDraft).sort((a, b) => (a.sequence ?? Number.MAX_SAFE_INTEGER) - (b.sequence ?? Number.MAX_SAFE_INTEGER)), [entries]);
+  const constellationEntries = useMemo(
+    () => entries.filter((entry) => !entry.isDraft).slice(0, STAR_POSITIONS.length),
+    [entries],
+  );
+  const moodEntries = useMemo(
+    () => entries.filter((entry) => !entry.isDraft && (selectedMood === undefined || entry.mood === selectedMood)),
+    [entries, selectedMood],
+  );
 
 
   useEffect(() => {
@@ -78,6 +120,40 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid }: Pro
       });
     return () => { current = false; };
   }, [calendarMonth, idToken, screen]);
+
+  useEffect(() => {
+    if (!idToken || screen !== "Star") return;
+    let current = true;
+    void listPeople(idToken)
+      .then((result) => {
+        if (current) setPeople(result.people);
+      })
+      .catch((error: unknown) => {
+        if (current) setCalendarError(error instanceof Error ? error.message : "Could not load trusted people.");
+      });
+    return () => { current = false; };
+  }, [idToken, screen]);
+
+  useEffect(() => {
+    if (!idToken || !constellationEntry || screen !== "Star") return;
+    let current = true;
+    void Promise.resolve().then(() => {
+      if (!current) return;
+      setConstellationPhotoLoading(true);
+      setConstellationPhotoError("");
+      return getConstellationPhoto(idToken, constellationEntry.id)
+        .then((result) => {
+          if (current) setConstellationPhotoUrl(result.photoUrl);
+        })
+        .catch((error: unknown) => {
+          if (current) setConstellationPhotoError(error instanceof Error ? error.message : "Could not load the entry photo.");
+        })
+        .finally(() => {
+          if (current) setConstellationPhotoLoading(false);
+        });
+    });
+    return () => { current = false; };
+  }, [constellationEntry, idToken, screen]);
 
   const firstOfMonth = useMemo(() => {
     const [year, mon] = calendarMonth.split("-").map(Number);
@@ -126,6 +202,63 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid }: Pro
     setVaultMessage("Demo restored. No saved entry was changed.");
   }
 
+  async function addConstellationPhoto() {
+    if (!idToken || !constellationEntry) return;
+    setConstellationPhotoBusy(true);
+    setConstellationPhotoError("");
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setConstellationPhotoError("Allow photo-library access to attach a picture.");
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.85,
+      });
+      if (result.canceled || !result.assets[0]) return;
+      const asset = result.assets[0];
+      const mimeType = asset.mimeType
+        ?? (asset.uri.toLowerCase().endsWith(".png") ? "image/png"
+          : asset.uri.toLowerCase().endsWith(".webp") ? "image/webp"
+            : "image/jpeg");
+      if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+        setConstellationPhotoError("Choose a JPEG, PNG, or WebP image.");
+        return;
+      }
+      const uploaded = await uploadConstellationPhoto(
+        idToken,
+        constellationEntry.id,
+        asset.uri,
+        mimeType,
+        asset.fileName ?? `memory.${mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg"}`,
+      );
+      setConstellationPhotoUrl(uploaded.photoUrl);
+    } catch (error) {
+      setConstellationPhotoError(error instanceof Error ? error.message : "Could not upload the photo.");
+    } finally {
+      setConstellationPhotoBusy(false);
+    }
+  }
+
+  async function removeSelectedConstellationPhoto() {
+    if (!idToken || !constellationEntry) return;
+    setConstellationPhotoBusy(true);
+    setConstellationPhotoRemoving(true);
+    setConstellationPhotoError("");
+    try {
+      await removeConstellationPhoto(idToken, constellationEntry.id);
+      setConstellationPhotoUrl(null);
+    } catch (error) {
+      setConstellationPhotoError(error instanceof Error ? error.message : "Could not remove the photo.");
+    } finally {
+      setConstellationPhotoBusy(false);
+      setConstellationPhotoRemoving(false);
+    }
+  }
+
   if (screen === "Ask") {
     async function askQuestion() {
       if (!question.trim()) return;
@@ -152,16 +285,114 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid }: Pro
   if (screen === "Star") {
     return <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.title}>Constellation</Text>
-      <View style={[styles.starfield, width >= 760 && styles.starfieldWide]}>
-        {[["9%", "19%", 3], ["21%", "13%", 2], ["44%", "19%", 2], ["66%", "11%", 3], ["84%", "31%", 2], ["38%", "63%", 2], ["73%", "76%", 2], ["12%", "79%", 2], ["53%", "43%", 3], ["90%", "64%", 2], ["29%", "47%", 2], ["60%", "88%", 2]].map(([left, top, size], i) => <View key={i} style={[styles.starDot, { left: left as `${number}%`, top: top as `${number}%`, width: size as number, height: size as number }]} />)}
-        <View style={styles.constellationLine} />
-        <View style={styles.planet}><Saturn /></View>
-        <MaterialCommunityIcons name="moon-waning-crescent" size={27} color="#168EE8" style={styles.moon} />
-        <MaterialCommunityIcons name="star-four-points" size={25} color="#66C9FF" style={styles.constellationStar} />
+      <View
+        onLayout={(event) => setStarfieldSize({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
+        style={[styles.starfield, width >= 760 && styles.starfieldWide]}
+      >
+        <View pointerEvents="none" style={styles.nebulaGlow} />
+        <View pointerEvents="none" style={styles.nebulaGlowSecond} />
+        <View pointerEvents="none" style={styles.starfieldHaze} />
+        {BACKDROP_STARS.map((star, index) => <View
+          key={`backdrop-${index}`}
+          pointerEvents="none"
+          style={[styles.backdropStar, {
+            left: `${star.x * 100}%`,
+            top: `${star.y * 100}%`,
+            width: star.size,
+            height: star.size,
+          }]}
+        />)}
+        <View pointerEvents="none" style={styles.starfieldHeader}>
+          <View>
+            <Text style={styles.starfieldEyebrow}>MEMORY SKY</Text>
+            <Text style={styles.starfieldCaption}>A constellation of your moments</Text>
+          </View>
+          <View style={styles.starfieldBadge}>
+            <MaterialCommunityIcons name="star-four-points" size={11} color="#A7E9FF" />
+            <Text style={styles.starfieldCount}>{constellationEntries.length}</Text>
+          </View>
+        </View>
+        {constellationEntries.slice(1).map((entry, index) => {
+          const from = STAR_POSITIONS[index];
+          const to = STAR_POSITIONS[index + 1];
+          const x1 = from.x * starfieldSize.width;
+          const y1 = from.y * starfieldSize.height;
+          const x2 = to.x * starfieldSize.width;
+          const y2 = to.y * starfieldSize.height;
+          const length = Math.hypot(x2 - x1, y2 - y1);
+          return <View key={`link-${entry.id}`} pointerEvents="none" style={[styles.constellationLine, { left: (x1 + x2) / 2 - length / 2, top: (y1 + y2) / 2, width: length, transform: [{ rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` }] }]} />;
+        })}
+        {constellationEntries.map((entry, index) => {
+          const position = STAR_POSITIONS[index];
+          return <Pressable
+            key={entry.id}
+            accessibilityRole="button"
+            accessibilityLabel={`Select memory from ${entry.date}`}
+            accessibilityState={{ selected: constellationEntry?.id === entry.id }}
+            onPress={() => {
+              if (constellationEntry?.id === entry.id) {
+                onOpenEntry?.(entry);
+                return;
+              }
+              setConstellationPhotoUrl(null);
+              setConstellationEntry(entry);
+            }}
+            style={[styles.starNode, { left: `${position.x * 100}%`, top: `${position.y * 100}%` }, constellationEntry?.id === entry.id && styles.starNodeSelected]}
+          >
+            <MaterialCommunityIcons name="star-four-points" size={20} color="#C8F3FF" />
+          </Pressable>;
+        })}
+        {!constellationEntries.length ? <View pointerEvents="none" style={styles.starfieldEmpty}>
+          <MaterialCommunityIcons name="creation" size={25} color="#9BCFE4" />
+          <Text style={styles.starfieldEmptyText}>Published memories will appear here as stars.</Text>
+        </View> : null}
       </View>
-      <View style={styles.symbolCaption}><Text style={styles.body}>Top a symbol.</Text></View>
+      {constellationEntry ? <Card style={styles.constellationDetail}>
+        <Text style={styles.sectionTitle}>{constellationEntry.title || `${constellationEntry.date} memory`}</Text>
+        <Text style={styles.body}>{constellationEntry.date} · {constellationEntry.category}</Text>
+        <Text style={styles.body}>{constellationEntry.excerpt}</Text>
+        <Text style={styles.caption}>Connected people: {constellationEntry.people?.length
+          ? constellationEntry.people.map((handle) => people.find((person) => person.handle === handle)?.name ?? handle).join(", ")
+          : "No people tagged"}</Text>
+        {constellationPhotoLoading ? <Text style={styles.caption}>Loading photo…</Text> : null}
+        {constellationPhotoUrl && idToken ? <Image
+          source={{ uri: constellationPhotoUrl, headers: { Authorization: `Bearer ${idToken}` } }}
+          style={styles.constellationPhoto}
+          contentFit="cover"
+          cachePolicy="none"
+        /> : null}
+        {constellationPhotoError ? <Text accessibilityRole="alert" style={styles.caption}>{constellationPhotoError}</Text> : null}
+        <View style={styles.constellationActions}>
+          <Pressable disabled={constellationPhotoBusy || constellationPhotoLoading} onPress={() => void addConstellationPhoto()} style={styles.photoButton}>
+            <Text style={styles.buttonText}>{constellationPhotoBusy && !constellationPhotoRemoving ? "Uploading…" : constellationPhotoUrl ? "Replace photo" : "Add photo"}</Text>
+          </Pressable>
+          {constellationPhotoUrl ? <Pressable
+            disabled={constellationPhotoBusy || constellationPhotoLoading}
+            onPress={() => void removeSelectedConstellationPhoto()}
+            style={[styles.photoButton, styles.removePhotoButton]}
+          >
+            <Text style={styles.removePhotoButtonText}>{constellationPhotoRemoving ? "Removing…" : "Remove photo"}</Text>
+          </Pressable> : null}
+          <Pressable onPress={() => onOpenEntry?.(constellationEntry)} style={styles.photoButton}>
+            <Text style={styles.buttonText}>Open entry</Text>
+          </Pressable>
+        </View>
+      </Card> : null}
+      <View style={styles.symbolCaption}><Text style={styles.body}>Select a star to view its memory and tagged people.</Text></View>
       <Text style={styles.sectionTitle}>Emotion Symbol</Text>
-      <View style={styles.emotionCard}>{moods.map((mood) => <Pressable key={mood.label} style={styles.emotionItem}>{mood.icon ? <MaterialCommunityIcons name={mood.icon} size={23} color={ink} /> : <Saturn small />}<Text style={styles.emotionLabel}>{mood.label}</Text></Pressable>)}</View>
+      <View style={styles.emotionCard}>{moods.map((mood) => <Pressable
+        key={mood.label}
+        accessibilityRole="button"
+        accessibilityState={{ selected: selectedMood === mood.mood }}
+        onPress={() => setSelectedMood((current) => current === mood.mood ? undefined : mood.mood)}
+        style={[styles.emotionItem, selectedMood === mood.mood && styles.emotionItemSelected]}
+      >{mood.icon ? <MaterialCommunityIcons name={mood.icon} size={23} color={ink} /> : <Saturn small />}<Text style={styles.emotionLabel}>{mood.label}</Text></Pressable>)}</View>
+      {selectedMood !== undefined ? <Pressable onPress={() => setSelectedMood(undefined)} style={styles.clearMood}><Text style={styles.caption}>Clear emotion filter</Text></Pressable> : null}
+      <Text style={styles.sectionTitle}>{selectedMood === undefined ? "Published memories" : `${moods.find((mood) => mood.mood === selectedMood)?.label} memories`}</Text>
+      {moodEntries.length ? moodEntries.map((entry) => <Pressable key={entry.id} onPress={() => onOpenEntry?.(entry)} style={styles.moodEntry}>
+        <MaterialCommunityIcons name={moods.find((mood) => mood.mood === entry.mood)?.icon ?? "star-four-points"} size={18} color="#168EE8" />
+        <View style={styles.moodEntryCopy}><Text style={styles.body}>{entry.title || `${entry.date} memory`}</Text><Text style={styles.caption}>{entry.date} · {entry.category}</Text></View>
+      </Pressable>) : <Text style={styles.caption}>{selectedMood === undefined ? "Publish a memory to see it here." : "No published memories match this emotion yet."}</Text>}
       <Text style={[styles.title, styles.moodTitle]}>Mood Insight</Text>
       <Text style={styles.sectionTitle}>Monthly Mood Calendar</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.months}>{availableMonths.map((item) => <Pressable key={item} onPress={() => { setMonth(item); setSelectedDay(11); }} style={[styles.monthChip, calendarMonth === item && styles.monthChipSelected]}><Text style={styles.monthText}>{item}</Text></Pressable>)}</ScrollView>
@@ -224,11 +455,28 @@ const styles = StyleSheet.create({
   askInput: { flex: 1, paddingVertical: 10, fontFamily: "Georgia", fontSize: 13, color: ink },
   speechRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 5 },
   mic: { width: 30, height: 30, borderRadius: 16, backgroundColor: "#D79A54", alignItems: "center", justifyContent: "center" },
-  starfield: { height: 220, borderRadius: 18, borderWidth: 1, borderColor: "#28170C", backgroundColor: "#020203", overflow: "hidden", position: "relative", marginTop: 1 },
+  starfield: { height: 220, borderRadius: 18, borderWidth: 1, borderColor: "#294C68", backgroundColor: "#071522", overflow: "hidden", position: "relative", marginTop: 1 },
   starfieldWide: { height: 290 },
-  starDot: { position: "absolute", borderRadius: 4, backgroundColor: "#FFF", shadowColor: "#FFF", shadowOpacity: 0.9, shadowRadius: 7 },
-  constellationLine: { position: "absolute", top: "50%", left: "15%", width: "69%", borderTopWidth: 1.5, borderColor: "#04D8F4", borderStyle: "dashed", transform: [{ rotate: "20deg" }] },
-  planet: { position: "absolute", left: "14%", top: "18%" },
+  nebulaGlow: { position: "absolute", width: "62%", height: 170, top: -98, right: "-8%", borderRadius: 120, backgroundColor: "rgba(49, 133, 188, 0.25)" },
+  nebulaGlowSecond: { position: "absolute", width: "52%", height: 135, bottom: -96, left: "7%", borderRadius: 100, backgroundColor: "rgba(111, 80, 155, 0.2)" },
+  starfieldHaze: { position: "absolute", width: "72%", height: 1, top: "58%", left: "14%", backgroundColor: "rgba(112, 193, 223, 0.18)" },
+  backdropStar: { position: "absolute", borderRadius: 5, backgroundColor: "#C5EFFF", opacity: 0.72 },
+  starfieldHeader: { position: "absolute", top: 11, left: 15, right: 15, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  starfieldEyebrow: { color: "#D5F2FF", fontFamily: "EternitaDisplayBold", fontSize: 9, letterSpacing: 1.7 },
+  starfieldCaption: { color: "#8FB7CB", fontFamily: "Georgia", fontSize: 9, marginTop: 2 },
+  starfieldBadge: { minWidth: 36, height: 26, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 8, borderRadius: 14, borderWidth: 1, borderColor: "rgba(159, 220, 244, 0.42)", backgroundColor: "rgba(19, 51, 72, 0.78)" },
+  starfieldCount: { color: "#D5F2FF", fontFamily: "Georgia", fontSize: 10, fontWeight: "700" },
+  constellationLine: { position: "absolute", height: 0, borderTopWidth: 1, borderColor: "rgba(96, 216, 245, 0.8)", borderStyle: "dashed" },
+  starNode: { position: "absolute", width: 36, height: 36, marginLeft: -18, marginTop: -18, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "#173B56", borderWidth: 1, borderColor: "#8BE2FF", shadowColor: "#59C8F4", shadowOpacity: 0.55, shadowRadius: 9, elevation: 5 },
+  starNodeSelected: { backgroundColor: "#3176A0", borderColor: "#FFF", shadowOpacity: 0.9, shadowRadius: 13 },
+  starfieldEmpty: { position: "absolute", alignSelf: "center", top: "44%", alignItems: "center", gap: 6, paddingHorizontal: 12 },
+  starfieldEmptyText: { color: "#D4ECF7", fontFamily: "Georgia", fontSize: 12, textAlign: "center" },
+  constellationDetail: { backgroundColor: "#C58A50" },
+  constellationPhoto: { width: "100%", height: 180, borderRadius: 8, backgroundColor: "#21170E" },
+  constellationActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  photoButton: { minHeight: 32, justifyContent: "center", paddingHorizontal: 12, borderWidth: 1, borderColor: edge, borderRadius: 16, backgroundColor: orange },
+  removePhotoButton: { backgroundColor: "#EBD0B1", borderColor: "#9B442C" },
+  removePhotoButtonText: { color: "#7A281B", fontFamily: "EternitaDisplayBold", fontSize: 13 },
   saturn: { width: 34, height: 29, alignItems: "center", justifyContent: "center" },
   saturnRing: { position: "absolute", width: 34, height: 13, borderRadius: 12, borderWidth: 2, borderColor: "#CAD1DC", transform: [{ rotate: "-16deg" }] },
   saturnBody: { width: 18, height: 18, borderRadius: 10, backgroundColor: "#D6DCE5", borderWidth: 1, borderColor: "#69727F" },
@@ -240,7 +488,11 @@ const styles = StyleSheet.create({
   symbolCaption: { minHeight: 35, justifyContent: "center", paddingHorizontal: 14, borderWidth: 1, borderColor: edge, borderRadius: 10, backgroundColor: card },
   emotionCard: { minHeight: 68, flexDirection: "row", justifyContent: "space-around", alignItems: "center", borderWidth: 1, borderColor: edge, borderRadius: 10, backgroundColor: card, paddingVertical: 7 },
   emotionItem: { alignItems: "center", gap: 3, minWidth: 60 },
+  emotionItemSelected: { backgroundColor: "#FFBE77", borderRadius: 9, paddingHorizontal: 7, paddingVertical: 4 },
   emotionLabel: { color: ink, fontFamily: "Georgia", fontSize: 10 },
+  clearMood: { alignSelf: "flex-end", paddingHorizontal: 4, paddingVertical: 3 },
+  moodEntry: { flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: edge, backgroundColor: "#E7A55B" },
+  moodEntryCopy: { flex: 1, gap: 2 },
   moodTitle: { marginTop: 1, fontSize: 29, lineHeight: 34 },
   months: { gap: 9, paddingRight: 8 },
   monthChip: { minWidth: 70, height: 22, alignItems: "center", justifyContent: "center", paddingHorizontal: 10, borderRadius: 14, borderWidth: 1, borderColor: edge, backgroundColor: "#EAA259" },
