@@ -180,6 +180,7 @@ export function OwnerHomeScreen({
   const [entryDate, setEntryDate] = useState(() => getLocalDate());
   const [entryText, setEntryText] = useState("");
   const [entryTags, setEntryTags] = useState("");
+  const [entryPeople, setEntryPeople] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [isRecordingAudio, setIsRecordingAudio] = useState(false);
   const [isTranscribingAudio, setIsTranscribingAudio] = useState(false);
@@ -338,6 +339,7 @@ export function OwnerHomeScreen({
       mood: feeling.mood,
       ...(writingModeTouched.current ? { writingMode: mode.value } : {}),
       tags: normalizeEntryTags(entryTags),
+      people: normalizeEntryPeople(entryPeople),
       isDraft: true,
     };
 
@@ -361,6 +363,7 @@ export function OwnerHomeScreen({
         entryDate: input.entryDate,
         mood,
         tags: input.tags,
+        people: input.people,
         writingMode: mode.value,
       };
 
@@ -376,6 +379,7 @@ export function OwnerHomeScreen({
           suggestedText: result.suggestedText,
           writingMode: mode.value,
           tags: input.tags,
+          people: input.people,
           mood,
           aiTone: mood <= 2 ? "moon" : "sparkle",
         };
@@ -390,6 +394,7 @@ export function OwnerHomeScreen({
         setSelectedMode(previousWritingMode.current);
         setEntryText("");
         setEntryTags("");
+        setEntryPeople("");
         setEntryDate(getLocalDate());
         setSelectedCategory("All");
         setActiveTab("Diary");
@@ -417,12 +422,14 @@ export function OwnerHomeScreen({
         writingMode: mode.value,
         aiTone: selectedFeeling === "Peace" ? "moon" : "sparkle",
         tags: normalizeEntryTags(entryTags),
+        people: normalizeEntryPeople(entryPeople),
         isDraft: true,
         mood: FEELINGS.find((feeling) => feeling.label === selectedFeeling)?.mood,
       };
       setEntries((currentEntries) => [...currentEntries, localEntry]);
       setEntryText("");
       setEntryTags("");
+      setEntryPeople("");
       setEntryDate(getLocalDate());
       setSelectedCategory("All");
       setActiveTab("Diary");
@@ -438,6 +445,7 @@ export function OwnerHomeScreen({
       setEntries((currentEntries) => [...currentEntries, savedEntry]);
       setEntryText("");
       setEntryTags("");
+      setEntryPeople("");
       setEntryDate(getLocalDate());
       setSelectedCategory("All");
       setActiveTab("Diary");
@@ -468,6 +476,7 @@ export function OwnerHomeScreen({
     setEditingMood(selectedEntry.mood);
     setEntryText(selectedEntry.originalText ?? selectedEntry.excerpt);
     setEntryTags(selectedEntry.tags?.join(", ") ?? "");
+    setEntryPeople(selectedEntry.people?.join(", ") ?? "");
     setEntryDate(selectedEntry.date);
     const journal = JOURNALS.find((item) => item === selectedEntry.category);
     if (journal) setSelectedJournal(journal);
@@ -489,6 +498,7 @@ export function OwnerHomeScreen({
     setSelectedMode(previousWritingMode.current);
     setEntryText("");
     setEntryTags("");
+    setEntryPeople("");
     setEntryDate(getLocalDate());
     setErrorMessage("");
     setStatusMessage("Draft editing canceled; the saved draft is unchanged.");
@@ -949,6 +959,22 @@ tab === "Write" ? (
                   placeholderTextColor={COLORS.inkMuted}
                   maxLength={300}
                   accessibilityLabel="Entry tags"
+                  style={styles.dateInput}
+                  autoCapitalize="none"
+                />
+              </View>
+
+              <View style={styles.formSection}>
+                <Text style={[styles.formLabel, isDesktop && styles.desktopFormLabel]}>
+                  PEOPLE
+                </Text>
+                <TextInput
+                  value={entryPeople}
+                  onChangeText={setEntryPeople}
+                  placeholder="Add person handles, separated by commas"
+                  placeholderTextColor={COLORS.inkMuted}
+                  maxLength={300}
+                  accessibilityLabel="People mentioned in this entry"
                   style={styles.dateInput}
                   autoCapitalize="none"
                 />
@@ -1516,6 +1542,23 @@ function normalizeEntryTags(value: string): string[] {
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "_")
           .replace(/^_+|_+$/g, "")
+          .slice(0, 31)
+      )
+      .filter(Boolean)
+  )];
+}
+
+function normalizeEntryPeople(value: string): string[] {
+  return [...new Set(
+    value
+      .split(",")
+      .map((person) =>
+        person
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "")
+          .replace(/^[^a-z]/, "")
           .slice(0, 31)
       )
       .filter(Boolean)

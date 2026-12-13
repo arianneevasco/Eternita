@@ -108,6 +108,29 @@ export function listEntries(
   }).then((result) => Array.isArray(result) ? result : result.entries);
 }
 
+export interface ConstellationEntry {
+  entryId: string;
+  title: string | null;
+  entryDate: string | null;
+  entryTime: string | null;
+  journal: string | null;
+  mood: number | null;
+  people: string[];
+  tags: string[];
+}
+
+export function listConstellationEntries(
+  idToken: string,
+  personHandle: string,
+  ownerUid?: string,
+): Promise<ConstellationEntry[]> {
+  const query = ownerUid ? `?ownerUid=${encodeURIComponent(ownerUid)}` : "";
+  return apiRequest<ConstellationEntry[]>(
+    `/entries/constellation/${encodeURIComponent(personHandle)}${query}`,
+    { idToken },
+  );
+}
+
 export function getConstellationPhoto(idToken: string, entryId: string) {
   const path = `/entries/${encodeURIComponent(entryId)}/constellation-photo`;
   return apiRequest<{ entryId: string; hasPhoto: boolean }>(path, { idToken })

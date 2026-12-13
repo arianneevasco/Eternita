@@ -7,6 +7,7 @@ import { askBackend, getMoodCalendar, getOnThisDay, type AskResult, type MoodDay
 import {
   checkOwnerEntryChain,
   getConstellationPhoto,
+  listConstellationEntries,
   removeConstellationPhoto,
   uploadConstellationPhoto,
 } from "../../features/diary/api";
@@ -81,6 +82,9 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
   const [constellationPhotoBusy, setConstellationPhotoBusy] = useState(false);
   const [constellationPhotoRemoving, setConstellationPhotoRemoving] = useState(false);
   const [constellationPhotoError, setConstellationPhotoError] = useState("");
+  const [selectedPersonHandle, setSelectedPersonHandle] = useState("");
+  const [groupedConstellationEntries, setGroupedConstellationEntries] = useState<DiaryEntryItem[]>([]);
+  const [constellationLoading, setConstellationLoading] = useState(false);
   const [starfieldSize, setStarfieldSize] = useState({ width: 0, height: 0 });
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultMessage, setVaultMessage] = useState("");
@@ -94,8 +98,10 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
   const calendarMonth = availableMonths.includes(month) ? month : availableMonths[0] ?? month;
   const chainEntries = useMemo(() => entries.filter((entry) => !entry.isDraft).sort((a, b) => (a.sequence ?? Number.MAX_SAFE_INTEGER) - (b.sequence ?? Number.MAX_SAFE_INTEGER)), [entries]);
   const constellationEntries = useMemo(
-    () => entries.filter((entry) => !entry.isDraft).slice(0, STAR_POSITIONS.length),
-    [entries],
+    () => selectedPersonHandle
+      ? groupedConstellationEntries
+      : entries.filter((entry) => !entry.isDraft).slice(0, STAR_POSITIONS.length),
+    [entries, groupedConstellationEntries, selectedPersonHandle],
   );
   const moodEntries = useMemo(
     () => entries.filter((entry) => !entry.isDraft && (selectedMood === undefined || entry.mood === selectedMood)),
@@ -127,13 +133,54 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
     let current = true;
     void listPeople(idToken)
       .then((result) => {
-        if (current) setPeople(result.people);
+        if (current) {
+          setPeople(result.people);
+          if (!selectedPersonHandle && result.people[0]?.handle) {
+            setSelectedPersonHandle(result.people[0].handle);
+          }
+        }
       })
       .catch((error: unknown) => {
         if (current) setCalendarError(error instanceof Error ? error.message : "Could not load trusted people.");
       });
     return () => { current = false; };
-  }, [idToken, screen]);
+  }, [idToken, screen, selectedPersonHandle]);
+
+  useEffect(() => {
+    if (!idToken || screen !== "Star" || !selectedPersonHandle) return;
+    let current = true;
+    void Promise.resolve().then(() => {
+      if (!current) return;
+      setConstellationLoading(true);
+      return listConstellationEntries(idToken, selectedPersonHandle)
+        .then((result) => {
+          if (!current) return;
+          setGroupedConstellationEntries(result.map((entry) => ({
+            id: entry.entryId,
+            title: entry.title ?? undefined,
+            date: entry.entryDate ?? "",
+            time: entry.entryTime ?? undefined,
+            category: entry.journal ?? "Personal",
+            source: "TEXT",
+            excerpt: entry.title ?? `${entry.entryDate ?? "A"} memory`,
+            aiTone: (entry.mood ?? 3) <= 2 ? "moon" : "sparkle",
+            tags: entry.tags,
+            people: entry.people,
+            starred: false,
+            isDraft: false,
+            mood: entry.mood ?? undefined,
+          })));
+          setCalendarError("");
+        })
+        .catch((error: unknown) => {
+          if (current) setCalendarError(error instanceof Error ? error.message : "Could not load this constellation.");
+        })
+        .finally(() => {
+          if (current) setConstellationLoading(false);
+        });
+    });
+    return () => { current = false; };
+  }, [idToken, screen, selectedPersonHandle]);
 
   useEffect(() => {
     if (!idToken || !constellationEntry || screen !== "Star") return;
@@ -286,6 +333,24 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
   if (screen === "Star") {
     return <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.title}>Constellation</Text>
+      {people.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.personPicker}>
+        {people.map((person) => <Pressable
+          key={person.uid}
+          accessibilityRole="button"
+          accessibilityState={{ selected: selectedPersonHandle === person.handle }}
+          onPress={() => {
+            setSelectedPersonHandle(person.handle);
+            setConstellationEntry(undefined);
+            setConstellationPhotoUrl(null);
+          }}
+          style={[styles.personChip, selectedPersonHandle === person.handle && styles.personChipSelected]}
+        >
+          <Text style={[styles.personChipText, selectedPersonHandle === person.handle && styles.personChipTextSelected]}>
+            {person.name || person.handle}
+          </Text>
+        </Pressable>)}
+      </ScrollView> : null}
+      {constellationLoading ? <Text style={styles.caption}>Loading this person&apos;s constellation…</Text> : null}
       <View
         onLayout={(event) => setStarfieldSize({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
         style={[styles.starfield, width >= 760 && styles.starfieldWide]}
@@ -457,6 +522,11 @@ const styles = StyleSheet.create({
   askInput: { flex: 1, paddingVertical: 10, fontFamily: "Georgia", fontSize: 13, color: ink },
   speechRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 5 },
   mic: { width: 30, height: 30, borderRadius: 16, backgroundColor: "#D79A54", alignItems: "center", justifyContent: "center" },
+  personPicker: { flexDirection: "row", gap: 8, paddingVertical: 2 },
+  personChip: { borderWidth: 1, borderColor: "#684016", borderRadius: 18, backgroundColor: "#DDA465", paddingHorizontal: 12, paddingVertical: 7 },
+  personChipSelected: { backgroundColor: "#74502B", borderColor: "#D9B58B" },
+  personChipText: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 12 },
+  personChipTextSelected: { color: "#FFF7EA" },
   starfield: { height: 220, borderRadius: 18, borderWidth: 1, borderColor: "#294C68", backgroundColor: "#071522", overflow: "hidden", position: "relative", marginTop: 1 },
   starfieldWide: { height: 290 },
   nebulaGlow: { position: "absolute", width: "62%", height: 170, top: -98, right: "-8%", borderRadius: 120, backgroundColor: "rgba(49, 133, 188, 0.25)" },
