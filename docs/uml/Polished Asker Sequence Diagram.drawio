@@ -1,0 +1,1014 @@
+<mxfile host="Electron" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/26.2.2 Chrome/134.0.6998.178 Electron/35.1.2 Safari/537.36" version="26.2.2">
+  <diagram name="Page-1" id="UwLKrDpAWNsEGogxmJJF">
+    <mxGraphModel dx="11290" dy="7360" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-1" value="Owner" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};participant=umlActor;verticalAlign=bottom;labelPosition=center;verticalLabelPosition=top;align=center;size=65;" vertex="1" parent="1">
+          <mxGeometry x="20" y="20" width="35" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-2" value="Asker" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};participant=umlActor;verticalAlign=bottom;labelPosition=center;verticalLabelPosition=top;align=center;size=65;" vertex="1" parent="1">
+          <mxGeometry x="667" y="20" width="35" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-3" value="Expo App" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="1012" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-4" value="Firebase Authentication" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="1212" y="20" width="187" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-5" value="NestJS API" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="1449" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-6" value="AuthGuard" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="1659" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-7" value="PeopleController" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="1887" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-8" value="AiController" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="2087" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-9" value="AiToolsService" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="2452" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-10" value="LegacyService" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="2934" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-11" value="PolicyEvaluationService" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="3134" y="20" width="183" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-12" value="Firestore" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="3478" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-13" value="GeminiService" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="3678" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-14" value="Gemini API" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="4160" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-15" value="AiUseLogService" style="shape=umlLifeline;perimeter=lifelinePerimeter;whiteSpace=wrap;container=1;dropTarget=0;collapsible=0;recursiveResize=0;outlineConnect=0;portConstraint=eastwest;newEdgeStyle={&quot;edgeStyle&quot;:&quot;elbowEdgeStyle&quot;,&quot;elbow&quot;:&quot;vertical&quot;,&quot;curved&quot;:0,&quot;rounded&quot;:0};size=65;" vertex="1" parent="1">
+          <mxGeometry x="4360" y="20" width="150" height="4739" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-16" value="loop" style="shape=umlFrame;dashed=1;pointerEvents=0;dropTarget=0;strokeColor=#B3B3B3;height=20;width=40" vertex="1" parent="1">
+          <mxGeometry x="2516" y="3763" width="1731" height="371" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-17" value="[Gemini requests entry search/access]" style="text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-16">
+          <mxGeometry x="40" width="1691" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-18" value="alt" style="shape=umlFrame;dashed=1;pointerEvents=0;dropTarget=0;strokeColor=#B3B3B3;height=20;width=30" vertex="1" parent="1">
+          <mxGeometry x="731" y="2967" width="3716" height="1639" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-19" value="[No entries are permitted]" style="text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-18">
+          <mxGeometry x="30" width="3686" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-20" value="[At least one entry is permitted]" style="shape=line;dashed=1;whiteSpace=wrap;verticalAlign=top;labelPosition=center;verticalLabelPosition=middle;align=center;strokeColor=#B3B3B3;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-18">
+          <mxGeometry y="322" width="3716" height="3" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-21" value="alt" style="shape=umlFrame;dashed=1;pointerEvents=0;dropTarget=0;strokeColor=#B3B3B3;height=20;width=30" vertex="1" parent="1">
+          <mxGeometry x="721" y="1979" width="3736" height="2637" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-22" value="[Grant is not active]" style="text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-21">
+          <mxGeometry x="30" width="3706" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-23" value="[Grant is released]" style="shape=line;dashed=1;whiteSpace=wrap;verticalAlign=top;labelPosition=center;verticalLabelPosition=middle;align=center;strokeColor=#B3B3B3;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-21">
+          <mxGeometry y="376" width="3736" height="3" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-24" value="Invite a trusted person" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-1" target="srnOsJjTnzhjnzoNz9Qv-3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="599" y="129" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-25" value="1" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-24">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-503.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-26" value="POST /invites + owner Bearer token" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-3" target="srnOsJjTnzhjnzoNz9Qv-5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1314" y="183" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-27" value="2" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-26">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-226" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-28" value="Authenticate owner" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-5" target="srnOsJjTnzhjnzoNz9Qv-6">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1637" y="237" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-29" value="3" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-28">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-112.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-30" value="verifyIdToken" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-6" target="srnOsJjTnzhjnzoNz9Qv-4">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1531" y="291" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-31" value="4" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-30">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="207.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-32" value="Owner UID" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-4" target="srnOsJjTnzhjnzoNz9Qv-6">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1528" y="345" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-33" value="5" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-32">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-221.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-34" value="Authenticated request" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-6" target="srnOsJjTnzhjnzoNz9Qv-7">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1856" y="399" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-35" value="6" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-34">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-121.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-36" value="Create pending invite and inviteCreated activity" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-7" target="srnOsJjTnzhjnzoNz9Qv-12">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2766" y="453" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-37" value="7" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-36">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-803.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-38" value="Invite stored" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-12" target="srnOsJjTnzhjnzoNz9Qv-7">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2769" y="507" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-39" value="8" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-38">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="789.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-40" value="201 {inviteId, code, handle, expiresAt}" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-7" target="srnOsJjTnzhjnzoNz9Qv-3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1536" y="561" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-41" value="9" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-40">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="431" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-42" value="Share invitation code" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-3" target="srnOsJjTnzhjnzoNz9Qv-1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="602" y="615" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-43" value="10" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-42">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="489.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-44" value="Sign in or create Firebase account" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-2" target="srnOsJjTnzhjnzoNz9Qv-3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="923" y="669" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-45" value="11" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-44">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-180" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-46" value="Authenticate Asker" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-3" target="srnOsJjTnzhjnzoNz9Qv-4">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1204" y="723" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-47" value="12" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-46">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-116.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-48" value="Firebase ID token" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-4" target="srnOsJjTnzhjnzoNz9Qv-3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1207" y="777" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-49" value="13" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-48">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="102.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-50" value="Enter invitation code and name" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-2" target="srnOsJjTnzhjnzoNz9Qv-3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="923" y="831" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-51" value="14" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-50">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-180" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-52" value="POST /auth/join + code + Bearer ID token" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-3" target="srnOsJjTnzhjnzoNz9Qv-5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1314" y="885" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-53" value="15" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-52">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-226" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-54" value="Authenticate Asker" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-5" target="srnOsJjTnzhjnzoNz9Qv-6">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1637" y="939" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-55" value="16" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-54">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-112.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-56" value="verifyIdToken" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-6" target="srnOsJjTnzhjnzoNz9Qv-4">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1531" y="993" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-57" value="17" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-56">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="207.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-58" value="Asker UID" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-4" target="srnOsJjTnzhjnzoNz9Qv-6">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1528" y="1047" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-59" value="18" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-58">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-221.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-60" value="Authenticated request" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-6" target="srnOsJjTnzhjnzoNz9Qv-7">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1856" y="1101" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-61" value="19" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-60">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-121.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-62" value="Transaction: validate invite/owner&amp;ﬂ°°59¶ß create recipient profile&amp;ﬂ°°59¶ß mark invite used&amp;ﬂ°°59¶ß create preauthorized legacy request and activity" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-7" target="srnOsJjTnzhjnzoNz9Qv-12">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2766" y="1155" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-63" value="20" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-62">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-803.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-64" value="Commit" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-12" target="srnOsJjTnzhjnzoNz9Qv-7">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2769" y="1209" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-65" value="21" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-64">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="789.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-66" value="201 {uid, role, ownerUid, name, handle}" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-7" target="srnOsJjTnzhjnzoNz9Qv-3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1536" y="1263" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-67" value="22" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-66">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="431" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-68" value="Join confirmation" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-3" target="srnOsJjTnzhjnzoNz9Qv-2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="926" y="1317" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-69" value="23" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-68">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="166" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-70" value="Ask a question about the owner&#39;s diary" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-2" target="srnOsJjTnzhjnzoNz9Qv-3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="923" y="1419" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-71" value="24" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-70">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-180" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-72" value="POST /ai/ask {ownerUid, question} + Bearer ID token" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-3" target="srnOsJjTnzhjnzoNz9Qv-5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1314" y="1473" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-73" value="25" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-72">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-226" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-74" value="Authenticate Asker" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-5" target="srnOsJjTnzhjnzoNz9Qv-6">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1637" y="1527" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-75" value="26" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-74">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-112.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-76" value="verifyIdToken" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-6" target="srnOsJjTnzhjnzoNz9Qv-4">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1531" y="1581" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-77" value="27" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-76">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="207.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-78" value="Asker UID" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-4" target="srnOsJjTnzhjnzoNz9Qv-6">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1528" y="1635" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-79" value="28" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-78">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-221.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-80" value="Authenticated request" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-6" target="srnOsJjTnzhjnzoNz9Qv-8">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1956" y="1689" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-81" value="29" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-80">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-221.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-82" value="Read owner profile&amp;ﬂ°°59¶ß verify owner role and diary chain" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-12">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2866" y="1743" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-83" value="30" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-82">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-703.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-84" value="Owner profile and valid chain state" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-12" target="srnOsJjTnzhjnzoNz9Qv-8">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2869" y="1797" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-85" value="31" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-84">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="689.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-86" value="Check requester grant state" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-10">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2594" y="1851" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-87" value="32" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-86">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-431" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-88" value="Read legacy-request state&amp;ﬂ°°59¶ß owner state if status is active" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-10" target="srnOsJjTnzhjnzoNz9Qv-12">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3289" y="1905" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-89" value="33" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-88">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-279.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-90" value="Released/active grant" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-12" target="srnOsJjTnzhjnzoNz9Qv-10">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3292" y="1959" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-91" value="34" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-90">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="265.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-92" value="Grant inactive" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-10" target="srnOsJjTnzhjnzoNz9Qv-8">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2597" y="2060" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-93" value="35" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-92">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="417" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-94" value="Write denied AI-use log (best effort)" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-15">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3307" y="2114" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-95" value="36" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-94">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-1144.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-96" value="Store denied outcome" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-15" target="srnOsJjTnzhjnzoNz9Qv-12">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="4006" y="2168" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-97" value="37" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-96">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="434.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-98" value="Neutral denial, status denied, no citations" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1854" y="2222" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-99" value="38" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-98">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="312.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-100" value="201 response with denied status" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-5" target="srnOsJjTnzhjnzoNz9Qv-3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1317" y="2276" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-101" value="39" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-100">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="212" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-102" value="Display neutral refusal" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-3" target="srnOsJjTnzhjnzoNz9Qv-2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="926" y="2330" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-103" value="40" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-102">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="166" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-104" value="Released grant" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-10" target="srnOsJjTnzhjnzoNz9Qv-8">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2597" y="2431" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-105" value="41" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-104">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="417" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-106" value="Search policy-permitted published entries" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-9">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2353" y="2485" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-107" value="42" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-106">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-190" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-108" value="Read visible, published entry candidates" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-9" target="srnOsJjTnzhjnzoNz9Qv-12">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3048" y="2539" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-109" value="43" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-108">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-520.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-110" value="Candidate entries" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-12" target="srnOsJjTnzhjnzoNz9Qv-9">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3051" y="2593" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-111" value="44" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-110">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="506.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-112" value="Evaluate entry access for Asker" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-9" target="srnOsJjTnzhjnzoNz9Qv-11">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2884" y="2647" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-113" value="45" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-112">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-356.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-114" value="Read active or released frozen policy" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-11" target="srnOsJjTnzhjnzoNz9Qv-12">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3398" y="2701" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-115" value="46" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-114">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-171.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-116" value="Policy text and compiled facts" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-12" target="srnOsJjTnzhjnzoNz9Qv-11">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3401" y="2755" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-117" value="47" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-116">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="157.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-118" value="Evaluate allowed access level per entry" style="curved=1;endArrow=block;rounded=0;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-11" target="srnOsJjTnzhjnzoNz9Qv-11">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3276" y="2809" />
+              <mxPoint x="3276" y="2839" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-119" value="48" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-118">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-57" y="-22" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-120" value="Access decisions" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-11" target="srnOsJjTnzhjnzoNz9Qv-9">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2887" y="2893" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-121" value="49" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-120">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="342.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-122" value="Permitted entry projections only" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-9" target="srnOsJjTnzhjnzoNz9Qv-8">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2356" y="2947" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-123" value="50" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-122">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="176" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-124" value="Write denied AI-use log (best effort)" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-15">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3307" y="3048" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-125" value="51" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-124">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-1144.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-126" value="Store denied outcome" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-15" target="srnOsJjTnzhjnzoNz9Qv-12">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="4006" y="3102" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-127" value="52" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-126">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="434.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-128" value="Neutral denial, status denied, no citations" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1854" y="3156" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-129" value="53" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-128">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="312.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-130" value="201 response with denied status" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-5" target="srnOsJjTnzhjnzoNz9Qv-3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1317" y="3210" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-131" value="54" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-130">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="212" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-132" value="Display neutral refusal" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-3" target="srnOsJjTnzhjnzoNz9Qv-2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="926" y="3264" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-133" value="55" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-132">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="166" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-134" value="Get policy text for grounded answer" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-9">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2353" y="3365" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-135" value="56" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-134">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-190" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-136" value="Read active or released frozen policy text" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-9" target="srnOsJjTnzhjnzoNz9Qv-11">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2884" y="3419" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-137" value="57" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-136">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-356.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-138" value="Load current policy" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-11" target="srnOsJjTnzhjnzoNz9Qv-12">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3398" y="3473" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-139" value="58" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-138">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-171.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-140" value="Policy text" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-12" target="srnOsJjTnzhjnzoNz9Qv-11">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3401" y="3527" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-141" value="59" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-140">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="157.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-142" value="Policy text" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-11" target="srnOsJjTnzhjnzoNz9Qv-9">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2887" y="3581" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-143" value="60" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-142">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="342.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-144" value="Policy text" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-9" target="srnOsJjTnzhjnzoNz9Qv-8">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2356" y="3635" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-145" value="61" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-144">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="176" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-146" value="Question, policy instructions, and authorized entry tools" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-13">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2966" y="3689" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-147" value="62" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-146">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-803.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-148" value="Generate grounded answer with tool declarations" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-13" target="srnOsJjTnzhjnzoNz9Qv-14">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="4003" y="3743" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-149" value="63" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-148">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-248.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-150" value="Tool call" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-14" target="srnOsJjTnzhjnzoNz9Qv-13">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="4006" y="3844" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-151" value="64" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-150">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="234.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-152" value="search_entries / check_access / get_entry" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-13" target="srnOsJjTnzhjnzoNz9Qv-9">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3151" y="3898" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-153" value="65" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-152">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="606.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-154" value="Re-check access and release conditions" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-9" target="srnOsJjTnzhjnzoNz9Qv-11">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2884" y="3952" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-155" value="66" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-154">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-356.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-156" value="Allow or deny" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-11" target="srnOsJjTnzhjnzoNz9Qv-9">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2887" y="4006" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-157" value="67" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-156">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="342.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-158" value="Permitted projection or denied result" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-9" target="srnOsJjTnzhjnzoNz9Qv-13">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3148" y="4060" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-159" value="68" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-158">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-620.75" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-160" value="Tool result" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-13" target="srnOsJjTnzhjnzoNz9Qv-14">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="4003" y="4114" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-161" value="69" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-160">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-248.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-162" value="Grounded answer" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-14" target="srnOsJjTnzhjnzoNz9Qv-13">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="4006" y="4178" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-163" value="70" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-162">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="234.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-164" value="Answer and selected permitted entries" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-13" target="srnOsJjTnzhjnzoNz9Qv-8">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2969" y="4232" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-165" value="71" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-164">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="789.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-166" value="Validate and attach citations" style="curved=1;endArrow=block;rounded=0;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-8">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2213" y="4286" />
+              <mxPoint x="2213" y="4316" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-167" value="72" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-166">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-57" y="-22" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-168" value="Write success AI-use log (best effort)" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-15">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3307" y="4370" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-169" value="73" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-168">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="-1144.25" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-170" value="Store log under authenticated user&#39;s aiUseLogs" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-15" target="srnOsJjTnzhjnzoNz9Qv-12">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="4006" y="4424" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-171" value="74" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-170">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="434.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-172" value="Answer, status, citations, selected entry IDs" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-8" target="srnOsJjTnzhjnzoNz9Qv-5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1854" y="4478" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-173" value="75" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-172">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="312.5" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-174" value="201 response" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-5" target="srnOsJjTnzhjnzoNz9Qv-3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1317" y="4532" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-175" value="76" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-174">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="212" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-176" value="Display answer and citations" style="verticalAlign=bottom;edgeStyle=elbowEdgeStyle;elbow=vertical;curved=0;rounded=0;dashed=1;dashPattern=2 3;endArrow=block;" edge="1" parent="1" source="srnOsJjTnzhjnzoNz9Qv-3" target="srnOsJjTnzhjnzoNz9Qv-2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="926" y="4586" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-177" value="77" style="ellipse;aspect=fixed;fillColor=#000000;align=center;fontColor=#FFFFFF;" vertex="1" parent="srnOsJjTnzhjnzoNz9Qv-176">
+          <mxGeometry width="14" height="14" relative="1" as="geometry">
+            <mxPoint x="166" y="-7" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-178" value="An invitation creates a preauthorized but dormant grant. Cross-user access requires a released grant&amp;ﬂ°°59¶ß the AI request below assumes that release has occurred." style="fillColor=#ffff88;strokeColor=#9E916F;" vertex="1" parent="1">
+          <mxGeometry x="70" y="1337" width="697" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-179" value="Entry content is sent to Gemini only through policy-checked tools. In ai-tools.test.ts, a denied entry returned only {accessLevel: denied} and its text was not in the Gemini requests. Default AI provider is Gemini; Groq (openai/gpt-oss-20b) is an optional switch for asker Q&A only (AI_PROVIDER=groq)." style="fillColor=#ffff88;strokeColor=#9E916F;" vertex="1" parent="1">
+          <mxGeometry x="2502" y="4626" width="1759" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="srnOsJjTnzhjnzoNz9Qv-180" value="&lt;b&gt;&lt;font style=&quot;font-size: 33px;&quot;&gt;ASKER-SEQUENCE DIAGRAM&lt;/font&gt;&lt;/b&gt;" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;" vertex="1" parent="1">
+          <mxGeometry x="2100" y="-195" width="500" height="50" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
