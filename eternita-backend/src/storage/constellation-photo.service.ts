@@ -37,11 +37,11 @@ export class ConstellationPhotoService {
   ) {}
 
   async upload(ownerUid: string, entryId: string, file: ConstellationPhotoFile) {
-    if (!file?.buffer?.length) throw new BadRequestException("Choose a photo to upload.");
-    if (file.buffer.length > MAX_CONSTELLATION_PHOTO_BYTES) throw new BadRequestException("The uploaded file is too large.");
+    if (!file?.buffer?.length) throw new BadRequestException(CLIENT_MESSAGES.CONSTELLATION_PHOTO_REQUIRED);
+    if (file.buffer.length > MAX_CONSTELLATION_PHOTO_BYTES) throw new BadRequestException(CLIENT_MESSAGES.CONSTELLATION_PHOTO_TOO_LARGE);
     const detectedMimeType = detectImageMimeType(file.buffer);
     if (!detectedMimeType || detectedMimeType !== file.mimetype) {
-      throw new BadRequestException("Upload a valid JPEG, PNG, or WebP image.");
+      throw new BadRequestException(CLIENT_MESSAGES.INVALID_CONSTELLATION_PHOTO);
     }
 
     await this.assertPublishedEntry(ownerUid, entryId);
@@ -67,12 +67,12 @@ export class ConstellationPhotoService {
   async getImage(ownerUid: string, entryId: string) {
     await this.assertPublishedEntry(ownerUid, entryId);
     const photo = await this.photoReference(ownerUid, entryId).get();
-    if (!photo.exists) throw new NotFoundException("Constellation photo not found.");
+    if (!photo.exists) throw new NotFoundException(CLIENT_MESSAGES.CONSTELLATION_PHOTO_NOT_FOUND);
     const data = photo.data();
     this.assertCloudinaryPhoto(data, ownerUid, entryId);
     const contentType = data?.contentType;
     if (typeof contentType !== "string" || !SUPPORTED_IMAGE_TYPES.has(contentType)) {
-      throw new NotFoundException("Constellation photo not found.");
+      throw new NotFoundException(CLIENT_MESSAGES.CONSTELLATION_PHOTO_NOT_FOUND);
     }
     return {
       buffer: await this.storage.download(this.publicId(ownerUid, entryId)),
@@ -107,7 +107,7 @@ export class ConstellationPhotoService {
   private async assertPublishedEntry(ownerUid: string, entryId: string) {
     const entry = await this.db.collection("users").doc(ownerUid).collection("entries").doc(entryId).get();
     if (!entry.exists || entry.data()?.isDraft === true || entry.data()?.isHidden === true) {
-      throw new NotFoundException("Entry not found.");
+      throw new NotFoundException(CLIENT_MESSAGES.ENTRY_NOT_FOUND);
     }
   }
 

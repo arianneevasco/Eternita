@@ -46,7 +46,7 @@ jest.setTimeout(30_000);
       .overrideProvider(LegacyService)
       .useFactory({ factory: () => new LegacyService(getDb()) })
       .overrideProvider(GeminiService)
-      .useValue({ answerQuestion: async () => ({ answer: "test", modelName: "test-model" }) })
+      .useValue({ getQuestionModelName: () => "test-model", answerQuestion: async () => ({ answer: "test", modelName: "test-model" }) })
       .compile();
 
     app = moduleRef.createNestApplication();

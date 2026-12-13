@@ -71,17 +71,24 @@ jest.setTimeout(30_000);
   }
 
   async function seedLegacyGrant(ownerUid: string, requesterUid: string, status: string) {
-    const request = getDb().collection("users").doc(ownerUid).collection("legacyRequests").doc(unique("request"));
+    const ownerReference = getDb().collection("users").doc(ownerUid);
+    const request = ownerReference.collection("legacyRequests").doc(unique("request"));
     const now = new Date();
+    if (status === "released") {
+      await ownerReference.set({ deceased: true }, { merge: true });
+      const activePolicies = await ownerReference.collection("policies").where("status", "==", "active").get();
+      await Promise.all(activePolicies.docs.map((policy) => policy.ref.update({ status: "frozen" })));
+    }
     await request.set({
       requestId: request.id,
       ownerUid,
       requesterUid,
       status,
-      decision: status === "denied" ? "denied" : status === "approved" || status === "active" ? "approved" : null,
-      decisionByUid: status === "denied" || status === "approved" || status === "active" ? ownerUid : null,
-      decisionAt: status === "denied" || status === "approved" || status === "active" ? now : null,
-      activatedAt: status === "active" ? now : null,
+      decision: status === "denied" ? "denied" : status === "approved" || status === "active" || status === "released" ? "approved" : null,
+      decisionByUid: status === "denied" || status === "approved" || status === "active" || status === "released" ? ownerUid : null,
+      decisionAt: status === "denied" || status === "approved" || status === "active" || status === "released" ? now : null,
+      activatedAt: status === "active" || status === "released" ? now : null,
+      releasedAt: status === "released" ? now : null,
       revokedAt: status === "revoked" ? now : null,
       createdAt: now,
       updatedAt: now,
@@ -97,6 +104,8 @@ protocol recipient:
 `) {
     const policy = getDb().collection("users").doc(ownerUid).collection("policies").doc(unique("policy"));
     const now = new Date();
+    const owner = await getDb().collection("users").doc(ownerUid).get();
+    const effectiveStatus = owner.data()?.deceased === true ? "frozen" : status;
     await policy.set({
       policyId: policy.id,
       ownerUid,
@@ -104,14 +113,14 @@ protocol recipient:
       compiledFacts: [],
       compiledPolicy: {},
       version: 1,
-      status,
+      status: effectiveStatus,
       createdAt: now,
       updatedAt: now,
     });
     return policy.id;
   }
 
-  async function readEntry(
+  function readEntry(
     requesterUid: string,
     ownerUid: string,
     entryId: string,
@@ -127,7 +136,7 @@ protocol recipient:
     const ownerUid = unique("owner");
     const requesterUid = unique("recipient");
     await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" });
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid, "active", "protocol reader:\n  may read full of entries tagged family");
     const entry = await seedEntry(ownerUid, unique("failure-entry"), {
       entryDate: "2024-06-18",
@@ -195,6 +204,7 @@ protocol recipient:
       .useFactory({ factory: () => new LegacyService(getDb()) })
       .overrideProvider((await import("../src/ai/gemini.service")).GeminiService)
       .useValue({
+        getQuestionModelName: () => "test-model",
         answerQuestion: async (question: string, executeTool: (name: string, args: unknown) => Promise<any>) => {
           if (geminiFailureMode === "throw") throw new Error("provider secret detail");
           if (geminiFailureMode === "malformed") return { answer: "malformed", permittedEntries: null, scannedCount: 1, modelName: "test-model" };
@@ -318,8 +328,14 @@ protocol recipient:
     expect(expired.body).toEqual({ error: "Invitation expired" });
 
     const code = `RACE-${Date.now()}`;
+    const raceOwnerUid = `owner-race-${Date.now()}`;
+    await db.collection("users").doc(raceOwnerUid).set({
+      uid: raceOwnerUid,
+      role: "owner",
+      deceased: false,
+    });
     await db.collection("invites").add({
-      ownerUid: `owner-race-${Date.now()}`,
+      ownerUid: raceOwnerUid,
       code,
       handle: "race",
       name: "Race",
@@ -377,7 +393,7 @@ protocol recipient:
   it("enforces hidden and release-date visibility", async () => {
     const ownerUid = unique("owner");
     const requesterUid = "recipient";
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid);
 
     const hidden = await seedEntry(ownerUid, unique("hidden"), { isHidden: true });
@@ -392,7 +408,7 @@ protocol recipient:
   it("returns only the requested existence, summary, or full access projection", async () => {
     const ownerUid = unique("owner");
     const requesterUid = "recipient";
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid, "active", `
 protocol recipient:
   may read full of entries tagged family
@@ -416,7 +432,7 @@ protocol recipient:
   it("enforces deny precedence over an allow policy", async () => {
     const ownerUid = unique("owner");
     const requesterUid = "recipient";
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid);
     const entry = await seedEntry(ownerUid, unique("private"), { tags: ["private"] });
 
@@ -451,7 +467,7 @@ protocol recipient:
   it("denies access when the policy is frozen and restricts the freeze route to the owner", async () => {
     const ownerUid = unique("owner");
     const requesterUid = "recipient";
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "preauthorized");
     const policyId = await seedPolicy(ownerUid);
     const entry = await seedEntry(ownerUid, unique("frozen"));
 
@@ -472,7 +488,7 @@ protocol recipient:
   it("denies AI access when the recipient policy is frozen", async () => {
     const ownerUid = unique("owner");
     const requesterUid = "recipient";
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "preauthorized");
     const policyId = await seedPolicy(ownerUid, "active", `
 protocol recipient:
   may read full of entries tagged family
@@ -512,7 +528,7 @@ protocol recipient:
     expect(withoutGrant.body.status).toBe("denied");
     expect(withoutGrant.body.error.code).toBe("NO_PERMITTED_ENTRIES");
 
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     const allowed = await request(app.getHttpServer())
       .post("/ai/ask")
       .set("x-test-uid", requesterUid)
@@ -688,7 +704,7 @@ protocol recipient:
       ownerUid,
       handle: "beneficiary",
     });
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     const entry = await seedEntry(ownerUid, unique("mapped"));
     await request(app.getHttpServer())
       .post("/policies")
@@ -776,7 +792,7 @@ protocol recipient:
   ])("uses the policy access level %s without overexposing content", async (accessLevel, responseField, forbiddenContent) => {
     const ownerUid = unique("owner");
     const requesterUid = "recipient";
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid, "active", `
 protocol recipient:
   may read ${accessLevel} of entries tagged family
@@ -798,7 +814,7 @@ protocol recipient:
   it("keeps hidden and future entries out of AI context while scanning the full collection", async () => {
     const ownerUid = unique("owner");
     const requesterUid = "recipient";
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid);
     for (let index = 0; index < 51; index += 1) {
       await seedEntry(ownerUid, `ai-${index}`, index === 0
@@ -822,7 +838,7 @@ protocol recipient:
   it("fails closed without truncation when the 500-entry scan ceiling is exceeded", async () => {
     const ownerUid = unique("owner");
     const requesterUid = "recipient";
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid);
     for (let index = 0; index < 501; index += 1) {
       await seedEntry(ownerUid, `raw-limit-${index}`);
@@ -873,7 +889,7 @@ protocol recipient:
     const ownerUid = unique("owner");
     const requesterUid = unique("recipient");
     await getDb().collection("users").doc(requesterUid).set({ role: "recipient", name: "Maria Santos", handle: "maria", aliases: ["Mimi"] });
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid, "active", "protocol maria:\n  may read existence of entries tagged family");
     await seedEntry(ownerUid, unique("about-maria"), { people: ["Mimi"], finalText: "secret diary words" });
     geminiCalls.length = 0;
@@ -890,14 +906,14 @@ protocol recipient:
     const requesterUid = unique("recipient");
     await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" });
     const firstOwner = unique("owner");
-    await seedLegacyGrant(firstOwner, requesterUid, "active");
+    await seedLegacyGrant(firstOwner, requesterUid, "released");
     await seedPolicy(firstOwner, "active", "protocol reader:\n  may read full of entries tagged family");
     await seedEntry(firstOwner, unique("unpermitted-topic"), { tags: ["health"], finalText: "private health content" });
     const unpermitted = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
       .send({ ownerUid: firstOwner, question: "What did he write about health?" }).expect(201);
 
     const secondOwner = unique("owner");
-    await seedLegacyGrant(secondOwner, requesterUid, "active");
+    await seedLegacyGrant(secondOwner, requesterUid, "released");
     await seedEntry(secondOwner, unique("no-protocol"), { finalText: "private unrelated content" });
     const noProtocol = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
       .send({ ownerUid: secondOwner, question: "What did he write about family?" }).expect(201);
@@ -909,7 +925,7 @@ protocol recipient:
     const ownerUid = unique("owner");
     const requesterUid = unique("recipient");
     await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" }, { merge: true });
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     const title = "Letter for reader";
     await seedPolicy(ownerUid, "active", `protocol reader:\n  release letter "${title}" to reader when date 2999-01-01\n  may read full of entries tagged family`);
     await seedEntry(ownerUid, unique("future-letter"), {
@@ -925,7 +941,7 @@ protocol recipient:
     expect(geminiCalls).toHaveLength(0);
 
     const unnamedOwner = unique("owner");
-    await seedLegacyGrant(unnamedOwner, requesterUid, "active");
+    await seedLegacyGrant(unnamedOwner, requesterUid, "released");
     await seedEntry(unnamedOwner, unique("unnamed-letter"), { title: "Unscheduled letter", releaseDate: "2999-01-01", finalText: "SECRET" });
     const unnamed = await request(app.getHttpServer()).post("/ai/ask").set("x-test-uid", requesterUid)
       .send({ ownerUid: unnamedOwner, question: "Show me the letter" }).expect(201);
@@ -957,7 +973,7 @@ protocol recipient:
     };
 
     const draftOwner = unique("owner");
-    await seedLegacyGrant(draftOwner, requesterUid, "active");
+    await seedLegacyGrant(draftOwner, requesterUid, "released");
     await seedPolicy(draftOwner, "active", `protocol reader:\n  release letter "Draft letter" to reader when date 2999-01-01\n  may read full of entries tagged family`);
     await seedEntry(draftOwner, unique("draft-letter"), {
       entryType: "LETTERENTRY", recipientId: requesterUid, isDraft: true,
@@ -966,7 +982,7 @@ protocol recipient:
     await expectNeutralDenial(draftOwner);
 
     const otherRecipientOwner = unique("owner");
-    await seedLegacyGrant(otherRecipientOwner, requesterUid, "active");
+    await seedLegacyGrant(otherRecipientOwner, requesterUid, "released");
     await seedPolicy(otherRecipientOwner, "active", `protocol reader:\n  release letter "Other person's letter" to reader when date 2999-01-01\n  may read full of entries tagged family`);
     await seedEntry(otherRecipientOwner, unique("other-recipient-letter"), {
       entryType: "LETTERENTRY", recipientId: unique("different-recipient"), isDraft: false,
@@ -983,7 +999,7 @@ protocol recipient:
     await expectNeutralDenial(noGrantOwner);
 
     const outsidePolicyOwner = unique("owner");
-    await seedLegacyGrant(outsidePolicyOwner, requesterUid, "active");
+    await seedLegacyGrant(outsidePolicyOwner, requesterUid, "released");
     await seedPolicy(outsidePolicyOwner, "active", `protocol reader:\n  release letter "Outside-policy letter" to reader when date 2999-01-01\n  may read full of entries tagged health`);
     await seedEntry(outsidePolicyOwner, unique("outside-policy-letter"), {
       entryType: "LETTERENTRY", recipientId: requesterUid, isDraft: false,
@@ -996,7 +1012,7 @@ protocol recipient:
     const ownerUid = unique("owner");
     const requesterUid = unique("recipient");
     await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" }, { merge: true });
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     const title = "Letter for reader today";
     const today = new Date().toISOString().slice(0, 10);
     await seedPolicy(ownerUid, "active", `protocol reader:\n  release letter "${title}" to reader when date ${today}`);
@@ -1016,7 +1032,7 @@ protocol recipient:
     const ownerUid = unique("owner");
     const requesterUid = unique("recipient");
     await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" }, { merge: true });
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid, "active", "protocol reader:\n  may read summary of entries tagged family");
     const secret = "SUMMARY-ONLY LETTER PRIVATE BODY";
     const entry = await seedEntry(ownerUid, unique("summary-letter"), {
@@ -1042,7 +1058,7 @@ protocol recipient:
     const ownerUid = unique("owner");
     const requesterUid = unique("recipient");
     await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" }, { merge: true });
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid, "active", "protocol reader:\n  may read summary of entries tagged family\n  may not read existence of entries tagged private");
     await seedEntry(ownerUid, unique("family-summary"), { entryDate: "2024-03-12", tags: ["family"], summary: "permitted family summary", finalText: "permitted family body" });
     await seedEntry(ownerUid, unique("denied-family"), { tags: ["private", "family"], summary: "DENIED DIARY BODY", finalText: "DENIED DIARY BODY" });
@@ -1074,7 +1090,7 @@ protocol recipient:
     const ownerUid = unique("owner");
     const requesterUid = unique("recipient");
     await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" });
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid, "active", `protocol reader:
   may read full of entries tagged family
   may read summary of entries tagged work
@@ -1109,7 +1125,7 @@ protocol recipient:
     await seedEntry(ownerWithoutGrant, unique("no-grant-entry"));
     const unknownOwner = unique("unknown-owner");
     const ownerWithEmptyRange = unique("owner");
-    await seedLegacyGrant(ownerWithEmptyRange, requesterUid, "active");
+    await seedLegacyGrant(ownerWithEmptyRange, requesterUid, "released");
     await seedPolicy(ownerWithEmptyRange);
     const noAccess = await request(app.getHttpServer()).post("/entries/summaries/weekly").set("x-test-uid", requesterUid)
       .send({ ownerUid: ownerWithoutGrant, weekOf: "2024-03-13" }).expect(201);
@@ -1127,7 +1143,7 @@ protocol recipient:
     const ownerUid = unique("owner");
     const requesterUid = unique("recipient");
     await getDb().collection("users").doc(requesterUid).set({ role: "recipient", handle: "reader" });
-    await seedLegacyGrant(ownerUid, requesterUid, "active");
+    await seedLegacyGrant(ownerUid, requesterUid, "released");
     await seedPolicy(ownerUid, "active", "protocol reader:\n  may read full of entries tagged health");
     await seedEntry(ownerUid, unique("summary-future"), {
       entryDate: "2024-03-12", tags: ["health"], releaseDate: "2999-01-01", finalText: "FUTURE MEMORY SECRET",

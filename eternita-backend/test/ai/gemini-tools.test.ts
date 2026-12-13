@@ -28,6 +28,7 @@ describe("Gemini callable tool loop", () => {
     mockResponses.length = 0;
     mockRequests.length = 0;
     process.env.GEMINI_API_KEY = "test-key";
+    process.env.AI_PROVIDER = "gemini";
   });
 
   it("executes a model function call server-side and returns its permitted records", async () => {

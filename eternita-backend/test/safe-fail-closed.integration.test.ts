@@ -47,7 +47,9 @@ jest.setTimeout(30_000);
           if (typeof uid !== "string" || !uid) throw new UnauthorizedException();
           const { getDb } = await import("../src/config/firebase");
           const ref = getDb().collection("users").doc(uid);
-          if (!(await ref.get()).exists) await ref.set({ uid, role: "owner" });
+          if (!(await ref.get()).exists) {
+            await ref.set({ uid, role: "owner", lastSeq: 0, lastHash: "GENESIS" });
+          }
           req.uid = uid;
           return true;
         }
@@ -69,6 +71,7 @@ jest.setTimeout(30_000);
       .overrideProvider(legacy.LegacyService).useFactory({ factory: () => new legacy.LegacyService(getDb()) })
       .overrideProvider(death.DeathVerificationService).useFactory({ factory: () => new death.DeathVerificationService(getDb()) })
       .overrideProvider(gemini.GeminiService).useValue({
+        getQuestionModelName: () => "test-model",
         answerQuestion: async () => {
           if (providerFailure) throw new Error("PROVIDER_PRIVATE_DIAGNOSTIC");
           return { answer: "A safe answer.", modelName: "test-model" };

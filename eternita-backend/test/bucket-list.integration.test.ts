@@ -230,6 +230,7 @@ jest.setTimeout(30_000);
       ownerUid,
       requesterUid: recipientUid,
       status: "active",
+      canReportDeath: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     });

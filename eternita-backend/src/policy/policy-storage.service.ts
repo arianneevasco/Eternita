@@ -76,6 +76,7 @@ export class PolicyStorageService {
       ownerUid,
       policyText,
       compiledFacts: compiled.facts,
+      compiledPolicy: compiled,
       version: 1,
       status: "active"
     };
@@ -203,7 +204,7 @@ export class PolicyStorageService {
       if (policy.data()?.status !== "active") throw new ConflictException(CLIENT_MESSAGES.POLICY_NOT_ACTIVE);
       transaction.update(policyReference, { policyText, compiledFacts: compiled.facts, compiledPolicy: compiled, updatedAt: new Date() });
     });
-    return { policyId, ownerUid, policyText, compiledFacts: compiled.facts, status: "active" };
+    return { policyId, ownerUid, policyText, compiledFacts: compiled.facts, compiledPolicy: compiled, status: "active" };
   }
 
   async deletePolicy(ownerUid: string, policyId: string) {

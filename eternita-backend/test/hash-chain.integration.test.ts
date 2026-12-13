@@ -58,7 +58,7 @@ jest.setTimeout(30_000);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(legacy.LegacyService).useFactory({ factory: () => new legacy.LegacyService(getDb()) })
       .overrideProvider(death.DeathVerificationService).useFactory({ factory: () => new death.DeathVerificationService(getDb()) })
-      .overrideProvider(gemini.GeminiService).useValue({ answerQuestion: async () => ({ answer: "[Hash entry — hash]", modelName: "test-model" }) })
+      .overrideProvider(gemini.GeminiService).useValue({ getQuestionModelName: () => "test-model", answerQuestion: async () => ({ answer: "[Hash entry — hash]", modelName: "test-model" }) })
       .compile();
 
     app = moduleRef.createNestApplication();

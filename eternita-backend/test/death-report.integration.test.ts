@@ -109,6 +109,7 @@ jest.setTimeout(30_000);
       .overrideProvider(LegacyService).useFactory({ factory: () => new LegacyService(getDb()) })
       .overrideProvider(DeathVerificationService).useFactory({ factory: () => new DeathVerificationService(getDb()) })
       .overrideProvider(GeminiService).useValue({
+        getQuestionModelName: () => "test-model",
         answerQuestion: async (_question: string, executeTool: (name: string, args: unknown) => Promise<any>) => {
           const searched = await executeTool("search_entries", { limit: 20 });
           return { answer: "[Family entry — family]", modelName: "test-model", permittedEntries: searched.permittedEntries, scannedCount: searched.scannedCount };
@@ -264,6 +265,14 @@ jest.setTimeout(30_000);
       .set("x-test-uid", owner)
       .send({ policyText: "protocol recipient:\n  may read summary of entries tagged family" })
       .expect(200);
+    const activePolicy = await request(app.getHttpServer()).get("/policies/active")
+      .set("x-test-uid", owner)
+      .expect(200);
+    expect(activePolicy.body).toMatchObject({
+      policyId: created.body.policyId,
+      status: "active",
+      policyText: "protocol recipient:\n  may read summary of entries tagged family",
+    });
     await request(app.getHttpServer()).post(`/policies/${created.body.policyId}/freeze`)
       .set("x-test-uid", owner).expect(201);
     await request(app.getHttpServer()).delete(`/policies/${created.body.policyId}`)

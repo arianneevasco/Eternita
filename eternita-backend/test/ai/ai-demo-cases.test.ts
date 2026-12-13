@@ -70,6 +70,7 @@ function build(opts: {
     findPreReleaseLetterDate: jest.fn(async () => opts.preRelease),
   };
   const gemini = {
+    getQuestionModelName: jest.fn(() => "test-model"),
     answerQuestion: jest.fn(async (_question: string, _executeTool: any, _ownerPolicyText?: string) =>
       opts.gemini ?? { answer: "", permittedEntries: [], scannedCount: 0, modelName: "m" }),
   };

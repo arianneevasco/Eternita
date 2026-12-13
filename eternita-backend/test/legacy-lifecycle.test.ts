@@ -157,11 +157,11 @@ describe("legacy lifecycle", () => {
     expect(created.status).toBe("pending");
 
     expect((await controller.approve({ uid: "owner" }, created.requestId)).status).toBe("approved");
-    expect((await controller.activate({ uid: "owner" }, created.requestId)).status).toBe("active");
+    expect((await controller.activate({ uid: "owner" }, created.requestId)).status).toBe("preauthorized");
     expect((await controller.revoke({ uid: "owner" }, created.requestId)).status).toBe("revoked");
     const events = [...db.documents.values()].map(({ data }) => data as any).filter((data) => data.action);
     expect(events.map((event) => event.action)).toEqual([
-      "legacyAccessRequested", "legacyRequestApproved", "legacyRequestActivated", "legacyRequestRevoked",
+      "legacyAccessRequested", "legacyRequestApproved", "legacyGrantPreauthorized", "legacyRequestRevoked",
     ]);
     expect(JSON.stringify(events)).not.toMatch(/password|token|code|entryText|policyText/);
   });
@@ -226,7 +226,7 @@ describe("legacy lifecycle", () => {
 
     await controller.approve({ uid: "owner" }, request.requestId);
     await controller.activate({ uid: "owner" }, request.requestId);
-    expect(await service.getActiveLegacyGrant("requester", "owner")).toEqual({ active: true });
+    expect(await service.getActiveLegacyGrant("requester", "owner")).toEqual({ active: false });
   });
 
 });

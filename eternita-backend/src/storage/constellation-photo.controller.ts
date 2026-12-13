@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiConsumes, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
+import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 import { RequireRoles } from "../auth/require-roles.decorator";
 import {
   ConstellationPhotoService,
@@ -57,7 +58,7 @@ export class ConstellationPhotoController {
     @Param("entryId") entryId: string,
     @UploadedFile() file?: ConstellationPhotoFile,
   ) {
-    if (!file) throw new BadRequestException("Choose a photo to upload.");
+    if (!file) throw new BadRequestException(CLIENT_MESSAGES.CONSTELLATION_PHOTO_REQUIRED);
     return this.photos.upload(request.uid, entryId, file);
   }
 

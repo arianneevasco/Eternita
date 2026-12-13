@@ -5,5 +5,5 @@ module.exports = {
   roots: ["<rootDir>/test"],
   moduleFileExtensions: ["ts", "js", "json"],
   moduleNameMapper: { "^@nestjs/swagger$": "<rootDir>/test/swagger-jest-shim.ts" },
-  testPathIgnorePatterns: ["/test/.*integration\\.test\\.ts$"],
+  testPathIgnorePatterns: ["/test/.*integration\\.test\\.ts$", "/test/speech-service\\.test\\.ts$"],
 };

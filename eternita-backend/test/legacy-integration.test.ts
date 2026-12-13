@@ -46,6 +46,7 @@ jest.setTimeout(30_000);
       .useFactory({ factory: () => new LegacyService(getDb()) })
       .overrideProvider(GeminiService)
       .useValue({
+        getQuestionModelName: () => "test-model",
         answerQuestion: async () => ({ answer: "test", modelName: "test-model" }),
       })
       .compile();
@@ -207,9 +208,11 @@ jest.setTimeout(30_000);
     await request(app.getHttpServer()).post(`/legacy/requests/${accessRequest.body.requestId}/approve`).set("x-test-uid", ownerUid).expect(201);
     await request(app.getHttpServer()).post(`/legacy/requests/${accessRequest.body.requestId}/activate`).set("x-test-uid", ownerUid).expect(201);
 
-    await request(app.getHttpServer()).post("/policies").set("x-test-uid", ownerUid).send({
+    const policy = await request(app.getHttpServer()).post("/policies").set("x-test-uid", ownerUid).send({
       policyText: "protocol recipient_letter:\n  may read full of entries tagged family\n  release letter Family note to recipient_letter when date 2000-01-01",
     }).expect(201);
+    await request(app.getHttpServer()).post(`/policies/${policy.body.policyId}/freeze`)
+      .set("x-test-uid", ownerUid).expect(201);
 
     const created = await request(app.getHttpServer()).post("/legacy/items/letters-of-wishes").set("x-test-uid", ownerUid).send({
       title: "Family note", content: "Verbatim wishes", releaseDate: "2000-01-01",
@@ -229,6 +232,9 @@ jest.setTimeout(30_000);
     expect(published.body.disclaimerVersion).toBe("v1");
     expect(published.body.acknowledgedAt).toBeDefined();
 
+    await getDb().collection("users").doc(ownerUid).update({ deceased: true });
+    await getDb().collection("users").doc(ownerUid).collection("legacyRequests")
+      .doc(accessRequest.body.requestId).update({ status: "released" });
     const recipientRead = await request(app.getHttpServer()).get(`/legacy/items/letters-of-wishes/${created.body.itemId}?ownerUid=${ownerUid}`)
       .set("x-test-uid", recipientUid).expect(200);
     expect(recipientRead.body).toMatchObject({ accessGranted: true, title: "Family note", content: "Verbatim wishes", disclaimerVersion: "v1" });
