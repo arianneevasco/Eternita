@@ -2,6 +2,7 @@ import { Body, ConflictException, Controller, Delete, Get, NotFoundException, Pa
 import { FieldValue } from "firebase-admin/firestore";
 import { getDb } from "../config/firebase";
 import { AuthGuard } from "../auth/auth.guard";
+import { AllowUnverifiedEmail } from "../auth/allow-unverified-email.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { createInviteSchema, CreateInviteDto, deathReporterSchema, DeathReporterDto, joinInviteSchema, JoinInviteDto } from "./people.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
@@ -69,6 +70,7 @@ export class PeopleController {
   }
 
   @Post("auth/join")
+  @AllowUnverifiedEmail()
   @ApiOperation({ summary: "Join using an invitation code" })
   @ApiBody({ schema: { type: "object", additionalProperties: false, required: ["code", "name"], properties: { code: { type: "string", pattern: "^[A-Z0-9-]{6,64}$", example: "A1B2C3" }, name: { type: "string", minLength: 1, maxLength: 100, example: "Maria Santos" } } } })
   @ApiCreatedResponse({ schema: { example: { uid: "firebase-uid", role: "recipient", ownerUid: "owner-uid", name: "Maria Santos", handle: "maria_santos" } } })

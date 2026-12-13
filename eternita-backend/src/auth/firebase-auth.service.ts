@@ -6,7 +6,10 @@ import { CLIENT_MESSAGES } from "../config/error-messages.constants";
 
 @Injectable()
 export class FirebaseAuthService {
-  async verifyIdToken(authorizationHeader?: string): Promise<string> {
+  async verifyIdToken(
+    authorizationHeader?: string,
+    allowUnverifiedEmail = false,
+  ): Promise<string> {
     if (!authorizationHeader?.startsWith("Bearer ")) {
       throw new UnauthorizedException(CLIENT_MESSAGES.MISSING_BEARER_TOKEN);
     }
@@ -15,13 +18,21 @@ export class FirebaseAuthService {
       .slice("Bearer ".length)
       .trim();
 
+    let uid: string;
+    let emailVerified = false;
     try {
       initializeFirebase();
       const decoded = await getAuth().verifyIdToken(idToken, true);
-
-      return decoded.uid;
+      uid = decoded.uid;
+      emailVerified = decoded.email_verified === true;
     } catch {
       throw new UnauthorizedException(CLIENT_MESSAGES.INVALID_OR_EXPIRED_TOKEN);
     }
+
+    if (!allowUnverifiedEmail && !emailVerified) {
+      throw new UnauthorizedException(CLIENT_MESSAGES.UNAUTHORIZED);
+    }
+
+    return uid;
   }
 }
