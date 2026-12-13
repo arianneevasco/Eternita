@@ -144,6 +144,19 @@ export class DiaryController {
     return this.diaryService.listOnThisDay(request.uid, query.date);
   }
 
+  @Get("constellation/:personHandle")
+  @RequireRoles("owner", "recipient")
+  @ApiOperation({ summary: "List published entries connected to one person handle" })
+  @ApiResponse({ status: 200, description: "Entries that form the selected person's constellation" })
+  constellation(
+    @Req() request: any,
+    @Param("personHandle") personHandle: string,
+    @Query("ownerUid") ownerUid?: string,
+  ) {
+    const effectiveOwnerUid = ownerUid ?? request.uid;
+    return this.diaryService.listConstellationEntries(effectiveOwnerUid, personHandle, request.uid);
+  }
+
   @Get(":entryId")
   @RequireRoles("owner", "recipient")
   @ApiOperation({ summary: "Get an entry under owner or policy-controlled access" })

@@ -238,6 +238,40 @@ export class DiaryService {
     : visibleEntries.filter((entry) => entry.journal === journal);
   }
 
+  async listConstellationEntries(ownerUid: string, personHandle: string, requesterUid: string = ownerUid) {
+    const entries = await this.listEntries(ownerUid);
+    const permittedEntries: Array<Record<string, any>> = [];
+    for (const entry of entries) {
+      if (
+        entry.isDraft === true
+        || entry.isHidden === true
+        || !Array.isArray(entry.people)
+        || !entry.people.includes(personHandle)
+      ) {
+        continue;
+      }
+      if (requesterUid !== ownerUid) {
+        try {
+          await this.getEntryForViewer(requesterUid, ownerUid, entry.entryId, "existence");
+        } catch {
+          continue;
+        }
+      }
+      permittedEntries.push(entry);
+      if (permittedEntries.length === 12) break;
+    }
+    return permittedEntries.map((entry) => ({
+        entryId: entry.entryId,
+        title: requesterUid === ownerUid ? (entry.title ?? null) : null,
+        entryDate: requesterUid === ownerUid ? (entry.entryDate ?? null) : null,
+        entryTime: requesterUid === ownerUid ? (entry.entryTime ?? null) : null,
+        journal: requesterUid === ownerUid ? (entry.journal ?? null) : null,
+        mood: requesterUid === ownerUid ? (entry.mood ?? null) : null,
+        people: requesterUid === ownerUid && Array.isArray(entry.people) ? entry.people : [],
+        tags: requesterUid === ownerUid && Array.isArray(entry.tags) ? entry.tags : [],
+      }));
+  }
+
   async listJournals(ownerUid: string): Promise<{ journals: string[] }> {
     const entries = await this.listEntries(ownerUid);
     const journals = [...new Set(entries
