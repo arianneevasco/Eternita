@@ -1,31 +1,58 @@
 # Eternita
 
-Eternita is a privacy-controlled personal diary backend. It exposes an authenticated API for diary entries, policy management, legacy access, and grounded AI questions. This README covers the runnable backend API in `eternita-backend`.
+Eternita is a privacy-controlled personal diary system. The Expo frontend connects to a NestJS API, which authenticates users with Firebase, stores diary data in Cloud Firestore, evaluates owner-defined access policies, and can provide grounded AI answers.
 
-The backend package is in `eternita-backend`; run npm commands from that directory. The command is `npm run start:dev` (there is no `npm run start` script).
+## Team
 
-## Team members
+The project materials identify four team members:
 
-The repository currently lists these four team members:
-
-1. Arianne R. Evasco — Back End
+1. Arianne R. Evasco — Backend
 2. Lea Marie B. Gozarin — UI/UX Designer
 3. Lyza Gwen B. Guatno — Quality Assurance
-4. Lovely E. Montaño — Front End
+4. Lovely E. Montaño — Frontend
 
 ## Requirements
 
-- Node.js 22 or newer and npm.
-- A Firebase project with Authentication and Cloud Firestore enabled.
-- Firebase Admin credentials: a service-account JSON file, or Application Default Credentials.
-- A Gemini API key to use live AI endpoints.
-- Firebase CLI for Firestore-emulator integration tests.
+- Git with submodule support.
+- Node.js 22.x and npm.
+- A Firebase project with Email/Password Authentication and Cloud Firestore enabled.
+- A Firebase Admin service-account JSON file or Application Default Credentials for the backend.
+- A Firebase Web App configuration for the frontend.
+- A Gemini API key for live AI answers (optional for running the basic app).
+- Firebase CLI and a Java runtime for Firestore-emulator integration tests.
+- Cloudinary credentials only if testing constellation-photo uploads.
 
-Keep credentials outside source control. Never commit `.env`, service-account files, API keys, or Firebase ID tokens.
+Keep credentials outside source control. Never commit `.env` files, service-account keys, API keys, passwords, or Firebase ID tokens.
 
-## Install and configure
+## Clone the project
 
-From the repository root, enter the backend directory and install the locked dependencies:
+Clone the root repository and its frontend submodule:
+
+```sh
+git clone --recurse-submodules https://github.com/arianneevasco/Eternita.git
+cd Eternita
+```
+
+If you already cloned without submodules, initialize them with:
+
+```sh
+git submodule update --init --recursive
+```
+
+The frontend package is nested at `Eternita-frontend/eternita-frontend`.
+
+## Configure Firebase
+
+1. In Firebase Console, create or select a project.
+2. Enable **Authentication > Email/Password** and create a **Cloud Firestore** database.
+3. Add a Firebase Web App and keep its web configuration values handy.
+4. Create a Firebase Admin service-account key for local backend development. Store it outside the repository. Alternatively, configure Application Default Credentials on your machine.
+
+Use the same Firebase project for the frontend and backend. For local app use, the backend needs a reachable Firestore database and the frontend uses Firebase Authentication.
+
+## Install and configure the backend
+
+Open a terminal at the repository root:
 
 ```powershell
 Set-Location .\eternita-backend
@@ -33,56 +60,74 @@ npm ci
 Copy-Item .env.example .env
 ```
 
-On macOS or Linux, replace the last command with `cp .env.example .env`.
+On macOS/Linux, use `cp .env.example .env` instead of `Copy-Item`.
 
-Edit `eternita-backend/.env` and set:
+Edit `eternita-backend/.env` and replace the example placeholders:
 
-- `FIREBASE_PROJECT_ID` to the Firebase project ID.
-- Either `FIREBASE_KEY_PATH` to an absolute path to the Firebase Admin service-account JSON, or configure Application Default Credentials. `GOOGLE_APPLICATION_CREDENTIALS` is an alternative credential-file path.
-- `GEMINI_API_KEY` for live AI requests.
-- `PORT` if port 3000 is already in use.
+- `FIREBASE_PROJECT_ID`: your Firebase project ID.
+- `FIREBASE_KEY_PATH`: absolute path to the Firebase Admin service-account JSON. If using Application Default Credentials, leave this empty and configure ADC.
+- `GEMINI_API_KEY`: server-side key for AI answers; optional for non-AI features.
+- `CORS_ALLOWED_ORIGINS`: include the exact frontend web origin, normally `http://localhost:8081`.
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`: optional; required only for constellation-photo uploads.
 
-The `.env.example` file contains placeholders only. Do not copy real credentials into the repository.
+Do not leave placeholder values such as `<FIREBASE_PROJECT_ID>` in the active `.env`.
 
-## Run the backend
+## Install and configure the frontend
 
-From `eternita-backend`:
+Open a second terminal at the repository root:
 
 ```powershell
+Set-Location .\Eternita-frontend\eternita-frontend
+npm ci
+```
+
+Create `Eternita-frontend/eternita-frontend/.env` with the Firebase Web App configuration and backend URL:
+
+```dotenv
+EXPO_PUBLIC_API_BASE_URL=http://localhost:3000
+EXPO_PUBLIC_FIREBASE_API_KEY=your-web-api-key
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=your-auth-domain-from-console
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=your-project-id
+EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=your-storage-bucket-from-console
+EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your-sender-id
+EXPO_PUBLIC_FIREBASE_APP_ID=your-web-app-id
+```
+
+Replace each placeholder with the exact value shown for the Firebase Web App in Firebase Console. The `EXPO_PUBLIC_` values are client-side Firebase configuration, not Admin credentials. Never place the service-account JSON or Gemini key in the frontend.
+
+For web or an iOS simulator, use `http://localhost:3000` as the API URL. For the Android emulator, use `http://10.0.2.2:3000`. For a physical device, use your computer's LAN IP and ensure the device and computer are on the same network. Restart Expo after editing `.env`.
+
+## Run the system
+
+Start the backend in the first terminal:
+
+```powershell
+Set-Location .\eternita-backend
 npm run start:dev
 ```
 
-By default, the API listens at `http://localhost:3000`. Open `http://localhost:3000/api` for the Swagger UI, or `http://localhost:3000/api-json` for the OpenAPI document. Use a Firebase ID token with Swagger's **Authorize** control for protected routes.
+The API listens on `http://localhost:3000`. Open `http://localhost:3000/api` for Swagger UI or `http://localhost:3000/health/database` to check Firestore connectivity.
 
-To register an owner, use `POST /auth/register-owner`. The endpoint creates the Firebase Authentication user and owner profile; sign in through Firebase Authentication to obtain an ID token for subsequent API calls. Create test recipient accounts in Firebase Authentication, invite them with `POST /invites`, and complete the invitation with `POST /auth/join`.
-
-For a REST sign-in from PowerShell, get the Firebase Web API key from Firebase Console > Project settings > General, then use the email and password registered for the test account:
+Start the frontend in the second terminal:
 
 ```powershell
-$firebaseWebApiKey = Read-Host "Firebase Web API key"
-$email = Read-Host "Test account email"
-$password = Read-Host "Test account password"
-$auth = Invoke-RestMethod `
-  -Uri "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$firebaseWebApiKey" `
-  -Method Post `
-  -ContentType "application/json" `
-  -Body (@{ email = $email; password = $password; returnSecureToken = $true } | ConvertTo-Json)
-$idToken = $auth.idToken
+Set-Location .\Eternita-frontend\eternita-frontend
+npm run web
 ```
 
-Paste `$idToken` into Swagger's **Authorize** dialog as a Bearer token. Repeat sign-in for each recipient account when completing invitations.
+Open the Expo URL shown in the terminal (normally `http://localhost:8081`). Register an owner account in the app, then sign in. To use protected endpoints in Swagger, obtain a Firebase ID token for the account and paste it into Swagger's **Authorize** control as a Bearer token.
 
-## Load the fictional QA dataset
+## Load the fictional QA dataset and sample policy
 
-The fictional source data is [`Test_Plan/Test_Data.json`](./Test_Plan/Test_Data.json). It is a QA scenario file, not a Firestore export: its IDs such as `OWNER-001` are labels, and its `visibility` field is descriptive rather than an API field. Use the API to create records so the backend generates IDs and maintains the entry hash chain. Do not import the JSON directly into Firestore.
+[`Test_Plan/Test_Data.json`](./Test_Plan/Test_Data.json) contains fictional QA scenarios for owner Elias Navarro and trusted person Maria Santos. It is a reference dataset, **not** a Firestore import file: IDs such as `OWNER-001` are labels, and `visibility` is descriptive rather than an API field. There is no bulk-import command. Use disposable Firebase test accounts and create records through the app or authenticated API so the backend generates IDs and maintains the entry hash chain. Do not use real diary data for this exercise.
 
-1. Register a disposable owner and sign in to obtain an owner ID token. Create and join the fictional recipient account for Maria Santos. Use the real Firebase UIDs returned by Authentication; do not use the fixture's placeholder IDs.
-2. In Swagger, create each ordinary entry with `POST /entries`. Map `date` to `entryDate`, `time` to `entryTime`, and `content` to `originalText`; also supply `title`, `journal`, and `tags`. The API requires `mood` from 1 to 5, which the dataset does not provide; use a synthetic test value such as `3`. Set `isDraft` to `false` for entries intended to be published. Tags must be lowercase identifier values; replace spaces or hyphens with underscores (for example, `new-year` becomes `new_year`). The policy, not the fixture's `visibility` field, controls access.
-3. Load scheduled messages separately through `POST /entries/future-messages`, supplying the recipient's actual Firebase UID. Publish them with `POST /entries/future-messages/{entryId}/publish` when the test scenario requires publication. Use the fixture's `release_date` as `releaseDate`.
-4. Create a second registered test person with handle `juan` if you want to use the sample policy unchanged; the policy contains `transfer custody to juan`. Ensure the Maria profile has handle `maria`.
-5. Submit the sample policy from [`eternita-backend/test/policy/sample-policy.txt`](./eternita-backend/test/policy/sample-policy.txt) using `POST /policies` with the owner token and a JSON body containing the complete text as `policyText`. Do this before firing the death trigger because it freezes policy changes.
+1. Register a disposable owner and recipient account. Complete the invitation join flow so the recipient has a real Firebase UID linked to the owner. Use these generated UIDs, not the fixture IDs.
+2. Create the ordinary entries from the JSON one at a time with `POST /entries` in Swagger. Map `date` to `entryDate`, `time` to `entryTime`, and `content` to `originalText`; include `title`, `journal`, and `tags`. The API requires `mood` from 1 to 5, which the fixture omits; use a clearly synthetic value such as `3`. Set `isDraft` to `false` for entries intended to be published. `people` and `tags` values must be lowercase identifiers containing letters, digits, or underscores; normalize fixture values such as `Mira` and `future-message` to `mira` and `future_message`. The policy, not `visibility`, controls access.
+3. Create scheduled messages with `POST /entries/future-messages`, using the actual recipient UID as `recipientId` and the fixture's `release_date` as `releaseDate`. Future messages must remain drafts until deliberately published with `POST /entries/future-messages/{entryId}/publish`.
+4. Submit [`eternita-backend/test/policy/sample-policy.txt`](./eternita-backend/test/policy/sample-policy.txt) with `POST /policies`, using the owner's Bearer token and JSON body `{ "policyText": "<complete file contents>" }`. The sample policy targets the handle `maria` and transfers custody to `juan`; use matching registered handles or edit the policy for the accounts in your test.
+5. Create the policy before triggering simulated death. The fixture describes a fired death trigger and frozen policy; use a separate disposable owner for those scenarios because policy freezing is not a normal setup step and may be irreversible.
 
-For example, from PowerShell in `eternita-backend`, submit the sample policy with:
+For example, from `eternita-backend` in PowerShell, submit the sample policy:
 
 ```powershell
 $ownerToken = Read-Host "Paste the disposable owner's Firebase ID token"
@@ -96,28 +141,46 @@ Invoke-RestMethod `
   -Body $body
 ```
 
-The dataset includes a fired death-trigger state for some scenarios. Reproduce that state only after creating the entries and policy, or use a separate disposable owner for death-trigger tests.
+For a REST sign-in to obtain an ID token, use the Firebase Web API key from the Firebase Web App configuration and a disposable test account:
+
+```powershell
+$firebaseWebApiKey = Read-Host "Firebase Web API key"
+$email = Read-Host "Test account email"
+$password = Read-Host "Test account password"
+$auth = Invoke-RestMethod `
+  -Uri "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$firebaseWebApiKey" `
+  -Method Post `
+  -ContentType "application/json" `
+  -Body (@{ email = $email; password = $password; returnSecureToken = $true } | ConvertTo-Json)
+$idToken = $auth.idToken
+```
 
 ## Run tests
 
-From `eternita-backend`:
+Backend checks (run from `eternita-backend`):
 
-```powershell
+```sh
 npm run build
 npm test -- --runInBand
+npm run test:speech
 ```
 
-The Firestore-backed integration suite uses the local emulator configured in the repository's root `firebase.json`:
+Firestore integration tests use the emulator configuration in the repository root. Install Firebase CLI and a supported Java runtime first. For example, install Firebase CLI with `npm install --global firebase-tools`. Then run from `eternita-backend`:
 
-```powershell
+```sh
 npm run test:integration:emulator
 ```
 
-This command requires the Firebase CLI. Use only disposable Firebase projects and fictional test data.
+Frontend checks (run from `Eternita-frontend/eternita-frontend`):
 
-## Useful project files
+```sh
+npm run lint
+npx tsc --noEmit
+```
 
-- [`eternita-backend/docs/FRONTEND_INTEGRATION.md`](./eternita-backend/docs/FRONTEND_INTEGRATION.md) — API request and response contracts.
-- [`eternita-backend/docs/AI_TOOL_DESIGN.md`](./eternita-backend/docs/AI_TOOL_DESIGN.md) — AI model, tools, and instructions.
+## Further documentation
+
+- [`eternita-backend/docs/FRONTEND_INTEGRATION.md`](./eternita-backend/docs/FRONTEND_INTEGRATION.md) — API contracts.
+- [`eternita-backend/docs/AI_TOOL_DESIGN.md`](./eternita-backend/docs/AI_TOOL_DESIGN.md) — AI tools and behavior.
 - [`eternita-backend/docs/policy-grammar.ebnf`](./eternita-backend/docs/policy-grammar.ebnf) — policy-language grammar.
 - [`Test_Plan/Access_Test_Cases.md`](./Test_Plan/Access_Test_Cases.md) — fictional access-control scenarios.
