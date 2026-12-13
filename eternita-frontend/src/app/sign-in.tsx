@@ -24,6 +24,7 @@ export default function SignInRoute() {
           }
           throw error;
         }
+        router.dismissAll();
         router.replace(profile.role === "owner" ? "/owner" : "/asker");
       }}
       onRegister={() => router.push("/register")}

@@ -27,6 +27,7 @@ export default function RegisterRoute() {
             const existingProfile = await getCurrentProfile(idToken);
             if (existingProfile.role === "recipient") {
               if (existingProfile.ownerUid) await AsyncStorage.setItem(`eternita:recipient-owner:${existingProfile.uid}`, existingProfile.ownerUid);
+              router.dismissAll();
               router.replace("/asker"); return;
             }
             throw new Error("This Firebase account is already registered as an owner.");
@@ -39,6 +40,7 @@ export default function RegisterRoute() {
             throw new Error("The invitation was accepted, but the recipient profile could not be refreshed. Sign in again or contact the owner.");
           }
           await AsyncStorage.setItem(`eternita:recipient-owner:${linkedProfile.uid}`, linkedProfile.ownerUid);
+          router.dismissAll();
           router.replace("/asker");
           return;
         }
@@ -57,6 +59,7 @@ export default function RegisterRoute() {
           password,
         );
         await getCurrentProfile(await credential.user.getIdToken());
+        router.dismissAll();
         router.replace("/owner");
       }}
       onBack={() => router.canGoBack() ? router.back() : router.replace("/")}
