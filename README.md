@@ -1,6 +1,6 @@
 # Eternita
 
-Eternita is a privacy-controlled personal diary system. The Expo frontend connects to a NestJS API, which authenticates users with Firebase, stores diary data in Cloud Firestore, evaluates owner-defined access policies, and can provide grounded AI answers.
+Eternita is a privacy-controlled personal diary mobile app built with Expo and React Native. It connects to a NestJS API, which authenticates users with Firebase, stores diary data in Cloud Firestore, evaluates owner-defined access policies, and can provide grounded AI answers.
 
 ## Team
 
@@ -15,6 +15,7 @@ The project materials identify four team members:
 
 - Git with submodule support.
 - Node.js 22.x and npm.
+- For a physical phone: Expo Go installed on an Android or iOS device. For Android emulator development: Android Studio and an Android emulator. For iOS Simulator development: macOS and Xcode.
 - A Firebase project with Email/Password Authentication and Cloud Firestore enabled.
 - A Firebase Admin service-account JSON file or Application Default Credentials for the backend.
 - A Firebase Web App configuration for the frontend.
@@ -95,9 +96,9 @@ EXPO_PUBLIC_FIREBASE_APP_ID=your-web-app-id
 
 Replace each placeholder with the exact value shown for the Firebase Web App in Firebase Console. The `EXPO_PUBLIC_` values are client-side Firebase configuration, not Admin credentials. Never place the service-account JSON or Gemini key in the frontend.
 
-For web or an iOS simulator, use `http://localhost:3000` as the API URL. For the Android emulator, use `http://10.0.2.2:3000`. For a physical device, use your computer's LAN IP and ensure the device and computer are on the same network. Restart Expo after editing `.env`.
+Set `EXPO_PUBLIC_API_BASE_URL` for the device running the app: use `http://localhost:3000` for web or the iOS Simulator, `http://10.0.2.2:3000` for the Android emulator, or `http://<computer-LAN-IP>:3000` for a physical phone. For a phone, the phone and computer must be on the same network and the backend port must be reachable. Restart Expo after editing `.env`.
 
-## Run the system
+## Run the mobile app
 
 Start the backend in the first terminal:
 
@@ -108,14 +109,16 @@ npm run start:dev
 
 The API listens on `http://localhost:3000`. Open `http://localhost:3000/api` for Swagger UI or `http://localhost:3000/health/database` to check Firestore connectivity.
 
-Start the frontend in the second terminal:
+In the second terminal, start Expo:
 
 ```powershell
 Set-Location .\Eternita-frontend\eternita-frontend
-npm run web
+npm start
 ```
 
-Open the Expo URL shown in the terminal (normally `http://localhost:8081`). Register an owner account in the app, then sign in. To use protected endpoints in Swagger, obtain a Firebase ID token for the account and paste it into Swagger's **Authorize** control as a Bearer token.
+For a physical phone, open Expo Go, scan the QR code, and keep the phone and development computer on the same network. For an Android emulator, start the emulator and press `a` in the Expo terminal (or run `npm run android`). For iOS Simulator, start it on macOS and press `i` (or run `npm run ios`). Register an owner account in the app, then sign in.
+
+The browser version is an optional preview, not the primary target. Start it with `npm run web` and open the URL shown by Expo. To use protected endpoints in Swagger, obtain a Firebase ID token for the account and paste it into Swagger's **Authorize** control as a Bearer token.
 
 ## Load the fictional QA dataset and sample policy
 
