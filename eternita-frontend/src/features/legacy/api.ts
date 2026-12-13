@@ -116,6 +116,18 @@ export function freezeActivePolicy(idToken: string, policyId: string) {
   });
 }
 
+export function getDeathTriggerStatus(idToken: string): Promise<{
+  state: "none" | "pending" | "confirmed";
+  triggerDate: string | null;
+  confirmAfter: string | null;
+}> {
+  return apiRequest<{
+    state: "none" | "pending" | "confirmed";
+    triggerDate: string | null;
+    confirmAfter: string | null;
+  }>("/auth/death-trigger", { idToken });
+}
+
 export function submitSimulatedDeathReport(idToken: string, ownerUid: string) {
   return apiRequest<{ reportId: string; status: "pending"; confirmAfter: string }>("/legacy/death-reports", {
     method: "POST",

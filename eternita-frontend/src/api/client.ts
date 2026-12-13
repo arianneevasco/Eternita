@@ -1,3 +1,5 @@
+import { getFirebaseAuth, signOut } from "../features/account/firebase";
+
 type ApiRequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   idToken?: string;
@@ -72,16 +74,13 @@ export async function apiRequest<T>(
     ? {}
     : { "Content-Type": "application/json" };
 
-  const idToken = options.idToken;
-  if (idToken) {
-    headers.Authorization = `Bearer ${idToken}`;
-  }
-
-  let response: Response;
-  try {
-    response = await fetch(getApiUrl(path), {
+  const sendRequest = async (idToken?: string) => {
+    const requestHeaders = { ...headers };
+    if (idToken) requestHeaders.Authorization = `Bearer ${idToken}`;
+    try {
+      return await fetch(getApiUrl(path), {
       method: options.method ?? "GET",
-      headers,
+      headers: requestHeaders,
       cache: "no-store",
       body:
         options.body === undefined
@@ -89,11 +88,25 @@ export async function apiRequest<T>(
           : formDataBody
             ? formDataBody
             : JSON.stringify(options.body),
-    });
-  } catch {
-    throw new Error(
-      "Could not connect to the Eternita backend. Check that it is running and that EXPO_PUBLIC_API_BASE_URL is correct.",
-    );
+      });
+    } catch {
+      throw new Error(
+        "Could not connect to the Eternita backend. Check that it is running and that EXPO_PUBLIC_API_BASE_URL is correct.",
+      );
+    }
+  };
+
+  let response = await sendRequest(options.idToken);
+  if (response.status === 401 && options.idToken) {
+    const auth = getFirebaseAuth();
+    const user = auth.currentUser;
+    if (user) {
+      const refreshedToken = await user.getIdToken(true);
+      response = await sendRequest(refreshedToken);
+      if (response.status === 401) {
+        await signOut(auth);
+      }
+    }
   }
   const responseText = await response.text();
   let payload: unknown;

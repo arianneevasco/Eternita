@@ -19,6 +19,8 @@ import {
   createLetterOfWishes,
   listFinalWishes,
   listLettersOfWishes,
+  freezeActivePolicy,
+  getDeathTriggerStatus,
   publishFinalWishes,
   publishLetterOfWishes,
   type FinalWishes,
@@ -37,14 +39,18 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const { width } = useWindowDimensions();
   const compact = width < 600;
   const [people, setPeople] = useState<Person[]>([]);
+  const [peopleLoading, setPeopleLoading] = useState(true);
+  const [peopleError, setPeopleError] = useState("");
   const [accessRequests, setAccessRequests] = useState<OwnerLegacyRequest[]>([]);
   const [pendingInvite, setPendingInvite] = useState<Invite>();
   const [letters, setLetters] = useState<LetterOfWishes[]>([]);
   const [finalWishes, setFinalWishes] = useState<FinalWishes[]>([]);
   const [policy, setPolicy] = useState("");
   const [policyId, setPolicyId] = useState<string>();
+  const [defaultWritingMode, setDefaultWritingMode] = useState("verbatim");
   const [policySyntax, setPolicySyntax] = useState<{ line: number; column: number; expected?: string }>();
   const [serverFrozen, setServerFrozen] = useState(false);
+  const [deathTriggerState, setDeathTriggerState] = useState<"none" | "pending" | "confirmed">("none");
 
   const [expanded, setExpanded] = useState(false);
   const [frozenDemo, setFrozenDemo] = useState(false);
@@ -52,6 +58,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
+  const [confirmFreeze, setConfirmFreeze] = useState(false);
   const [showWish, setShowWish] = useState(false);
   const [wishType, setWishType] = useState<"LETTEROFWISHES" | "FINALWISHES">("LETTEROFWISHES");
   const [showRegister, setShowRegister] = useState(false);
@@ -103,8 +110,14 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     ]).then(async ([peopleResult, policyResult, lettersResult, finalWishesResult, profileResult]) => {
       if (!current) return;
       const failures: string[] = [];
-      if (peopleResult.status === "fulfilled") setPeople(peopleResult.value.people);
-      else failures.push(getLegacyErrorMessage(peopleResult.reason, "load trusted people"));
+      if (peopleResult.status === "fulfilled") {
+        setPeople(peopleResult.value.people);
+        setPeopleError("");
+      } else {
+        const error = getLegacyErrorMessage(peopleResult.reason, "load trusted people");
+        setPeopleError(error);
+        failures.push(error);
+      }
       if (lettersResult.status === "fulfilled") setLetters(lettersResult.value);
       else failures.push(getLegacyErrorMessage(lettersResult.reason, "load letters"));
       if (finalWishesResult.status === "fulfilled") setFinalWishes(finalWishesResult.value);
@@ -114,6 +127,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       if (policyResult.status === "rejected") failures.push(getLegacyErrorMessage(policyResult.reason, "load policy"));
       if (profileResult.status === "fulfilled") {
         setServerFrozen(profileResult.value.deceased === true || activePolicy?.status === "frozen");
+        setDeathTriggerState(profileResult.value.deathReportState ?? "none");
       } else {
         failures.push(getLegacyErrorMessage(profileResult.reason, "load owner status"));
       }
@@ -122,24 +136,61 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
         setPolicy(activePolicy.policyText);
         setPolicyId(activePolicy.policyId);
         setFacts(JSON.stringify(activePolicy.compiledFacts ?? "", null, 2));
+        setDefaultWritingMode(activePolicy.compiledPolicy?.defaultMode ?? "verbatim");
         if (ownerUid) void AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify(activePolicy)).catch(() => undefined);
-      } else if (profileResult.status === "fulfilled" && profileResult.value.deceased === true && ownerUid) {
+      } else if (ownerUid) {
         try {
           const cachedPolicy = await AsyncStorage.getItem(`eternita:policy-cache:${ownerUid}`);
           if (current && cachedPolicy) {
-            const saved = JSON.parse(cachedPolicy) as { policyId?: string; policyText?: string; compiledFacts?: unknown };
-            if (saved.policyText) setPolicy(saved.policyText);
-            if (saved.policyId) setPolicyId(saved.policyId);
-            setFacts(JSON.stringify(saved.compiledFacts ?? "", null, 2));
+            const saved = JSON.parse(cachedPolicy) as {
+              policyId?: string;
+              policyText?: string;
+              compiledFacts?: unknown;
+              compiledPolicy?: { defaultMode?: string };
+              status?: string;
+            };
+            const profileDeceased = profileResult.status === "fulfilled" && profileResult.value.deceased === true;
+            if (profileDeceased || saved.status === "frozen") {
+              if (saved.policyText) setPolicy(saved.policyText);
+              if (saved.policyId) setPolicyId(saved.policyId);
+              setFacts(JSON.stringify(saved.compiledFacts ?? "", null, 2));
+              setDefaultWritingMode(saved.compiledPolicy?.defaultMode ?? "verbatim");
+              setServerFrozen(true);
+            }
           }
         } catch {
           if (current) failures.push("Could not load the saved policy.");
         }
       }
-      if (current) setMessage(failures[0] ?? "");
+      if (current) {
+        setMessage(failures[0] ?? "");
+        setPeopleLoading(false);
+      }
     });
     return () => { current = false; };
   }, [idToken, ownerUid]);
+
+  useEffect(() => {
+    if (!idToken || deathTriggerState !== "pending") return;
+    const interval = setInterval(() => {
+      void getDeathTriggerStatus(idToken).then(async (status) => {
+        setDeathTriggerState(status.state);
+        if (status.state === "confirmed") {
+          const policyStatus = await getActivePolicy(idToken);
+          setServerFrozen(true);
+          if (policyStatus) {
+            setPolicyId(policyStatus.policyId);
+            setDefaultWritingMode(policyStatus.compiledPolicy?.defaultMode ?? "verbatim");
+            setFacts(JSON.stringify(policyStatus.compiledFacts ?? "", null, 2));
+          }
+          setMessage("Simulated death trigger confirmed. Policy status has been refreshed and is read-only.");
+        }
+      }).catch((error: unknown) => {
+        setMessage(getLegacyErrorMessage(error, "refresh death-trigger status"));
+      });
+    }, 5_000);
+    return () => clearInterval(interval);
+  }, [deathTriggerState, idToken]);
 
   useEffect(() => {
     if (!ownerUid) return;
@@ -233,7 +284,9 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
 
       setFacts(JSON.stringify(result.compiledFacts ?? "", null, 2));
       setPolicyId(result.policyId);
-      if (ownerUid) void AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify({ policyId: result.policyId, policyText: policy, compiledFacts: result.compiledFacts, status: result.status })).catch(() => undefined);
+      setDefaultWritingMode(result.compiledPolicy?.defaultMode ?? getCompiledDefaultWritingMode(result.compiledFacts));
+      setServerFrozen(result.status === "frozen");
+      if (ownerUid) void AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify({ ...result, policyText: policy })).catch(() => undefined);
       setMessage("Policy compiled and saved.");
     } catch (error) {
       if (error instanceof ApiError && error.code === "POLICY_SYNTAX_ERROR" && error.line && error.column) {
@@ -242,6 +295,39 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       } else setMessage(getLegacyErrorMessage(error, "save policy"));
     }
     finally { setPolicyBusy(false); }
+  }
+
+  async function freezePolicy() {
+    if (!idToken || !policyId) return;
+    setPolicyBusy(true);
+    setMessage("");
+    try {
+      const currentPolicy = await getActivePolicy(idToken);
+      if (!currentPolicy || currentPolicy.policyId !== policyId) {
+        throw new Error("The active policy changed. Reload the policy before freezing it.");
+      }
+      const frozen = await freezeActivePolicy(idToken, policyId);
+      setServerFrozen(frozen.status === "frozen");
+      setPolicyId(frozen.policyId);
+      setDefaultWritingMode(currentPolicy.compiledPolicy?.defaultMode ?? "verbatim");
+      setFacts(JSON.stringify(currentPolicy.compiledFacts ?? "", null, 2));
+      setConfirmFreeze(false);
+      setMessage("Policy frozen. Editing is now disabled.");
+      if (ownerUid) {
+        try {
+          await AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify({
+            ...currentPolicy,
+            status: "frozen",
+          }));
+        } catch {
+          setMessage("Policy is frozen, but its local display cache could not be updated. Reload from the server to restore it.");
+        }
+      }
+    } catch (error) {
+      setMessage(getLegacyErrorMessage(error, "freeze policy"));
+    } finally {
+      setPolicyBusy(false);
+    }
   }
 
   function makePersonPolicy(person: Person) {
@@ -304,7 +390,8 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       const result = await savePolicy(idToken, nextPolicy, policyId);
       setPolicy(nextPolicy); setFacts(JSON.stringify(result.compiledFacts ?? "", null, 2));
       setPolicyId(result.policyId);
-      if (ownerUid) void AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify({ policyId: result.policyId, policyText: nextPolicy, compiledFacts: result.compiledFacts, status: result.status })).catch(() => undefined);
+      setDefaultWritingMode(result.compiledPolicy?.defaultMode ?? getCompiledDefaultWritingMode(result.compiledFacts));
+      if (ownerUid) void AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify({ ...result, policyText: nextPolicy })).catch(() => undefined);
       setAccessPerson(undefined); setMessage("Access rules saved and compiled.");
     } catch (error) { setMessage(getLegacyErrorMessage(error, "save access rules")); }
     finally { setPolicyBusy(false); }
@@ -326,6 +413,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       setPolicy(nextPolicy);
       setFacts(JSON.stringify(result.compiledFacts ?? "", null, 2));
       setPolicyId(result.policyId);
+      setDefaultWritingMode(result.compiledPolicy?.defaultMode ?? getCompiledDefaultWritingMode(result.compiledFacts));
       if (ownerUid) void AsyncStorage.setItem(`eternita:policy-cache:${ownerUid}`, JSON.stringify({ ...result, policyText: nextPolicy })).catch(() => undefined);
       setRemovePerson(undefined);
       setMessage(`Removed ${removePerson.name}'s access rules. Their account remains registered.`);
@@ -347,6 +435,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       setPeople((current) => current.filter((registeredPerson) => registeredPerson.uid !== person.uid));
       if (result.policyText !== undefined) setPolicy(result.policyText);
       if (result.compiledFacts !== undefined) setFacts(JSON.stringify(result.compiledFacts, null, 2));
+      if (result.compiledFacts !== undefined) setDefaultWritingMode(getCompiledDefaultWritingMode(result.compiledFacts));
       if (result.policyId !== undefined) setPolicyId(result.policyId ?? undefined);
       let cleanupWarning = "";
       if (ownerUid && result.policyId === null) {
@@ -474,6 +563,8 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       })}
     </> : null}
     <Text style={styles.sectionTitle}>Second User: {registeredSecondUserCount || (visiblePendingInvite ? 1 : "None")}</Text>
+    {peopleLoading ? <Text style={styles.body}>Loading trusted people…</Text> : null}
+    {peopleError ? <Text accessibilityRole="alert" style={styles.message}>{peopleError}</Text> : null}
     {people.length ? people.map((person) => {
       const accessRules = getPolicyRulesForPerson(policy, person);
       const recipientLetters = letters.filter((letter) => letter.recipientIds?.includes(person.uid));
@@ -511,9 +602,9 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     <Text style={styles.sectionTitle}>How to register someone Safely</Text>
     <View style={styles.infoCard}><Text style={styles.body}>• Pick someone you trust and say how they are related. Eternita suggests a starting access level.{"\n"}• Start with the least access. You can add more before the death trigger.{"\n"}• Prefer summaries over full reads for sensitive topics.{"\n"}• Use release dates for letters, so they open only when you choose.{"\n"}• Add deny rules for private topics. Deny always beats allow.{"\n"}• After the death trigger the policy is frozen and they can only read, never edit.</Text></View>
     <Text style={styles.sectionTitle}>Death Trigger</Text>
-    <View style={styles.infoCard}><Text style={styles.body}>{frozenDemo || serverFrozen ? "After it, the policy is frozen and the second user may ask questions." : "After it, the policy is frozen and the second user may ask questions."}</Text><Pressable disabled={serverFrozen} style={[styles.triggerButton, (frozenDemo || serverFrozen) && styles.triggerReset, serverFrozen && styles.disabled]} onPress={() => { setFrozenDemo((value) => !value); setMessage(frozenDemo ? "Demo reset." : "Demo trigger fired. No backend action was sent."); }}><Text style={styles.triggerText}>{serverFrozen ? "Death Trigger Confirmed" : frozenDemo ? "Reset Demo" : "Fire trigger (Simulate)"}</Text></Pressable></View>
-    <Pressable style={styles.policyHeading} onPress={() => setExpanded((value) => !value)}><Text style={styles.policyTitle}>{expanded ? "▾" : "▸"} Advanced Policy Text And Prolog Facts</Text><Text style={styles.policyHint}>Registering or editing a second user rewrites these rules.</Text></Pressable>
-    {expanded ? <View style={styles.policyPanel}>{serverFrozen || frozenDemo ? <Text accessibilityRole="alert" style={styles.message}>Death trigger confirmed · policy is read-only.</Text> : null}<TextInput editable={!serverFrozen && !frozenDemo} value={policy} onChangeText={(value) => { setPolicy(value); setPolicySyntax(undefined); }} multiline style={[styles.policyInput, policySyntax && styles.policyInputError]} placeholder={'protocol trusted_person:\n  may see existence of entries mentioning trusted_person\n  default writing mode lightfix'} placeholderTextColor="#795638" />{policySyntax ? <View accessibilityRole="alert" style={styles.syntaxError}><Text style={styles.syntaxTitle}>PolicySyntaxError · line {policySyntax.line}, column {policySyntax.column}</Text><Text style={styles.syntaxLine}>{policy.split(/\r?\n/)[policySyntax.line - 1] ?? ""}</Text><Text style={styles.syntaxCaret}>{" ".repeat(Math.max(0, policySyntax.column - 1))}^</Text></View> : null}<Pressable disabled={policyBusy || frozenDemo || serverFrozen} style={[styles.compileButton, (frozenDemo || serverFrozen) && styles.disabled]} onPress={compilePolicy}><Text style={styles.primaryText}>{policyBusy ? "Checking..." : "Check and Save"}</Text></Pressable><Text style={styles.sectionTitle}>Compiled Facts</Text><Text style={styles.facts}>{facts || "No compiled facts yet."}</Text></View> : null}
+    <View style={styles.infoCard}><Text style={styles.body}>Simulated death trigger with delayed confirmation. Not real identity verification and not a legal instrument. The button below only changes this screen’s local demo state; it does not submit a report.</Text><Pressable disabled={serverFrozen} style={[styles.triggerButton, (frozenDemo || serverFrozen) && styles.triggerReset, serverFrozen && styles.disabled]} onPress={() => { setFrozenDemo((value) => !value); setMessage(frozenDemo ? "Local demo reset." : "Local demo only. No backend action was sent."); }}><Text style={styles.triggerText}>{serverFrozen ? "Death Trigger Confirmed" : frozenDemo ? "Reset Local Demo" : "Local Demo Trigger"}</Text></Pressable></View>
+    <Pressable style={styles.policyHeading} onPress={() => setExpanded((value) => !value)}><Text style={styles.policyTitle}>{expanded ? "▾" : "▸"} Advanced Policy Text And Prolog Facts</Text><Text style={styles.policyHint}>{policyId ? `Policy ${policyId} · default writing mode ${defaultWritingMode}` : `Default writing mode ${defaultWritingMode}`}</Text></Pressable>
+    {expanded ? <View style={styles.policyPanel}>{serverFrozen || frozenDemo ? <Text accessibilityRole="alert" style={styles.message}>Policy is frozen and read-only.</Text> : null}<Text style={styles.body}>Policy ID: {policyId ?? "Not saved"}</Text><Text style={styles.body}>Compiled default writing mode: {defaultWritingMode}</Text><TextInput editable={!serverFrozen && !frozenDemo} value={policy} onChangeText={(value) => { setPolicy(value); setPolicySyntax(undefined); }} multiline style={[styles.policyInput, policySyntax && styles.policyInputError]} placeholder={'protocol trusted_person:\n  may see existence of entries mentioning trusted_person\n  default writing mode lightfix'} placeholderTextColor="#795638" />{policySyntax ? <View accessibilityRole="alert" style={styles.syntaxError}><Text style={styles.syntaxTitle}>PolicySyntaxError · line {policySyntax.line}, column {policySyntax.column}</Text><Text style={styles.syntaxLine}>{policy.split(/\r?\n/)[policySyntax.line - 1] ?? ""}</Text><Text style={styles.syntaxCaret}>{" ".repeat(Math.max(0, policySyntax.column - 1))}^</Text></View> : null}<Pressable disabled={policyBusy || frozenDemo || serverFrozen} style={[styles.compileButton, (frozenDemo || serverFrozen) && styles.disabled]} onPress={compilePolicy}><Text style={styles.primaryText}>{policyBusy ? "Checking..." : "Check and Save"}</Text></Pressable><Text style={styles.sectionTitle}>Compiled Facts</Text><Text style={styles.facts}>{facts || "No compiled facts yet."}</Text>{policyId && !serverFrozen ? confirmFreeze ? <View style={styles.infoCard}><Text style={styles.body}>Freeze this policy permanently? Future policy edits will be disabled.</Text><View style={styles.actionRow}><Pressable disabled={policyBusy} onPress={() => void freezePolicy()} style={styles.smallAction}><Text style={styles.actionText}>{policyBusy ? "Freezing..." : "Confirm freeze"}</Text></Pressable><Pressable disabled={policyBusy} onPress={() => setConfirmFreeze(false)} style={styles.smallAction}><Text style={styles.actionText}>Cancel</Text></Pressable></View></View> : <Pressable disabled={policyBusy} style={styles.compileButton} onPress={() => setConfirmFreeze(true)}><Text style={styles.primaryText}>Freeze policy</Text></Pressable> : null}</View> : null}
     <Text style={styles.sectionTitle}>Letters and Final Wishes</Text>
     {[...letters, ...finalWishes].map((item) => <View key={item.itemId} style={styles.letterCard}><View style={styles.personHeading}><View style={{ flex: 1 }}><Text style={styles.letterTitle}>✉ {item.title}</Text><Text style={styles.body}>{item.itemType === "FINALWISHES" ? "Released only after the death trigger is confirmed" : item.releaseDate ? "Opens on " + item.releaseDate : "No scheduled date"}</Text></View><Text style={styles.badge}>{item.itemType === "FINALWISHES" ? "FINAL WISHES" : item.isDraft === false ? "LETTER" : "DRAFT"}</Text></View><Text numberOfLines={2} style={styles.body}>{item.content}</Text>{item.isDraft !== false ? <Pressable onPress={() => { setPublishItem(item); setAck(false); }} style={styles.publishButton}><Text style={styles.primaryText}>Publish {item.itemType === "FINALWISHES" ? "Final Wishes" : "letter"}</Text></Pressable> : null}</View>)}
     <Pressable disabled={serverFrozen} style={[styles.writeButton, serverFrozen && styles.disabled]} onPress={() => { setShowWish(true); setWishType("LETTEROFWISHES"); setMessage(""); }}><Text style={styles.primaryText}>+ Write a letter or Final Wishes</Text></Pressable>
@@ -626,6 +717,14 @@ function getPolicyRulesForPerson(policyText: string, person: Person) {
   const pattern = "(?:^|\\n)\\s*protocol\\s+" + name + "\\s*:\\s*([\\s\\S]*?)(?=\\n\\s*protocol\\s+[a-z][a-z0-9_]{0,30}\\s*:|$)";
   const protocol = new RegExp(pattern, "i").exec(policyText);
   return protocol?.[1].split(/\r?\n/).map((line) => line.trim()).filter(Boolean) ?? [];
+}
+
+function getCompiledDefaultWritingMode(facts: unknown): string {
+  if (!Array.isArray(facts)) return "verbatim";
+  const fact = facts.find((value): value is string =>
+    typeof value === "string" && /^default_writing_mode\((verbatim|lightfix|review)\)\.$/.test(value),
+  );
+  return fact?.match(/^default_writing_mode\((verbatim|lightfix|review)\)\.$/)?.[1] ?? "verbatim";
 }
 
 function getLegacyErrorMessage(error: unknown, action: string): string {

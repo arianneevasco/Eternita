@@ -93,7 +93,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
   const [accessStatus, setAccessStatus] = useState("unknown");
   const [canReportDeath, setCanReportDeath] = useState(false);
   const [legacyRefreshCount, setLegacyRefreshCount] = useState(0);
-  const [deathReportPending, setDeathReportPending] = useState(false);
+  const [deathReportStatus, setDeathReportStatus] = useState<"none" | "pending" | "confirmed" | "released">("none");
   const [showDeathReportConfirm, setShowDeathReportConfirm] = useState(false);
   const [recipientLetters, setRecipientLetters] = useState<RecipientLetterOfWishes[]>([]);
   const [recipientFinalWishes, setRecipientFinalWishes] = useState<RecipientFinalWishes[]>([]);
@@ -112,23 +112,29 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
     void getLegacyStatus(idToken, ownerUid).then((result) => {
       setAccessStatus(result.status);
       setCanReportDeath(result.canReportDeath === true);
-      setDeathReportPending(result.deathReportStatus === "pending");
+      setDeathReportStatus(result.status === "released" ? "released" : result.deathReportStatus ?? "none");
     }).catch(() => setAccessStatus("unavailable"));
   }, [idToken, ownerUid, legacyRefreshCount]);
 
   useEffect(() => {
-    if (!deathReportPending || !idToken || !ownerUid) return;
+    if (!["pending", "confirmed"].includes(deathReportStatus) || ["released", "revoked"].includes(accessStatus) || !idToken || !ownerUid) return;
     const interval = setInterval(() => {
       void getLegacyStatus(idToken, ownerUid)
         .then((result) => {
           setAccessStatus(result.status);
           setCanReportDeath(result.canReportDeath === true);
-          if (result.status === "released") setDeathReportPending(false);
+          setDeathReportStatus(result.status === "released"
+            ? "released"
+            : result.status === "revoked"
+              ? "none"
+              : result.deathReportStatus ?? deathReportStatus);
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          setMessage(error instanceof Error ? error.message : "Could not refresh simulated death status.");
+        });
     }, 5_000);
     return () => clearInterval(interval);
-  }, [deathReportPending, idToken, ownerUid]);
+  }, [accessStatus, deathReportStatus, idToken, ownerUid]);
 
   useEffect(() => {
     if (!idToken || !ownerUid || activeTab !== "Legacy") return;
@@ -186,12 +192,13 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
     setMessage("");
     try {
       await submitSimulatedDeathReport(idToken, ownerUid);
-      setDeathReportPending(true);
+      setDeathReportStatus("pending");
+      setLegacyRefreshCount((count) => count + 1);
       setShowDeathReportConfirm(false);
       setMessage("Simulated death report submitted. Diary access remains locked while the report is pending confirmation.");
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
-        setDeathReportPending(true);
+        setDeathReportStatus("pending");
         setShowDeathReportConfirm(false);
         setMessage("A simulated death report is already pending. Diary access stays locked until confirmation.");
       } else {
@@ -352,9 +359,11 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                   : "The owner invited you and saved a policy for you. Diary access stays locked until the simulated death report is confirmed. Another trusted person was designated to submit the report."
                 : "The owner decides what can be shared. Access is available only when the owner’s rules allow it and legacy access is active."}
             </Text>
-            {accessStatus === "preauthorized" && canReportDeath ? <Pressable onPress={confirmDeathReport} disabled={busy || deathReportPending} style={styles.askButton}><Text style={styles.askButtonText}>{deathReportPending ? "Report pending confirmation" : busy ? "Please wait…" : "Submit simulated death report"}</Text></Pressable> : null}
+            {deathReportStatus === "pending" ? <Text style={styles.accessCopy}>Status: Pending · delayed confirmation is active; access remains locked.</Text> : null}
+            {deathReportStatus === "confirmed" ? <Text style={styles.accessCopy}>Status: Confirmed · waiting for access release.</Text> : null}
+            {accessStatus === "preauthorized" && canReportDeath ? <Pressable onPress={confirmDeathReport} disabled={busy || deathReportStatus === "pending" || deathReportStatus === "confirmed"} style={styles.askButton}><Text style={styles.askButtonText}>{deathReportStatus === "pending" ? "Report pending confirmation" : deathReportStatus === "confirmed" ? "Report confirmed" : busy ? "Please wait…" : "Submit simulated death report"}</Text></Pressable> : null}
             {showDeathReportConfirm && accessStatus === "preauthorized" && canReportDeath ? <View style={styles.deathConfirm}>
-              <Text style={styles.accessCopy}>This is a classroom simulation, not proof of death. Access stays locked until the report is confirmed.</Text>
+              <Text style={styles.accessCopy}>Simulated death trigger · delayed confirmation. This is not real identity verification or a legal instrument. Access stays locked until the report is confirmed.</Text>
               <View style={styles.deathConfirmActions}>
                 <Pressable onPress={() => void reportOwnerDeath()} disabled={busy} style={[styles.deathConfirmSubmit, busy && styles.askButtonMuted]} accessibilityRole="button"><Text style={styles.askButtonText}>{busy ? "Submitting…" : "Confirm and submit"}</Text></Pressable>
                 <Pressable onPress={() => setShowDeathReportConfirm(false)} disabled={busy} style={styles.deathConfirmCancel} accessibilityRole="button"><Text style={styles.deathConfirmCancelText}>Cancel</Text></Pressable>
@@ -458,12 +467,12 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                   </Pressable>
                 ) : null}
                 {accessStatus === "preauthorized" && canReportDeath ? (
-                  <Pressable onPress={confirmDeathReport} disabled={busy || deathReportPending} style={styles.askButton} accessibilityRole="button">
-                    <Text style={styles.askButtonText}>{deathReportPending ? "Report pending confirmation" : busy ? "Please wait…" : "Submit simulated death report"}</Text>
+                  <Pressable onPress={confirmDeathReport} disabled={busy || deathReportStatus === "pending" || deathReportStatus === "confirmed"} style={styles.askButton} accessibilityRole="button">
+                    <Text style={styles.askButtonText}>{deathReportStatus === "pending" ? "Report pending confirmation" : deathReportStatus === "confirmed" ? "Report confirmed" : busy ? "Please wait…" : "Submit simulated death report"}</Text>
                   </Pressable>
                 ) : null}
                 {showDeathReportConfirm && accessStatus === "preauthorized" && canReportDeath ? <View style={styles.deathConfirm}>
-                  <Text style={styles.accessCopy}>This is a classroom simulation, not proof of death. Access stays locked until the report is confirmed.</Text>
+                  <Text style={styles.accessCopy}>Simulated death trigger · delayed confirmation. This is not real identity verification or a legal instrument. Access stays locked until the report is confirmed.</Text>
                   <View style={styles.deathConfirmActions}>
                     <Pressable onPress={() => void reportOwnerDeath()} disabled={busy} style={[styles.deathConfirmSubmit, busy && styles.askButtonMuted]} accessibilityRole="button"><Text style={styles.askButtonText}>{busy ? "Submitting…" : "Confirm and submit"}</Text></Pressable>
                     <Pressable onPress={() => setShowDeathReportConfirm(false)} disabled={busy} style={styles.deathConfirmCancel} accessibilityRole="button"><Text style={styles.deathConfirmCancelText}>Cancel</Text></Pressable>

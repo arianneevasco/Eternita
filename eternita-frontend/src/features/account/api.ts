@@ -25,6 +25,12 @@ export interface RegisterOwnerInput {
   displayName: string;
 }
 
+export interface UpdateProfileInput {
+  displayName?: string;
+  reminderTime?: string;
+  autoLockMinutes?: number;
+}
+
 export function registerOwner(
   input: RegisterOwnerInput
 ): Promise<UserProfile> {
@@ -36,6 +42,17 @@ export function registerOwner(
 
 export function getCurrentProfile(idToken: string): Promise<UserProfile> {
   return apiRequest<UserProfile>("/auth/me", { idToken });
+}
+
+export function updateProfile(
+  idToken: string,
+  input: UpdateProfileInput,
+): Promise<UserProfile> {
+  return apiRequest<UserProfile>("/auth/me", {
+    method: "PATCH",
+    idToken,
+    body: input,
+  });
 }
 
 export function isProfileNotRegistered(error: unknown): boolean {

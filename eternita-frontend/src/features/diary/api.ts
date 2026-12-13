@@ -40,7 +40,6 @@ export type EditEntryInput = Partial<EntryContent>;
 
 export interface DiaryEntry extends EntryContent {
   entryId: string;
-  id?: string;
   sequence?: number;
   ownerUid?: string;
   publishedAt?: BackendTimestamp;
@@ -84,7 +83,7 @@ export interface EntryVersion {
   versionId: string;
   entryId: string;
   version: number;
-  content: EntryContent;
+  content: unknown;
   previousHash: string;
   entryHash: string;
   createdAt: BackendTimestamp;

@@ -21,6 +21,16 @@ export interface JoinInput {
   name: string;
 }
 
+export class InviteJoinError extends Error {
+  constructor(
+    public readonly reason: "invalid" | "expired" | "duplicate" | "unavailable",
+    message: string,
+  ) {
+    super(message);
+    this.name = "InviteJoinError";
+  }
+}
+
 export interface Person extends UserProfile {
   deceased?: boolean;
   canReportDeath?: boolean;
@@ -54,7 +64,23 @@ export function joinWithInvite(
     idToken,
     body: input,
   }).then((result) => {
-    if ("error" in result) throw new Error(result.error);
+    if ("error" in result) {
+      const message = result.error;
+      const reason = /expired/i.test(message)
+        ? "expired"
+        : /already has an alaala profile/i.test(message)
+          ? "duplicate"
+          : /no longer available/i.test(message)
+            ? "unavailable"
+            : "invalid";
+      throw new InviteJoinError(reason, reason === "expired"
+        ? "This invitation code has expired. Ask the owner for a new code."
+        : reason === "duplicate"
+          ? "This account already has an Alaala profile. Sign in with an unlinked recipient account."
+          : reason === "unavailable"
+            ? "This invitation is no longer available. Ask the owner to create a new invitation."
+            : "This invitation code is invalid or has already been used.");
+    }
     return result;
   });
 }

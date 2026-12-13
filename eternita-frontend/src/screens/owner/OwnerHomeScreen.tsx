@@ -29,10 +29,12 @@ import {
   editEntry,
   hideEntry,
   listEntries,
+  listEntryVersions,
   publishEntry,
   setEntryFavorite,
   type CreateEntryInput,
   type DiaryEntry,
+  type EntryVersion,
   type EditEntryInput,
   type WritingMode,
 } from "../../features/diary/api";
@@ -86,6 +88,7 @@ type Props = {
   previewMode?: boolean;
   onOpenRegister?: () => void;
   onOpenAssistant?: () => void;
+  onOpenProfile?: () => void;
 };
 
 const CATEGORIES: CategoryFilter[] = [
@@ -151,6 +154,7 @@ export function OwnerHomeScreen({
   previewMode = false,
   onOpenRegister,
   onOpenAssistant,
+  onOpenProfile,
 }: Props) {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 900;
@@ -184,6 +188,10 @@ export function OwnerHomeScreen({
   const [statusMessage, setStatusMessage] = useState("");
   const [loadedToken, setLoadedToken] = useState<string>();
   const [selectedEntry, setSelectedEntry] = useState<DiaryEntryItem>();
+  const [entryVersions, setEntryVersions] = useState<EntryVersion[]>([]);
+  const [versionEntryId, setVersionEntryId] = useState<string>();
+  const [versionsLoading, setVersionsLoading] = useState(false);
+  const [versionsError, setVersionsError] = useState("");
   const [editingEntryId, setEditingEntryId] = useState<string>();
   const [editingMood, setEditingMood] = useState<number>();
   const [isUpdatingEntry, setIsUpdatingEntry] = useState(false);
@@ -194,6 +202,28 @@ export function OwnerHomeScreen({
   const audioChunksRef = useRef<Blob[]>([]);
   const audioTooLargeRef = useRef(false);
   const requestToken = idToken;
+  useEffect(() => {
+    if (!selectedEntry || !requestToken || previewMode || externalEntries) {
+      return;
+    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return undefined;
+      setVersionsLoading(true);
+      setVersionsError("");
+      return listEntryVersions(requestToken, selectedEntry.id);
+    }).then((versions) => {
+      if (active && versions) {
+        setEntryVersions([...versions].sort((a, b) => b.version - a.version));
+        setVersionEntryId(selectedEntry.id);
+      }
+    }).catch((error: unknown) => {
+      if (active) setVersionsError(error instanceof Error ? error.message : "Could not load entry versions.");
+    }).finally(() => {
+      if (active) setVersionsLoading(false);
+    });
+    return () => { active = false; };
+  }, [externalEntries, previewMode, requestToken, selectedEntry]);
   const isLoading = Boolean(
     requestToken && !externalEntries && loadedToken !== requestToken
   );
@@ -1253,6 +1283,17 @@ tab === "Write" ? (
               </Pressable>
 
               <Pressable
+                onPress={onOpenProfile}
+                style={[
+                  styles.iconCircle,
+                  isCompact && styles.compactIconCircle,
+                ]}
+                accessibilityLabel="Profile settings"
+                accessibilityRole="button"
+              >
+                <MaterialCommunityIcons name="account-cog-outline" size={16} color={COLORS.inkBrown} />
+              </Pressable>
+              <Pressable
                 onPress={onSignOut}
                 style={[
                   styles.iconCircle,
@@ -1305,6 +1346,21 @@ tab === "Write" ? (
                     TAGS · {selectedEntry.tags.join(", ")}
                   </Text>
                 ) : null}
+                {selectedEntry?.isDraft
+                  ? <Text style={styles.versionNote}>Editing a draft creates a snapshot of its previous saved text.</Text>
+                  : <Text style={styles.versionNote}>Published entries cannot be edited.</Text>}
+                <Text style={styles.processedLabel}>VERSION HISTORY</Text>
+                {versionsLoading ? <Text style={styles.versionNote}>Loading versions...</Text> : null}
+                {versionsError ? <Text accessibilityRole="alert" style={styles.errorMessage}>{versionsError}</Text> : null}
+                {!versionsLoading && !versionsError && versionEntryId === selectedEntry?.id && entryVersions.length === 0 ? <Text style={styles.versionNote}>No saved snapshots yet.</Text> : null}
+                {(versionEntryId === selectedEntry?.id ? entryVersions : []).map((version) => (
+                      <View key={version.versionId} style={styles.versionCard}>
+                        <Text style={styles.versionTitle}>Version {version.version} · {formatVersionTimestamp(version.createdAt)}</Text>
+                        <Text style={styles.modalBody}>{typeof version.content === "string" ? version.content : JSON.stringify(version.content, null, 2)}</Text>
+                        <Text selectable style={styles.versionHash}>Previous hash: {version.previousHash}</Text>
+                        <Text selectable style={styles.versionHash}>Entry hash: {version.entryHash}</Text>
+                      </View>
+                ))}
               </ScrollView>
               {!previewMode && !externalEntries ? (
                 <Pressable onPress={handleFavoriteEntry} disabled={isUpdatingEntry || !requestToken} style={styles.favoriteButton} accessibilityRole="button">
@@ -1479,7 +1535,7 @@ function isValidEntryDate(value: string): boolean {
 
 function mapBackendEntry(entry: DiaryEntry): DiaryEntryItem {
   return {
-    id: entry.entryId ?? entry.id,
+    id: entry.entryId,
     title: entry.title,
     date: entry.entryDate,
     time: entry.entryTime,
@@ -1500,6 +1556,15 @@ function mapBackendEntry(entry: DiaryEntry): DiaryEntryItem {
     previousHash: entry.previousHash,
     entryHash: entry.entryHash,
   };
+}
+
+function formatVersionTimestamp(value: unknown): string {
+  const date = typeof value === "string"
+    ? new Date(value)
+    : value && typeof value === "object" && "seconds" in value && typeof value.seconds === "number"
+      ? new Date(value.seconds * 1000)
+      : undefined;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : "Time unavailable";
 }
 
 function parseWritingMode(value: unknown): WritingMode | undefined {
@@ -2187,6 +2252,10 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 4,
   },
+  versionNote: { color: COLORS.inkMuted, fontFamily: "Georgia", fontSize: 11, lineHeight: 16, marginBottom: 6 },
+  versionCard: { gap: 5, marginVertical: 6, padding: 9, borderWidth: 1, borderColor: COLORS.chipBorder, borderRadius: 8, backgroundColor: COLORS.cardPressed },
+  versionTitle: { color: COLORS.inkBrown, fontFamily: "EternitaDisplayBold", fontSize: 12 },
+  versionHash: { color: COLORS.inkMuted, fontFamily: "Georgia", fontSize: 9, lineHeight: 13 },
   diffBlock: {
     gap: 4,
     marginTop: 8,

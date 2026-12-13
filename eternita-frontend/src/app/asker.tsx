@@ -56,12 +56,15 @@ export default function AskerHomeRoute() {
     setIsLinking(true);
     setLinkError("");
     try {
-      const profile = await joinWithInvite(unlinkedRecipient.idToken, {
+      await joinWithInvite(unlinkedRecipient.idToken, {
         code: inviteCode.trim().toUpperCase(),
         name: unlinkedRecipient.name,
       });
-      if (!profile.ownerUid) throw new Error("The invitation did not return an owner link. Ask the owner to create a new invitation.");
-      setCredentials({ idToken: unlinkedRecipient.idToken, ownerUid: profile.ownerUid });
+      const refreshedProfile = await getCurrentProfile(unlinkedRecipient.idToken);
+      if (refreshedProfile.role !== "recipient" || !refreshedProfile.ownerUid) {
+        throw new Error("The invitation was accepted, but the recipient profile could not be refreshed. Sign in again or contact the owner.");
+      }
+      setCredentials({ idToken: unlinkedRecipient.idToken, ownerUid: refreshedProfile.ownerUid });
       setUnlinkedRecipient(undefined);
     } catch (error) {
       setLinkError(error instanceof Error ? error.message : "Could not link this account. Check the invitation code and try again.");

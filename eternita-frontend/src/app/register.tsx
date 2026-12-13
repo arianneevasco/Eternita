@@ -33,8 +33,12 @@ export default function RegisterRoute() {
           } catch (error) {
             if (!isProfileNotRegistered(error)) throw error;
           }
-          const linkedProfile = await joinWithInvite(idToken, { code: inviteCode, name: displayName.trim() });
-          await AsyncStorage.setItem(`eternita:recipient-owner:${linkedProfile.uid}`, linkedProfile.ownerUid ?? "");
+          await joinWithInvite(idToken, { code: inviteCode.trim().toUpperCase(), name: displayName.trim() });
+          const linkedProfile = await getCurrentProfile(await user.getIdToken());
+          if (linkedProfile.role !== "recipient" || !linkedProfile.ownerUid) {
+            throw new Error("The invitation was accepted, but the recipient profile could not be refreshed. Sign in again or contact the owner.");
+          }
+          await AsyncStorage.setItem(`eternita:recipient-owner:${linkedProfile.uid}`, linkedProfile.ownerUid);
           router.replace("/asker");
           return;
         }
