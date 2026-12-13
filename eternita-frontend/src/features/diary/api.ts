@@ -1,4 +1,10 @@
+import { Platform } from "react-native";
 import { apiRequest, getApiUrl } from "../../api/client";
+
+type NativePhotoPart = { uri: string; name: string; type: string };
+type NativePhotoFormData = FormData & {
+  append(name: string, value: NativePhotoPart): void;
+};
 
 export type WritingMode = "verbatim" | "lightfix" | "review";
 
@@ -148,20 +154,29 @@ export function uploadConstellationPhoto(
   fileName: string,
 ) {
   const path = `/entries/${encodeURIComponent(entryId)}/constellation-photo`;
-  return fetch(uri)
-    .then(async (response) => {
-      if (!response.ok) throw new Error("Could not read the selected photo.");
-      const sourceBlob = await response.blob();
-      const formData = new FormData();
-      formData.append("photo", new Blob([sourceBlob], { type: mimeType }), fileName);
-      return apiRequest<{ entryId: string; hasPhoto: boolean }>(
-        path,
-        { method: "POST", idToken, body: formData },
-      ).then(({ entryId: resultEntryId, hasPhoto }) => ({
-        entryId: resultEntryId,
-        photoUrl: hasPhoto ? getApiUrl(`${path}/image`) : null,
-      }));
+  const formData = new FormData();
+  const upload = () => apiRequest<{ entryId: string; hasPhoto: boolean }>(
+    path,
+    { method: "POST", idToken, body: formData },
+  ).then(({ entryId: resultEntryId, hasPhoto }) => ({
+    entryId: resultEntryId,
+    photoUrl: hasPhoto ? getApiUrl(`${path}/image`) : null,
+  }));
+
+  if (Platform.OS !== "web") {
+    (formData as NativePhotoFormData).append("photo", {
+      uri,
+      name: fileName,
+      type: mimeType,
     });
+    return upload();
+  }
+
+  return fetch(uri).then(async (response) => {
+    if (!response.ok) throw new Error("Could not read the selected photo.");
+    formData.append("photo", await response.blob(), fileName);
+    return upload();
+  });
 }
 
 export function removeConstellationPhoto(idToken: string, entryId: string) {

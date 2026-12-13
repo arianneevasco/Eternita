@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { EternitaButton } from "../components/EternitaButton";
 import { EternitaFrame } from "../components/EternitaFrame";
+import { ApiError } from "../api/client";
 
 type Props = {
   onCreateAccount: (username: string, email: string, password: string, role: "owner" | "recipient", inviteCode: string) => Promise<void>;
@@ -66,8 +67,11 @@ export function RegisterScreen({ onCreateAccount, onBack, initialRole = "owner" 
       await onCreateAccount(cleanUsername, cleanEmail, password, role, inviteCode.trim().toUpperCase());
     } catch (registerError) {
       const code = (registerError as { code?: string })?.code;
-      setError(
+      const accountAlreadyExists =
         code === "auth/email-already-in-use"
+        || (registerError instanceof ApiError && registerError.status === 409);
+      setError(
+        accountAlreadyExists
           ? "An account already uses this email. Please sign in."
           : registerError instanceof Error
             ? registerError.message

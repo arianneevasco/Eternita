@@ -1,24 +1,78 @@
 import { Feather } from "@expo/vector-icons";
-import { useState } from "react";
-import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AppState, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { EternitaButton } from "../components/EternitaButton";
 import { EternitaFrame } from "../components/EternitaFrame";
 
 type Props = {
   username: string;
   email: string;
-  onConfirm: () => void;
+  onConfirm: () => Promise<void>;
+  onAutoCheck: () => Promise<void>;
+  onResend: () => Promise<void>;
+  onSignOut: () => Promise<void>;
 };
 
 export function VerifyEmailScreen({
   username,
   email,
   onConfirm,
+  onAutoCheck,
+  onResend,
+  onSignOut,
 }: Props) {
-  const [resendMessage, setResendMessage] = useState("");
+  const [busyAction, setBusyAction] = useState<"confirm" | "resend" | "signOut">();
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
   const { height, width } = useWindowDimensions();
   const isDesktop = width >= 900;
   const isCompact = !isDesktop && height < 760;
+  const autoCheckRunning = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    const checkVerification = async () => {
+      if (autoCheckRunning.current) return;
+      autoCheckRunning.current = true;
+      try {
+        await onAutoCheck();
+      } catch (actionError) {
+        if (active) {
+          setError(actionError instanceof Error ? actionError.message : "Email verification failed. Please try again.");
+        }
+      } finally {
+        autoCheckRunning.current = false;
+      }
+    };
+
+    void checkVerification();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void checkVerification();
+    });
+
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [onAutoCheck]);
+
+  async function runAction(
+    action: "confirm" | "resend" | "signOut",
+    callback: () => Promise<void>,
+    successMessage?: string,
+  ) {
+    setBusyAction(action);
+    setMessage("");
+    setError("");
+    try {
+      await callback();
+      if (successMessage) setMessage(successMessage);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Email verification failed. Please try again.");
+    } finally {
+      setBusyAction(undefined);
+    }
+  }
 
   return (
     <EternitaFrame>
@@ -56,12 +110,12 @@ export function VerifyEmailScreen({
             Confirm Your Email
           </Text>
           <Text style={[styles.sentMessage, isCompact && styles.compactSentMessage]}>
-            We sent a confirmation link to{"\n"}
+            Verify this email address{"\n"}
             <Text style={styles.email}>{email || "your email address"}</Text>
           </Text>
           <Text style={[styles.description, isCompact && styles.compactDescription]}>
-            Open the email and tap the link. Demo: no real email is sent, so use
-            the preview below.
+            Open the verification email and tap its link. When you return here,
+            we will check your verification automatically.
           </Text>
         </View>
 
@@ -72,35 +126,29 @@ export function VerifyEmailScreen({
             isCompact && styles.compactActions,
           ]}
         >
-          <View style={[styles.inbox, isCompact && styles.compactInbox]}>
-            <Text style={[styles.inboxTitle, isCompact && styles.compactInboxText]}>
-              DEMO INBOX
-            </Text>
-            <Text style={[styles.inboxText, isCompact && styles.compactInboxText]}>
-              From: Eternita &lt;eternita@example.app&gt;
-            </Text>
-            <Text style={[styles.inboxText, isCompact && styles.compactInboxText]}>
-              Subject: Confirm your Eternita account
-            </Text>
-            <Text style={[styles.inboxBody, isCompact && styles.compactInboxBody]}>
-              Hi {username || "there"}, tap the button below to confirm your
-              email address. The link expires in 1 hour.
-            </Text>
-            <EternitaButton title="Confirm my email" onPress={onConfirm} />
-          </View>
-
+          <Text style={[styles.inboxBody, isCompact && styles.compactInboxBody]}>
+            Hi {username || "there"}, your account stays locked until this email
+            address is verified.
+          </Text>
+          {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+          {message ? <Text accessibilityRole="status" style={styles.resendMessage}>{message}</Text> : null}
           <EternitaButton
-            title="Resend link"
-            onPress={() =>
-              setResendMessage("Demo only: no email is sent or resent.")
-            }
-            variant="secondary"
+            title={busyAction === "confirm" ? "Checking..." : "I've verified my email"}
+            onPress={() => void runAction("confirm", onConfirm)}
+            disabled={Boolean(busyAction)}
           />
-          {resendMessage ? (
-            <Text accessibilityRole="alert" style={styles.resendMessage}>
-              {resendMessage}
-            </Text>
-          ) : null}
+          <EternitaButton
+            title={busyAction === "resend" ? "Sending..." : "Resend verification email"}
+            onPress={() => void runAction("resend", onResend, "Verification email sent. Check your inbox and spam folder.")}
+            variant="secondary"
+            disabled={Boolean(busyAction)}
+          />
+          <EternitaButton
+            title={busyAction === "signOut" ? "Signing out..." : "Use a different account"}
+            onPress={() => void runAction("signOut", onSignOut)}
+            variant="secondary"
+            disabled={Boolean(busyAction)}
+          />
         </View>
       </View>
     </EternitaFrame>
@@ -197,29 +245,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 17,
   },
-  inbox: {
-    gap: 8,
-    padding: 16,
-    borderRadius: 16,
-    backgroundColor: "#874A13",
-  },
-  compactInbox: {
-    gap: 6,
-    padding: 12,
-  },
-  inboxTitle: {
-    color: "#62E6DF",
-    fontFamily: "Georgia",
-    fontSize: 13,
-  },
-  compactInboxText: {
-    fontSize: 11,
-  },
-  inboxText: {
-    color: "#FFF1DD",
-    fontFamily: "Georgia",
-    fontSize: 13,
-  },
   inboxBody: {
     color: "#FFF7EA",
     fontFamily: "Georgia",
@@ -232,8 +257,13 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     marginVertical: 2,
   },
+  error: {
+    color: "#FFD1C8",
+    fontSize: 13,
+    textAlign: "center",
+  },
   resendMessage: {
-    color: "#D8BE9E",
+    color: "#FFF1DD",
     fontSize: 13,
     textAlign: "center",
   },

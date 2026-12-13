@@ -14,9 +14,15 @@ export default function SignInRoute() {
           email,
           password,
         );
+        await credential.user.reload();
+        if (!credential.user.emailVerified) {
+          if (router.canGoBack()) router.dismissAll();
+          router.replace("/verify-email");
+          return;
+        }
         let profile;
         try {
-          profile = await getCurrentProfile(await credential.user.getIdToken());
+          profile = await getCurrentProfile(await credential.user.getIdToken(true));
         } catch (error) {
           if (isProfileNotRegistered(error)) {
             router.replace("/register?role=recipient");
@@ -24,7 +30,7 @@ export default function SignInRoute() {
           }
           throw error;
         }
-        router.dismissAll();
+        if (router.canGoBack()) router.dismissAll();
         router.replace(profile.role === "owner" ? "/owner" : "/asker");
       }}
       onRegister={() => router.push("/register")}

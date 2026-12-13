@@ -2,8 +2,8 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { RegisterScreen } from "../screens/RegisterScreen";
 import { getCurrentProfile, isProfileNotRegistered, registerOwner } from "../features/account/api";
 import { getFirebaseAuth } from "../features/account/firebase";
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { joinWithInvite } from "../features/people/api";
+import { createUserWithEmailAndPassword, sendEmailVerification, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { InviteJoinError, joinWithInvite } from "../features/people/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export default function RegisterRoute() {
@@ -23,25 +23,37 @@ export default function RegisterRoute() {
             user = (await createUserWithEmailAndPassword(auth, email.trim(), password)).user;
           }
           const idToken = await user.getIdToken();
-          try {
-            const existingProfile = await getCurrentProfile(idToken);
-            if (existingProfile.role === "recipient") {
-              if (existingProfile.ownerUid) await AsyncStorage.setItem(`eternita:recipient-owner:${existingProfile.uid}`, existingProfile.ownerUid);
-              router.dismissAll();
-              router.replace("/asker"); return;
+          if (user.emailVerified) {
+            try {
+              const existingProfile = await getCurrentProfile(idToken);
+              if (existingProfile.role === "recipient") {
+                if (existingProfile.ownerUid) await AsyncStorage.setItem(`eternita:recipient-owner:${existingProfile.uid}`, existingProfile.ownerUid);
+                if (router.canGoBack()) router.dismissAll();
+                router.replace("/asker"); return;
+              }
+              throw new Error("This Firebase account is already registered as an owner.");
+            } catch (error) {
+              if (!isProfileNotRegistered(error)) throw error;
             }
-            throw new Error("This Firebase account is already registered as an owner.");
+          }
+          try {
+            const linkedProfile = await joinWithInvite(idToken, { code: inviteCode.trim().toUpperCase(), name: displayName.trim() });
+            if (linkedProfile.ownerUid) {
+              await AsyncStorage.setItem(`eternita:recipient-owner:${linkedProfile.uid}`, linkedProfile.ownerUid);
+            }
           } catch (error) {
-            if (!isProfileNotRegistered(error)) throw error;
+            if (!(error instanceof InviteJoinError && error.reason === "duplicate")) {
+              throw error;
+            }
           }
-          await joinWithInvite(idToken, { code: inviteCode.trim().toUpperCase(), name: displayName.trim() });
-          const linkedProfile = await getCurrentProfile(await user.getIdToken());
-          if (linkedProfile.role !== "recipient" || !linkedProfile.ownerUid) {
-            throw new Error("The invitation was accepted, but the recipient profile could not be refreshed. Sign in again or contact the owner.");
+          if (!user.emailVerified) {
+            await sendEmailVerification(user);
+            if (router.canGoBack()) router.dismissAll();
+            router.replace("/verify-email");
+          } else {
+            if (router.canGoBack()) router.dismissAll();
+            router.replace("/asker");
           }
-          await AsyncStorage.setItem(`eternita:recipient-owner:${linkedProfile.uid}`, linkedProfile.ownerUid);
-          router.dismissAll();
-          router.replace("/asker");
           return;
         }
 
@@ -58,9 +70,9 @@ export default function RegisterRoute() {
           email.trim(),
           password,
         );
-        await getCurrentProfile(await credential.user.getIdToken());
-        router.dismissAll();
-        router.replace("/owner");
+        await sendEmailVerification(credential.user);
+        if (router.canGoBack()) router.dismissAll();
+        router.replace("/verify-email");
       }}
       onBack={() => router.canGoBack() ? router.back() : router.replace("/")}
     />
