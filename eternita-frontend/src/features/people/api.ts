@@ -34,6 +34,7 @@ export class InviteJoinError extends Error {
 export interface Person extends UserProfile {
   deceased?: boolean;
   canReportDeath?: boolean;
+  canViewBucketList?: boolean;
 }
 
 export interface UnregisterPersonResult {
@@ -96,6 +97,17 @@ export function setDeathReporter(
 ): Promise<{ uid: string; canReportDeath: boolean }> {
   return apiRequest<{ uid: string; canReportDeath: boolean }>(
     `/people/${encodeURIComponent(personUid)}/death-reporter`,
+    { method: "PATCH", idToken, body: { enabled } },
+  );
+}
+
+export function setBucketListAccess(
+  idToken: string,
+  personUid: string,
+  enabled: boolean,
+): Promise<{ uid: string; canViewBucketList: boolean }> {
+  return apiRequest<{ uid: string; canViewBucketList: boolean }>(
+    `/people/${encodeURIComponent(personUid)}/bucket-list-access`,
     { method: "PATCH", idToken, body: { enabled } },
   );
 }

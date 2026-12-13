@@ -17,7 +17,7 @@ import {
   type BucketListItem,
 } from "../../features/bucket-list/api";
 
-type Props = { idToken?: string };
+type Props = { idToken?: string; refreshKey: number };
 type StatusFilter = "all" | BucketItemStatus;
 const ink = "#48280E";
 const edge = "#684016";
@@ -29,7 +29,7 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Could not update your bucket list.";
 }
 
-export function BucketListScreen({ idToken }: Props) {
+export function BucketListScreen({ idToken, refreshKey }: Props) {
   const [listState, setListState] = useState<{ token: string; items: BucketListItem[] }>();
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
@@ -70,7 +70,7 @@ export function BucketListScreen({ idToken }: Props) {
     return () => {
       active = false;
     };
-  }, [idToken, reloadKey]);
+  }, [idToken, refreshKey, reloadKey]);
 
   const hasCurrentList = Boolean(idToken && loadedToken === idToken && loadError?.token !== idToken);
   const visibleItems = useMemo(

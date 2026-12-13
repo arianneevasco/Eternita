@@ -20,6 +20,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BookPageFlip } from "../../components/BookPageFlip";
 import { AssistantLauncher } from "../../components/AssistantLauncher";
 import { ApiError } from "../../api/client";
@@ -157,6 +158,7 @@ export function OwnerHomeScreen({
   onOpenProfile,
 }: Props) {
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isDesktop = width >= 900;
   const isCompact = width < 560;
 
@@ -164,6 +166,7 @@ export function OwnerHomeScreen({
   const [selectedCategory, setSelectedCategory] =
     useState<CategoryFilter>("All");
   const [activeTab, setActiveTab] = useState<BottomTab>("Diary");
+  const [refreshKey, setRefreshKey] = useState(0);
   const [pageTurn] = useState(() => new Animated.Value(1));
   const [isTurningPage, setIsTurningPage] = useState(false);
   const [flippingPageContent, setFlippingPageContent] = useState<React.ReactNode>();
@@ -224,7 +227,7 @@ export function OwnerHomeScreen({
       if (active) setVersionsLoading(false);
     });
     return () => { active = false; };
-  }, [externalEntries, previewMode, requestToken, selectedEntry]);
+  }, [externalEntries, previewMode, refreshKey, requestToken, selectedEntry]);
   const isLoading = Boolean(
     requestToken && !externalEntries && loadedToken !== requestToken
   );
@@ -276,7 +279,7 @@ export function OwnerHomeScreen({
     return () => {
       isCurrent = false;
     };
-  }, [externalEntries, requestToken]);
+  }, [externalEntries, refreshKey, requestToken]);
 
   useEffect(() => {
     if (!requestToken) return;
@@ -299,7 +302,7 @@ export function OwnerHomeScreen({
       });
     });
     return () => { current = false; };
-  }, [requestToken]);
+  }, [refreshKey, requestToken]);
 
   const handleSaveEntry = async () => {
     if (mustChooseWritingMode) {
@@ -1212,6 +1215,7 @@ tab === "Write" ? (
               entries={activeData}
               idToken={requestToken}
               ownerUid={ownerUid}
+              refreshKey={refreshKey}
               onOpenEntry={openEntry}
               onOpenRegister={onOpenRegister}
             />
@@ -1248,6 +1252,10 @@ tab === "Write" ? (
           contentContainerStyle={[
             styles.scrollContent,
             isDesktop && styles.desktopScrollContent,
+            {
+              paddingTop: (isDesktop ? 8 : 12) + insets.top,
+              paddingBottom: (isDesktop ? 76 : 96) + insets.bottom,
+            },
           ]}
           showsVerticalScrollIndicator={false}
         >
@@ -1297,6 +1305,20 @@ tab === "Write" ? (
               </View>
 
               <Pressable
+                onPress={() => {
+                  setErrorMessage("");
+                  setStatusMessage("");
+                  setRefreshKey((current) => current + 1);
+                }}
+                style={[styles.iconCircle, isCompact && styles.compactIconCircle]}
+                accessibilityLabel="Refresh data"
+                accessibilityHint="Reload data from the server. An internet connection is required."
+                accessibilityRole="button"
+              >
+                <MaterialCommunityIcons name="refresh" size={16} color={COLORS.inkBrown} />
+              </Pressable>
+
+              <Pressable
                 onPress={onNavigateToAsker}
                 style={[
                   styles.iconCircle,
@@ -1336,7 +1358,7 @@ tab === "Write" ? (
           {renderTabContent(activeTab)}
         </ScrollView>
 
-        {isTurningPage ? <BookPageFlip progress={pageTurn} top={isCompact ? 44 : 52} bottom={76}>{flippingPageContent}</BookPageFlip> : null}
+        {isTurningPage ? <BookPageFlip progress={pageTurn} top={insets.top + (isCompact ? 44 : 52)} bottom={76 + insets.bottom}>{flippingPageContent}</BookPageFlip> : null}
 
         <Modal
           transparent
@@ -1474,7 +1496,7 @@ tab === "Write" ? (
         </Modal>
 
         {/* Bottom Navigation Dock */}
-        <View style={styles.bottomDock}>
+        <View style={[styles.bottomDock, { paddingBottom: 14 + insets.bottom }]}>
           {BOTTOM_TABS.map((tab) => {
             const isActive = activeTab === tab.key;
             return (

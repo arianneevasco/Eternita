@@ -18,12 +18,21 @@ export interface CreateBucketListItemInput {
   notes?: string;
 }
 
+export interface SharedBucketList {
+  accessGranted: boolean;
+  items: BucketListItem[];
+}
+
 export function listBucketListItems(
   idToken: string,
   status?: BucketItemStatus,
 ): Promise<BucketListItem[]> {
   const query = status ? `?${new URLSearchParams({ status }).toString()}` : "";
   return apiRequest<BucketListItem[]>(`/bucket-list${query}`, { idToken });
+}
+
+export function listSharedBucketListItems(idToken: string, ownerUid: string): Promise<SharedBucketList> {
+  return apiRequest<SharedBucketList>(`/bucket-list/shared/${encodeURIComponent(ownerUid)}`, { idToken });
 }
 
 export function createBucketListItem(

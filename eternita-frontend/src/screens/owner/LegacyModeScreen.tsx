@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { ApiError } from "../../api/client";
 import { getCurrentProfile } from "../../features/account/api";
-import { createInvite, listPeople, setDeathReporter, unregisterTrustedPerson, type Invite, type Person } from "../../features/people/api";
+import { createInvite, listPeople, setBucketListAccess, setDeathReporter, unregisterTrustedPerson, type Invite, type Person } from "../../features/people/api";
 import {
   activateLegacyRequest,
   approveLegacyRequest,
@@ -28,14 +28,14 @@ import {
 } from "../../features/legacy/api";
 import type { DiaryEntryItem } from "./OwnerHomeScreen";
 
-type Props = { entries: DiaryEntryItem[]; idToken?: string; ownerUid?: string };
+type Props = { entries: DiaryEntryItem[]; idToken?: string; ownerUid?: string; refreshKey: number };
 type AccessLevel = "EXISTENCE" | "SUMMARY" | "READ" | "HIDE";
 const ink = "#48280E";
 const border = "#684016";
 const orange = "#FFAB58";
 const card = "#E09A4D";
 
-export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
+export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Props) {
   const { width } = useWindowDimensions();
   const compact = width < 600;
   const [people, setPeople] = useState<Person[]>([]);
@@ -155,7 +155,6 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
               if (saved.policyId) setPolicyId(saved.policyId);
               setFacts(JSON.stringify(saved.compiledFacts ?? "", null, 2));
               setDefaultWritingMode(saved.compiledPolicy?.defaultMode ?? "verbatim");
-              setServerFrozen(true);
             }
           }
         } catch {
@@ -168,7 +167,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       }
     });
     return () => { current = false; };
-  }, [idToken, ownerUid]);
+  }, [idToken, ownerUid, refreshKey]);
 
   useEffect(() => {
     if (!idToken || deathTriggerState !== "pending") return;
@@ -190,7 +189,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
       });
     }, 5_000);
     return () => clearInterval(interval);
-  }, [deathTriggerState, idToken]);
+  }, [deathTriggerState, idToken, refreshKey]);
 
   useEffect(() => {
     if (!ownerUid) return;
@@ -226,7 +225,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
     refreshPeople();
     const interval = setInterval(refreshPeople, 8000);
     return () => clearInterval(interval);
-  }, [idToken]);
+  }, [idToken, refreshKey]);
 
   const tags = useMemo(() => [...new Set(entries.flatMap((entry) => entry.tags ?? []).filter((tag) => /^[a-z][a-z0-9_]{0,30}$/.test(tag)))], [entries]);
 
@@ -269,6 +268,25 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
         : `${person.name} can no longer submit the simulated death report.`);
     } catch (error) {
       setMessage(getLegacyErrorMessage(error, "change death-report permission"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleBucketListAccess(person: Person) {
+    if (!idToken) return setMessage("Sign in to manage bucket-list access.");
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await setBucketListAccess(idToken, person.uid, !person.canViewBucketList);
+      setPeople((current) => current.map((item) => item.uid === person.uid
+        ? { ...item, canViewBucketList: result.canViewBucketList }
+        : item));
+      setMessage(result.canViewBucketList
+        ? `${person.name} can now view your bucket list. They cannot edit it.`
+        : `${person.name} can no longer view your bucket list.`);
+    } catch (error) {
+      setMessage(getLegacyErrorMessage(error, "change bucket-list access"));
     } finally {
       setBusy(false);
     }
@@ -540,6 +558,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
 
   return <ScrollView contentContainerStyle={[styles.content, compact && styles.contentCompact]} keyboardShouldPersistTaps="handled">
     <Text style={[styles.title, compact && styles.titleCompact]}>Legacy Mode</Text>
+    {serverFrozen ? <Text accessibilityRole="alert" style={styles.message}>The policy is frozen or the death trigger is confirmed. Editing access and registering trusted people are disabled.</Text> : null}
     {visiblePendingInvite && people.length ? <View style={styles.inviteNotice}><Text style={styles.body}>Invitation ready for {visiblePendingInvite.name} ({visiblePendingInvite.handle}). Share this code so they can create an Asker account and join. Diary access stays locked until the death trigger is confirmed.</Text><Text selectable style={styles.inviteCode}>Invite code: {visiblePendingInvite.code}</Text><Text style={styles.personRule}>{visiblePendingInvite.canReportDeath ? "This person is designated to submit the simulated death report; reporting does not grant diary access." : "This person is not designated to submit the death report."}</Text></View> : null}
     {accessRequests.some((request) => request.status === "pending" || request.status === "approved") ? <>
       <Text style={styles.sectionTitle}>Access Requests</Text>
@@ -581,9 +600,19 @@ export function LegacyModeScreen({ entries, idToken, ownerUid }: Props) {
         <View style={styles.personDetails}>
           {accessRules.length ? accessRules.map((rule, index) => <Text key={`${person.uid}-rule-${index}`} style={styles.personRule}>•  {rule}</Text>) : <Text style={styles.personRule}>•  No access rules are saved for this person yet.</Text>}
           {recipientItems.map((item) => <Text key={item.itemId} style={styles.personRule}>•  {item.itemType === "FINALWISHES" ? "Final Wishes" : "Letter"} “{item.title}” {item.itemType === "FINALWISHES" ? (item.isDraft === false ? "is sealed until confirmed death" : "is a draft") : item.releaseDate ? `opens on ${item.releaseDate}` : item.isDraft === false ? "is published" : "is a draft"}</Text>)}
+          <Pressable
+            onPress={() => void toggleBucketListAccess(person)}
+            disabled={serverFrozen || busy}
+            style={[styles.ackRow, (serverFrozen || busy) && styles.disabled]}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: person.canViewBucketList === true, disabled: serverFrozen || busy }}
+          >
+            <MaterialCommunityIcons name={person.canViewBucketList ? "checkbox-marked" : "checkbox-blank-outline"} size={19} color={ink} />
+            <Text style={styles.personRule}>Allow this person to view your bucket list (read-only)</Text>
+          </Pressable>
         </View>
         <View style={styles.actionRow}>
-          <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => { setAccessPerson(person); setLevels(getCurrentAccessLevels(person)); }}><Text style={styles.actionText}>Edit access</Text></Pressable>
+          <Pressable accessibilityRole="button" hitSlop={6} disabled={serverFrozen || policyBusy} style={[styles.smallAction, styles.editAccessAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => { setAccessPerson(person); setLevels(getCurrentAccessLevels(person)); }}><Text style={styles.actionText}>Edit access</Text></Pressable>
           <Pressable disabled={serverFrozen || busy} style={[styles.smallAction, (serverFrozen || busy) && styles.disabled]} onPress={() => void toggleDeathReporter(person)}><Text style={styles.actionText}>{person.canReportDeath ? "Remove reporter" : "Allow death report"}</Text></Pressable>
           <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, styles.removeAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => setRemovePerson(person)}><Text style={styles.actionText}>Remove access</Text></Pressable>
           <Pressable disabled={serverFrozen || policyBusy} style={[styles.smallAction, styles.unregisterAction, (serverFrozen || policyBusy) && styles.disabled]} onPress={() => setUnregisterPerson(person)}><Text style={styles.actionText}>Unregister</Text></Pressable>
@@ -768,6 +797,7 @@ const styles = StyleSheet.create({
   badge: { color: ink, fontFamily: "Georgia", fontWeight: "700", fontSize: 8, borderWidth: 1, borderColor: border, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
   actionRow: { flexDirection: "row", gap: 6 },
   smallAction: { flex: 1, minHeight: 28, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: border, borderRadius: 14, backgroundColor: orange },
+  editAccessAction: { minHeight: 40 },
   removeAction: { backgroundColor: "#E9A15F" },
   unregisterAction: { backgroundColor: "#D88962" },
   actionText: { color: ink, fontFamily: "Georgia", fontSize: 9 },

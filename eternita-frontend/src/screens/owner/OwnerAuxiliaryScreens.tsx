@@ -17,7 +17,7 @@ import { BucketListScreen } from "./BucketListScreen";
 import type { DiaryEntryItem } from "./OwnerHomeScreen";
 
 type Screen = "Ask" | "Star" | "Legacy" | "Vault" | "Bucket";
-type Props = { screen: Screen; entries: DiaryEntryItem[]; idToken?: string; ownerUid?: string; onOpenEntry?: (entry: DiaryEntryItem) => void; onOpenRegister?: () => void };
+type Props = { screen: Screen; entries: DiaryEntryItem[]; idToken?: string; ownerUid?: string; refreshKey: number; onOpenEntry?: (entry: DiaryEntryItem) => void; onOpenRegister?: () => void };
 const ink = "#48280E";
 const edge = "#684016";
 const orange = "#FFAB58";
@@ -61,7 +61,7 @@ function Card({ children, style }: { children: ReactNode; style?: object }) {
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
-export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpenEntry }: Props) {
+export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, refreshKey, onOpenEntry }: Props) {
   const { width } = useWindowDimensions();
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
@@ -126,7 +126,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
         if (current) setCalendarError(error instanceof Error ? error.message : "Could not load mood insights.");
       });
     return () => { current = false; };
-  }, [calendarMonth, idToken, screen]);
+  }, [calendarMonth, idToken, refreshKey, screen]);
 
   useEffect(() => {
     if (!idToken || screen !== "Star") return;
@@ -144,7 +144,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
         if (current) setCalendarError(error instanceof Error ? error.message : "Could not load trusted people.");
       });
     return () => { current = false; };
-  }, [idToken, screen, selectedPersonHandle]);
+  }, [idToken, refreshKey, screen, selectedPersonHandle]);
 
   useEffect(() => {
     if (!idToken || screen !== "Star" || !selectedPersonHandle) return;
@@ -152,7 +152,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
     void Promise.resolve().then(() => {
       if (!current) return;
       setConstellationLoading(true);
-      return listConstellationEntries(idToken, selectedPersonHandle)
+      return listConstellationEntries(idToken, selectedPersonHandle, ownerUid)
         .then((result) => {
           if (!current) return;
           setGroupedConstellationEntries(result.map((entry) => ({
@@ -180,7 +180,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
         });
     });
     return () => { current = false; };
-  }, [idToken, screen, selectedPersonHandle]);
+  }, [idToken, ownerUid, refreshKey, screen, selectedPersonHandle]);
 
   useEffect(() => {
     if (!idToken || !constellationEntry || screen !== "Star") return;
@@ -201,7 +201,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
         });
     });
     return () => { current = false; };
-  }, [constellationEntry, idToken, screen]);
+  }, [constellationEntry, idToken, refreshKey, screen]);
 
   const firstOfMonth = useMemo(() => {
     const [year, mon] = calendarMonth.split("-").map(Number);
@@ -468,8 +468,8 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, onOpe
     </ScrollView>;
   }
 
-  if (screen === "Bucket") return <BucketListScreen idToken={idToken} />;
-  if (screen === "Legacy") return <LegacyModeScreen entries={entries} idToken={idToken} ownerUid={ownerUid} />;
+  if (screen === "Bucket") return <BucketListScreen idToken={idToken} refreshKey={refreshKey} />;
+  if (screen === "Legacy") return <LegacyModeScreen entries={entries} idToken={idToken} ownerUid={ownerUid} refreshKey={refreshKey} />;
 
   return <ScrollView contentContainerStyle={styles.content}>
     <Text style={styles.title}>Vault</Text>

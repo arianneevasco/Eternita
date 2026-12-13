@@ -31,6 +31,7 @@ export function SignInScreen({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { width } = useWindowDimensions();
   const isDesktop = width >= 900;
+  const welcomeName = username.trim().split("@", 1)[0].split(/[._+]/, 1)[0].trim();
 
   async function submit() {
     const cleanEmail = username.trim();
@@ -69,8 +70,8 @@ export function SignInScreen({
             Eternita
           </Text>
           <Text style={styles.title}>Sign In</Text>
-          {username ? (
-            <Text style={styles.welcome}>Welcome, {username}!</Text>
+          {welcomeName ? (
+            <Text style={styles.welcome}>Welcome, {welcomeName}!</Text>
           ) : null}
           <Text style={[styles.legalNote, isDesktop && styles.desktopLegalNote]}>
             The Letter of Wishes is a personal message, not a legal will.

@@ -1,13 +1,15 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Pressable, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Props = { onPress: () => void };
 
 export function AssistantLauncher({ onPress }: Props) {
+  const insets = useSafeAreaInsets();
   return (
     <Pressable
       onPress={onPress}
-      style={styles.button}
+      style={[styles.button, { bottom: 86 + insets.bottom }]}
       accessibilityRole="button"
       accessibilityLabel="Open Eternita AI assistant"
       hitSlop={8}

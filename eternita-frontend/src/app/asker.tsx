@@ -109,5 +109,6 @@ export default function AskerHomeRoute() {
     onSignOut={async () => { await signOut(getFirebaseAuth()); router.replace("/sign-in"); }}
     onNavigateToOwner={() => router.replace("/owner")}
     onOpenAssistant={() => router.push("/assistant")}
+    onOpenProfile={() => router.push("/profile")}
   />;
 }

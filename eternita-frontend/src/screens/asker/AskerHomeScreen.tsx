@@ -13,9 +13,11 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BookPageFlip } from "../../components/BookPageFlip";
 import { AssistantLauncher } from "../../components/AssistantLauncher";
 import { ApiError } from "../../api/client";
+import { AskerBucketListScreen } from "./AskerBucketListScreen";
 import { askBackend, getLegacyStatus, requestLegacyAccess, type AskResult } from "../../features/api-auxiliary";
 import { getRecipientEntrySummary } from "../../features/diary/api";
 import {
@@ -32,9 +34,10 @@ type Props = {
   idToken?: string;
   ownerUid?: string;
   onOpenAssistant?: () => void;
+  onOpenProfile?: () => void;
 };
 
-type Tab = "Diary" | "Write" | "Ask" | "Star" | "Legacy" | "Vault";
+type Tab = "Diary" | "Write" | "Bucket" | "Ask" | "Star" | "Legacy" | "Vault";
 
 // Keep denied/no-match outcomes deliberately indistinguishable: the UI must not
 // reveal whether matching entries exist when none are permitted for this asker.
@@ -66,6 +69,7 @@ const LEGACY_STATUS_COPY: Record<string, { title: string; detail: string }> = {
 const TABS: { key: Tab; glyph: string }[] = [
   { key: "Diary", glyph: "▭" },
   { key: "Write", glyph: "✎" },
+  { key: "Bucket", glyph: "☑" },
   { key: "Ask", glyph: "✦" },
   { key: "Star", glyph: "✺" },
   { key: "Legacy", glyph: "⌛" },
@@ -83,9 +87,11 @@ const COLORS = {
   light: "#FFF7EA",
 };
 
-export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant, idToken, ownerUid }: Props) {
+export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant, onOpenProfile, idToken, ownerUid }: Props) {
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isDesktop = width >= 900;
+  const isCompact = width < 560;
   const [activeTab, setActiveTab] = useState<Tab>("Diary");
   const [pageTurn] = useState(() => new Animated.Value(1));
   const [isTurningPage, setIsTurningPage] = useState(false);
@@ -106,6 +112,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
   const [answer, setAnswer] = useState<AskResult>();
   const [sharedEntries, setSharedEntries] = useState<SharedEntrySummary[]>([]);
   const [selectedEntry, setSelectedEntry] = useState<SharedEntrySummary>();
+  const [refreshingEntries, setRefreshingEntries] = useState(false);
 
   useEffect(() => {
     if (!idToken || !ownerUid) return;
@@ -214,6 +221,32 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
     setShowDeathReportConfirm(true);
   }
 
+  async function refreshSharedEntries() {
+    if (!idToken || !ownerUid || !sharedEntries.length || refreshingEntries) return;
+    setRefreshingEntries(true);
+    try {
+      const refreshedEntries = await Promise.all(sharedEntries.map(async (entry) => {
+        if (entry.state === "existence") return entry;
+        try {
+          const access = entry.accessLevel === "full" ? "full" : "summary";
+          const projection = await getRecipientEntrySummary(idToken, ownerUid, entry.id, access);
+          if (!projection.accessGranted) return { ...entry, state: "restricted" as const, summary: null };
+          const text = "content" in projection ? projection.content : projection.summary;
+          return { ...entry, state: text ? "available" as const : "unavailable" as const, summary: text || null };
+        } catch {
+          return { ...entry, state: "unavailable" as const, summary: null };
+        }
+      }));
+      setSharedEntries(refreshedEntries);
+      const unavailableCount = refreshedEntries.filter((entry) => entry.state === "unavailable").length;
+      setMessage(unavailableCount
+        ? `${unavailableCount} shared ${unavailableCount === 1 ? "entry could" : "entries could"} not be refreshed. Check your connection and try again.`
+        : "");
+    } finally {
+      setRefreshingEntries(false);
+    }
+  }
+
   async function submitQuestion() {
     if (!question.trim() || !idToken || !ownerUid) return;
     setBusy(true); setMessage("");
@@ -261,6 +294,10 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
           contentContainerStyle={[
             styles.scrollContent,
             isDesktop && styles.desktopScrollContent,
+            {
+              paddingTop: (isDesktop ? 8 : 12) + insets.top,
+              paddingBottom: (isDesktop ? 76 : 96) + insets.bottom,
+            },
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -287,12 +324,35 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                 </View>
               </View>
               <Pressable
-                onPress={onNavigateToOwner}
+                onPress={() => {
+                  setMessage("");
+                  setLegacyRefreshCount((count) => count + 1);
+                  void refreshSharedEntries();
+                }}
+                disabled={refreshingEntries}
                 style={styles.iconCircle}
+                accessibilityLabel="Refresh data"
+                accessibilityHint="Reload access status and available data. An internet connection is required."
+                accessibilityRole="button"
+                accessibilityState={{ disabled: refreshingEntries }}
+              >
+                <MaterialCommunityIcons name="refresh" size={16} color={COLORS.ink} />
+              </Pressable>
+              <Pressable
+                onPress={onNavigateToOwner}
+                style={[styles.iconCircle, isCompact && styles.compactSwitchIcon]}
                 accessibilityLabel="Switch to owner area"
                 accessibilityRole="button"
               >
                 <MaterialCommunityIcons name="swap-horizontal" size={16} color={COLORS.ink} />
+              </Pressable>
+              <Pressable
+                onPress={onOpenProfile}
+                style={styles.iconCircle}
+                accessibilityLabel="Profile settings"
+                accessibilityRole="button"
+              >
+                <MaterialCommunityIcons name="account-cog-outline" size={16} color={COLORS.ink} />
               </Pressable>
               <Pressable
                 onPress={onSignOut}
@@ -331,6 +391,12 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                 </View>
               )}
             </View>
+          ) : activeTab === "Bucket" ? (
+            <AskerBucketListScreen
+              idToken={idToken ?? ""}
+              ownerUid={ownerUid ?? ""}
+              refreshKey={legacyRefreshCount}
+            />
           ) : activeTab === "Ask" ? <>
           <View style={styles.titleBlock}>
             <Text style={styles.pageTitle}>Ask Eternita</Text>
@@ -598,9 +664,9 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
           </View>
         </Modal>
 
-        {isTurningPage ? <BookPageFlip progress={pageTurn} /> : null}
+        {isTurningPage ? <BookPageFlip progress={pageTurn} top={insets.top + 44} bottom={76 + insets.bottom} /> : null}
 
-        <View style={styles.bottomDock}>
+        <View style={[styles.bottomDock, { paddingBottom: 14 + insets.bottom }]}>
           {TABS.map((tab) => {
             const isActive = activeTab === tab.key;
             return (
@@ -620,7 +686,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                 accessibilityRole="button"
                 accessibilityState={{ selected: isActive }}
               >
-                <MaterialCommunityIcons name={({ Diary: "book-outline", Write: "pencil-outline", Ask: "star-four-points", Star: "brightness-5", Legacy: "timer-sand", Vault: "link-variant" } as const)[tab.key]} size={21} color={isActive ? COLORS.accent : "#8C5B2B"} />
+                <MaterialCommunityIcons name={({ Diary: "book-outline", Write: "pencil-outline", Bucket: "format-list-bulleted", Ask: "star-four-points", Star: "brightness-5", Legacy: "timer-sand", Vault: "link-variant" } as const)[tab.key]} size={21} color={isActive ? COLORS.accent : "#8C5B2B"} />
                 <Text
                   style={[styles.tabLabel, isActive && styles.tabActiveColor]}
                 >
@@ -712,6 +778,9 @@ const styles = StyleSheet.create({
     borderColor: COLORS.ink,
     alignItems: "center",
     justifyContent: "center",
+  },
+  compactSwitchIcon: {
+    display: "none",
   },
   iconGlyph: {
     fontSize: 13,
