@@ -90,6 +90,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, refre
   const [vaultMessage, setVaultMessage] = useState("");
   const [vaultDemoTampered, setVaultDemoTampered] = useState(false);
   const [vaultRemoteTampered, setVaultRemoteTampered] = useState(false);
+  const [vaultTechnicalOpen, setVaultTechnicalOpen] = useState(false);
 
   const availableMonths = useMemo(() => {
     const entryMonths = entries.map((entry) => entry.date.slice(0, 7)).filter((value) => /^\d{4}-\d{2}$/.test(value));
@@ -221,33 +222,33 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, refre
   }, [firstOfMonth]);
 
   async function verifyVault() {
-    if (!idToken) { setVaultMessage("Sign in to verify the hash chain."); return; }
-    if (!chainEntries.length) { setVaultMessage("There are no published entries to verify yet."); return; }
+    if (!idToken) { setVaultMessage("Sign in to check your records."); return; }
+    if (!chainEntries.length) { setVaultMessage("There are no published records to check yet."); return; }
     setVaultBusy(true); setVaultMessage("");
     try {
       const latest = chainEntries[chainEntries.length - 1];
       const result = await checkOwnerEntryChain(idToken, latest.id);
       if ("accessGranted" in result && result.accessGranted === false) {
         setVaultRemoteTampered(true);
-        setVaultMessage("The backend could not verify this chain. It is locked for safety; this screen cannot restore a real chain.");
+        setVaultMessage("The records could not be verified. For safety, they have been locked and no saved record was restored.");
       } else {
         setVaultRemoteTampered(false);
-        setVaultMessage("Chain intact. Nothing was changed.");
+        setVaultMessage("Your records are intact. No changes were detected.");
       }
     } catch (error) {
-      setVaultMessage(error instanceof Error ? error.message : "Could not verify the hash chain.");
+      setVaultMessage(error instanceof Error ? error.message : "Could not check your records.");
     } finally { setVaultBusy(false); }
   }
 
   function runVaultTamperDemo() {
     setVaultRemoteTampered(false);
     setVaultDemoTampered(true);
-    setVaultMessage("Demo only: Block #1 does not match its hash. No saved entry was changed.");
+    setVaultMessage("Protection test: a sample copy was changed. No saved entry was changed.");
   }
 
   function restoreVaultDemo() {
     setVaultDemoTampered(false);
-    setVaultMessage("Demo restored. No saved entry was changed.");
+    setVaultMessage("Protection test reset. No saved entry was changed.");
   }
 
   async function addConstellationPhoto() {
@@ -474,28 +475,41 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, refre
   return <ScrollView contentContainerStyle={styles.content}>
     <Text style={styles.title}>Vault</Text>
     <Card style={styles.hashCard}>
-      <Text style={styles.sectionTitle}>Hash chain: {chainEntries.length} blocks</Text>
-      <Text style={styles.body}>Entries are append-only. An edit adds a new version and a delete adds a tombstone, so the original stays in the chain.</Text>
-      <View style={styles.hashRows}>
-        {chainEntries.slice(0, 6).map((entry, index) => {
-          const blockNumber = entry.sequence ?? index + 1;
-          const hash = entry.entryHash ?? "hash unavailable";
-          const shownHash = vaultDemoTampered && index === 0 ? `${hash.slice(0, 8)}...` : hash.slice(0, 14);
-          return <View key={entry.id} style={styles.hashRow}><Text numberOfLines={1} style={styles.hashLabel}>#{blockNumber} {entry.date} ({entry.category.toUpperCase()})</Text><Text style={[styles.hashValue, vaultDemoTampered && index === 0 && styles.hashCorrupt]}>{shownHash}</Text></View>;
-        })}
-        {chainEntries.length > 6 ? <Text style={styles.caption}>Showing 6 of {chainEntries.length} published blocks.</Text> : null}
-        {!chainEntries.length ? <Text style={styles.caption}>Published blocks will appear here.</Text> : null}
-      </View>
+      <Text style={styles.sectionTitle}>Record Protection</Text>
+      <Text style={styles.body}>{chainEntries.length ? `${chainEntries.length} published ${chainEntries.length === 1 ? "record" : "records"} are being protected.` : "Published records will appear here."}</Text>
+      <Text style={styles.body}>Eternita keeps a history of your entries. If someone changes or removes a record, the protection check will detect it.</Text>
     </Card>
     <View style={styles.vaultActions}>
-      <Pressable disabled={vaultBusy} onPress={verifyVault} style={[styles.verifyButton, vaultBusy && styles.vaultDisabled]}><Text style={styles.buttonText}>{vaultBusy ? "Verifying..." : "Verify"}</Text></Pressable>
-      <Pressable onPress={runVaultTamperDemo} style={styles.tamperButton}><Text style={styles.buttonText}>Tamper test</Text></Pressable>
+      <Pressable disabled={vaultBusy} onPress={verifyVault} style={[styles.verifyButton, vaultBusy && styles.vaultDisabled]}><Text style={styles.buttonText}>{vaultBusy ? "Checking..." : "Check My Records"}</Text></Pressable>
+      <Pressable onPress={runVaultTamperDemo} style={styles.tamperButton}><Text style={styles.buttonText}>Test Protection</Text></Pressable>
     </View>
     {vaultMessage ? <View style={[styles.vaultNotice, (vaultDemoTampered || vaultRemoteTampered) && styles.vaultNoticeError]}><Text style={styles.body}>{vaultMessage}</Text>{vaultDemoTampered ? <Pressable onPress={restoreVaultDemo} style={styles.restoreButton}><Text style={styles.buttonText}>Restore</Text></Pressable> : null}</View> : null}
-    <Text style={styles.sectionTitle}>The 3 parts of the AI</Text>
-    <Card style={styles.aiCard}><Text style={styles.body}><Text style={styles.bold}>Model</Text> · Gemini 2.5 Flash{"\n"}<Text style={styles.bold}>Tools</Text> · search_entries, check_access, fetch_entry, cite_formatter{"\n"}<Text style={styles.bold}>Instructions</Text> · use only permitted entries, cite dates, quote real words, never pretend to be Ramon, say so when there is no record</Text></Card>
-    <Text style={styles.sectionTitle}>Paradigm per component</Text>
-    <Card style={styles.paradigmCard}><Text style={styles.body}>Diary model: object-oriented{"\n"}Entry pipeline: functional{"\n"}Writing modes: object-oriented{"\n"}Access rules: logic (Prolog){"\n"}Legacy Policy: language design{"\n"}Grounded Q&amp;A: scripting</Text></Card>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: vaultTechnicalOpen }} onPress={() => setVaultTechnicalOpen((open) => !open)} style={styles.technicalHeading}>
+      <Text style={styles.technicalTitle}>{vaultTechnicalOpen ? "▾" : "▸"} View AI Safety Rules</Text>
+      <Text style={styles.caption}>Technical details</Text>
+    </Pressable>
+    {vaultTechnicalOpen ? <View style={styles.technicalPanel}>
+      <Text style={styles.sectionTitle}>AI Safety Rules</Text>
+      <Card style={styles.aiCard}><Text style={styles.body}>The AI may use only entries you have allowed the current person to see. It must cite real records, quote the original words, and say when no record exists. It must never pretend to be the diary owner.</Text></Card>
+      <Text style={styles.sectionTitle}>Technical Details</Text>
+      <Card style={styles.hashCard}>
+        <Text style={styles.sectionTitle}>Hash chain: {chainEntries.length} blocks</Text>
+        <Text style={styles.body}>An edit adds a new version and a delete adds a history marker, preserving the original record in the chain.</Text>
+        <View style={styles.hashRows}>
+          {chainEntries.slice(0, 6).map((entry, index) => {
+            const blockNumber = entry.sequence ?? index + 1;
+            const hash = entry.entryHash ?? "hash unavailable";
+            const shownHash = vaultDemoTampered && index === 0 ? `${hash.slice(0, 8)}...` : hash.slice(0, 14);
+            return <View key={entry.id} style={styles.hashRow}><Text numberOfLines={1} style={styles.hashLabel}>#{blockNumber} {entry.date} ({entry.category.toUpperCase()})</Text><Text style={[styles.hashValue, vaultDemoTampered && index === 0 && styles.hashCorrupt]}>{shownHash}</Text></View>;
+          })}
+          {chainEntries.length > 6 ? <Text style={styles.caption}>Showing 6 of {chainEntries.length} published blocks.</Text> : null}
+          {!chainEntries.length ? <Text style={styles.caption}>Published blocks will appear here.</Text> : null}
+        </View>
+      </Card>
+      <Card style={styles.aiCard}><Text style={styles.body}><Text style={styles.bold}>Model</Text> · Gemini 2.5 Flash{"\n"}<Text style={styles.bold}>Tools</Text> · search_entries, check_access, fetch_entry, cite_formatter</Text></Card>
+      <Text style={styles.sectionTitle}>System Paradigms</Text>
+      <Card style={styles.paradigmCard}><Text style={styles.body}>Diary model: object-oriented{"\n"}Entry pipeline: functional{"\n"}Writing modes: object-oriented{"\n"}Access rules: logic (Prolog){"\n"}Legacy Policy: language design{"\n"}Grounded Q&amp;A: scripting</Text></Card>
+    </View> : null}
   </ScrollView>;
 }
 
@@ -607,4 +621,7 @@ const styles = StyleSheet.create({
   vaultNoticeError: { borderColor: "#B52D23", backgroundColor: "#E79B58" },
   aiCard: { paddingHorizontal: 16 },
   paradigmCard: { minHeight: 113 },
+  technicalHeading: { minHeight: 44, justifyContent: "center", paddingHorizontal: 12, borderWidth: 1, borderColor: edge, borderRadius: 10, backgroundColor: "#EAA259" },
+  technicalTitle: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 15, lineHeight: 19 },
+  technicalPanel: { gap: 7 },
 });

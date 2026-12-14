@@ -33,7 +33,6 @@ type AccessLevel = "EXISTENCE" | "SUMMARY" | "READ" | "HIDE";
 const ink = "#48280E";
 const border = "#684016";
 const orange = "#FFAB58";
-const card = "#E09A4D";
 
 export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Props) {
   const { width } = useWindowDimensions();
@@ -53,6 +52,8 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
   const [deathTriggerState, setDeathTriggerState] = useState<"none" | "pending" | "confirmed">("none");
 
   const [expanded, setExpanded] = useState(false);
+  const [safetyGuideExpanded, setSafetyGuideExpanded] = useState(false);
+  const [practiceExpanded, setPracticeExpanded] = useState(false);
   const [frozenDemo, setFrozenDemo] = useState(false);
   const [facts, setFacts] = useState("");
   const [message, setMessage] = useState("");
@@ -182,7 +183,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
             setDefaultWritingMode(policyStatus.compiledPolicy?.defaultMode ?? "verbatim");
             setFacts(JSON.stringify(policyStatus.compiledFacts ?? "", null, 2));
           }
-          setMessage("Simulated death trigger confirmed. Policy status has been refreshed and is read-only.");
+          setMessage("Practice future release confirmed. Sharing is now read-only.");
         }
       }).catch((error: unknown) => {
         setMessage(getLegacyErrorMessage(error, "refresh death-trigger status"));
@@ -243,10 +244,10 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
         request.requestId === requestId ? { ...request, status: result.status } : request,
       ));
       setMessage(action === "approve"
-        ? "Access request approved. Preauthorize it to release access only after the death trigger is confirmed."
+        ? "Access request approved. It can be prepared for future release."
         : action === "deny"
           ? "Access request denied."
-          : "Post-death access preauthorized. The beneficiary remains locked out until the death trigger is confirmed.");
+          : "Future access prepared. The person remains locked out until future release is confirmed.");
     } catch (error) {
       setMessage(getLegacyErrorMessage(error, `${action} access request`));
     } finally {
@@ -264,8 +265,8 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
         ? { ...item, canReportDeath: result.canReportDeath }
         : item));
       setMessage(result.canReportDeath
-        ? `${person.name} can now submit the simulated death report. This does not grant diary access.`
-        : `${person.name} can no longer submit the simulated death report.`);
+        ? `${person.name} may confirm future release. This does not grant diary access.`
+        : `${person.name} can no longer confirm future release.`);
     } catch (error) {
       setMessage(getLegacyErrorMessage(error, "change death-report permission"));
     } finally {
@@ -557,9 +558,9 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
   }
 
   return <ScrollView contentContainerStyle={[styles.content, compact && styles.contentCompact]} keyboardShouldPersistTaps="handled">
-    <Text style={[styles.title, compact && styles.titleCompact]}>Legacy Mode</Text>
-    {serverFrozen ? <Text accessibilityRole="alert" style={styles.message}>The policy is frozen or the death trigger is confirmed. Editing access and registering trusted people are disabled.</Text> : null}
-    {visiblePendingInvite && people.length ? <View style={styles.inviteNotice}><Text style={styles.body}>Invitation ready for {visiblePendingInvite.name} ({visiblePendingInvite.handle}). Share this code so they can create an Asker account and join. Diary access stays locked until the death trigger is confirmed.</Text><Text selectable style={styles.inviteCode}>Invite code: {visiblePendingInvite.code}</Text><Text style={styles.personRule}>{visiblePendingInvite.canReportDeath ? "This person is designated to submit the simulated death report; reporting does not grant diary access." : "This person is not designated to submit the death report."}</Text></View> : null}
+    <Text style={[styles.title, compact && styles.titleCompact]}>Prepare for the Future</Text>
+    {serverFrozen ? <Text accessibilityRole="alert" style={styles.message}>Future access is confirmed. Sharing choices and trusted-person registration are now read-only.</Text> : null}
+    {visiblePendingInvite && people.length ? <View style={styles.inviteNotice}><Text style={styles.body}>Invitation ready for {visiblePendingInvite.name} ({visiblePendingInvite.handle}). Share this code so they can create an account and join. Diary access stays locked until future release is confirmed.</Text><Text selectable style={styles.inviteCode}>Invite code: {visiblePendingInvite.code}</Text><Text style={styles.personRule}>{visiblePendingInvite.canReportDeath ? "This person may confirm future release. Confirming release does not automatically show every diary entry." : "This person cannot confirm future release."}</Text></View> : null}
     {accessRequests.some((request) => request.status === "pending" || request.status === "approved") ? <>
       <Text style={styles.sectionTitle}>Access Requests</Text>
       {accessRequests.filter((request) => request.status === "pending" || request.status === "approved").map((request) => {
@@ -581,11 +582,11 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
         </View>;
       })}
     </> : null}
-    <Text style={styles.sectionTitle}>Second User: {registeredSecondUserCount || (visiblePendingInvite ? 1 : "None")}</Text>
+    <Text style={styles.sectionTitle}>Trusted Person: {registeredSecondUserCount || (visiblePendingInvite ? 1 : "None")}</Text>
     {peopleLoading ? <Text style={styles.body}>Loading trusted people…</Text> : null}
     {peopleError ? <Text accessibilityRole="alert" style={styles.message}>{peopleError}</Text> : null}
     {people.length ? people.map((person) => {
-      const accessRules = getPolicyRulesForPerson(policy, person);
+      const accessLevels = getCurrentAccessLevels(person);
       const recipientLetters = letters.filter((letter) => letter.recipientIds?.includes(person.uid));
       const recipientFinalWishes = finalWishes.filter((item) => item.recipientIds?.includes(person.uid));
       const recipientItems = [...recipientLetters, ...recipientFinalWishes];
@@ -593,12 +594,12 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
         <View style={styles.personHeading}>
           <View style={{ flex: 1 }}>
             <Text style={styles.personName}>{person.name}</Text>
-            <Text style={styles.body}>Trusted person: {person.handle}{person.canReportDeath ? " · designated death reporter" : ""}</Text>
+            <Text style={styles.body}>Trusted person: {person.handle}{person.canReportDeath ? " · may confirm future release" : ""}</Text>
           </View>
           <Text style={styles.badge}>REGISTERED</Text>
         </View>
         <View style={styles.personDetails}>
-          {accessRules.length ? accessRules.map((rule, index) => <Text key={`${person.uid}-rule-${index}`} style={styles.personRule}>•  {rule}</Text>) : <Text style={styles.personRule}>•  No access rules are saved for this person yet.</Text>}
+          {tags.length ? tags.map((tag) => <Text key={`${person.uid}-${tag}`} style={styles.personRule}>•  {tag.charAt(0).toUpperCase() + tag.slice(1)}: {({ HIDE: "hidden", EXISTENCE: "name only", SUMMARY: "summary", READ: "full entry", FULL: "full entry" } as const)[accessLevels[tag] ?? "HIDE"]}</Text>) : <Text style={styles.personRule}>•  No sharing choices are saved for this person yet.</Text>}
           {recipientItems.map((item) => <Text key={item.itemId} style={styles.personRule}>•  {item.itemType === "FINALWISHES" ? "Final Wishes" : "Letter"} “{item.title}” {item.itemType === "FINALWISHES" ? (item.isDraft === false ? "is sealed until confirmed death" : "is a draft") : item.releaseDate ? `opens on ${item.releaseDate}` : item.isDraft === false ? "is published" : "is a draft"}</Text>)}
           <Pressable
             onPress={() => void toggleBucketListAccess(person)}
@@ -627,13 +628,36 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
       <Text style={styles.personRule}>{visiblePendingInvite.canReportDeath ? "Designated death reporter" : "Not designated to report death"} · diary access remains locked until confirmation.</Text>
       <Text style={styles.body}>The Asker enters this code when creating their account.</Text>
     </View> : <View style={styles.emptySecondUser}><Text style={styles.emptyCopy}>No one is registered yet. Nobody can see anything.</Text></View>}
-    <Pressable disabled={serverFrozen} style={[styles.registerButton, serverFrozen && styles.disabled]} onPress={() => { setShowRegister(true); setMessage(""); }}><Text style={styles.primaryText}>+ Register Second User</Text></Pressable>
-    <Text style={styles.sectionTitle}>How to register someone Safely</Text>
-    <View style={styles.infoCard}><Text style={styles.body}>• Pick someone you trust and say how they are related. Eternita suggests a starting access level.{"\n"}• Start with the least access. You can add more before the death trigger.{"\n"}• Prefer summaries over full reads for sensitive topics.{"\n"}• Use release dates for letters, so they open only when you choose.{"\n"}• Add deny rules for private topics. Deny always beats allow.{"\n"}• After the death trigger the policy is frozen and they can only read, never edit.</Text></View>
-    <Text style={styles.sectionTitle}>Death Trigger</Text>
-    <View style={styles.infoCard}><Text style={styles.body}>Simulated death trigger with delayed confirmation. Not real identity verification and not a legal instrument. The button below only changes this screen’s local demo state; it does not submit a report.</Text><Pressable disabled={serverFrozen} style={[styles.triggerButton, (frozenDemo || serverFrozen) && styles.triggerReset, serverFrozen && styles.disabled]} onPress={() => { setFrozenDemo((value) => !value); setMessage(frozenDemo ? "Local demo reset." : "Local demo only. No backend action was sent."); }}><Text style={styles.triggerText}>{serverFrozen ? "Death Trigger Confirmed" : frozenDemo ? "Reset Local Demo" : "Local Demo Trigger"}</Text></Pressable></View>
-    <Pressable style={styles.policyHeading} onPress={() => setExpanded((value) => !value)}><Text style={styles.policyTitle}>{expanded ? "▾" : "▸"} Advanced Policy Text And Prolog Facts</Text><Text style={styles.policyHint}>{policyId ? `Policy ${policyId} · default writing mode ${defaultWritingMode}` : `Default writing mode ${defaultWritingMode}`}</Text></Pressable>
-    {expanded ? <View style={styles.policyPanel}>{serverFrozen || frozenDemo ? <Text accessibilityRole="alert" style={styles.message}>Policy is frozen and read-only.</Text> : null}<Text style={styles.body}>Policy ID: {policyId ?? "Not saved"}</Text><Text style={styles.body}>Compiled default writing mode: {defaultWritingMode}</Text><TextInput editable={!serverFrozen && !frozenDemo} value={policy} onChangeText={(value) => { setPolicy(value); setPolicySyntax(undefined); }} multiline style={[styles.policyInput, policySyntax && styles.policyInputError]} placeholder={'protocol trusted_person:\n  may see existence of entries mentioning trusted_person\n  default writing mode lightfix'} placeholderTextColor="#795638" />{policySyntax ? <View accessibilityRole="alert" style={styles.syntaxError}><Text style={styles.syntaxTitle}>PolicySyntaxError · line {policySyntax.line}, column {policySyntax.column}</Text><Text style={styles.syntaxLine}>{policy.split(/\r?\n/)[policySyntax.line - 1] ?? ""}</Text><Text style={styles.syntaxCaret}>{" ".repeat(Math.max(0, policySyntax.column - 1))}^</Text></View> : null}<Pressable disabled={policyBusy || frozenDemo || serverFrozen} style={[styles.compileButton, (frozenDemo || serverFrozen) && styles.disabled]} onPress={compilePolicy}><Text style={styles.primaryText}>{policyBusy ? "Checking..." : "Check and Save"}</Text></Pressable><Text style={styles.sectionTitle}>Compiled Facts</Text><Text style={styles.facts}>{facts || "No compiled facts yet."}</Text>{policyId && !serverFrozen ? confirmFreeze ? <View style={styles.infoCard}><Text style={styles.body}>Freeze this policy permanently? Future policy edits will be disabled.</Text><View style={styles.actionRow}><Pressable disabled={policyBusy} onPress={() => void freezePolicy()} style={styles.smallAction}><Text style={styles.actionText}>{policyBusy ? "Freezing..." : "Confirm freeze"}</Text></Pressable><Pressable disabled={policyBusy} onPress={() => setConfirmFreeze(false)} style={styles.smallAction}><Text style={styles.actionText}>Cancel</Text></Pressable></View></View> : <Pressable disabled={policyBusy} style={styles.compileButton} onPress={() => setConfirmFreeze(true)}><Text style={styles.primaryText}>Freeze policy</Text></Pressable> : null}</View> : null}
+    <Pressable disabled={serverFrozen} style={[styles.registerButton, serverFrozen && styles.disabled]} onPress={() => { setShowRegister(true); setMessage(""); }}><Text style={styles.primaryText}>+ Register a Trusted Person</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: safetyGuideExpanded }} style={styles.policyHeading} onPress={() => setSafetyGuideExpanded((open) => !open)}>
+      <Text style={styles.policyTitle}>{safetyGuideExpanded ? "▾" : "▸"} How to Set Up Sharing Safely</Text>
+      <Text style={styles.policyHint}>Start small and give access only where it is needed.</Text>
+    </Pressable>
+    {safetyGuideExpanded ? <View style={styles.infoCard}><Text style={styles.body}>• Choose someone you trust and explain their relationship to you.{"\n"}• Start with the least access. You can add more later.{"\n"}• Use summaries for sensitive topics.{"\n"}• Use a release date for letters you want opened later.{"\n"}• Hide private topics completely if they should not be shared.{"\n"}• Once future release is confirmed, the trusted person can read but not edit.</Text></View> : null}
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: practiceExpanded }} style={styles.policyHeading} onPress={() => setPracticeExpanded((open) => !open)}>
+      <Text style={styles.policyTitle}>{practiceExpanded ? "▾" : "▸"} Future Release Practice</Text>
+      <Text style={styles.policyHint}>This is a local demonstration, not a real report.</Text>
+    </Pressable>
+    {practiceExpanded ? <View style={styles.infoCard}><Text style={styles.body}>Use this practice to preview how future access may be released. It does not verify identity and does not submit a real report or create a legal document.</Text><Pressable disabled={serverFrozen} style={[styles.triggerButton, (frozenDemo || serverFrozen) && styles.triggerReset, serverFrozen && styles.disabled]} onPress={() => { setFrozenDemo((value) => !value); setMessage(frozenDemo ? "Practice reset." : "Practice only. No real report or account change was sent."); }}><Text style={styles.triggerText}>{serverFrozen ? "Future Access Confirmed" : frozenDemo ? "Reset Practice" : "Try Future Release"}</Text></Pressable></View> : null}
+    <Pressable style={[styles.policyHeading, styles.technicalPolicyHeading]} onPress={() => setExpanded((value) => !value)} accessibilityRole="button" accessibilityState={{ expanded }}>
+      <Text style={styles.policyTitle}>{expanded ? "▾" : "▸"} Privacy Rules and Technical Details</Text>
+      <Text style={styles.policyHint}>Advanced sharing rules and system information</Text>
+    </Pressable>
+    {expanded ? <View style={styles.policyPanel}>
+      {serverFrozen || frozenDemo ? <Text accessibilityRole="alert" style={styles.message}>Policy is frozen and read-only.</Text> : null}
+      <View style={styles.policyMeta}>
+        <View style={styles.policyMetaRow}><Text style={styles.policyMetaLabel}>Policy ID</Text><Text style={styles.policyMetaValue}>{policyId ?? "Not saved"}</Text></View>
+        <View style={styles.policyMetaRow}><Text style={styles.policyMetaLabel}>Compiled default writing mode</Text><Text style={styles.policyMetaValue}>{defaultWritingMode}</Text></View>
+      </View>
+      <TextInput editable={!serverFrozen && !frozenDemo} value={policy} onChangeText={(value) => { setPolicy(value); setPolicySyntax(undefined); }} multiline style={[styles.policyInput, policySyntax && styles.policyInputError]} placeholder={'protocol trusted_person:\n  may see existence of entries mentioning trusted_person\n  default writing mode lightfix'} placeholderTextColor="#795638" />
+      {policySyntax ? <View accessibilityRole="alert" style={styles.syntaxError}><Text style={styles.syntaxTitle}>PolicySyntaxError · line {policySyntax.line}, column {policySyntax.column}</Text><Text style={styles.syntaxLine}>{policy.split(/\r?\n/)[policySyntax.line - 1] ?? ""}</Text><Text style={styles.syntaxCaret}>{" ".repeat(Math.max(0, policySyntax.column - 1))}^</Text></View> : null}
+      <Pressable disabled={policyBusy || frozenDemo || serverFrozen} style={[styles.compileButton, (frozenDemo || serverFrozen) && styles.disabled]} onPress={compilePolicy}><Text style={styles.primaryText}>{policyBusy ? "Checking..." : "Check and Save"}</Text></Pressable>
+      <View style={styles.factsSection}>
+        <Text style={styles.sectionTitle}>Compiled Facts</Text>
+        <View style={styles.factsCard}><Text selectable style={styles.facts}>{facts || "No compiled facts yet."}</Text></View>
+      </View>
+      {policyId && !serverFrozen ? confirmFreeze ? <View style={styles.infoCard}><Text style={styles.body}>Freeze this policy permanently? Future policy edits will be disabled.</Text><View style={styles.actionRow}><Pressable disabled={policyBusy} onPress={() => void freezePolicy()} style={styles.smallAction}><Text style={styles.actionText}>{policyBusy ? "Freezing..." : "Confirm freeze"}</Text></Pressable><Pressable disabled={policyBusy} onPress={() => setConfirmFreeze(false)} style={styles.smallAction}><Text style={styles.actionText}>Cancel</Text></Pressable></View></View> : <Pressable disabled={policyBusy} style={[styles.compileButton, styles.freezeButton]} onPress={() => setConfirmFreeze(true)}><Text style={styles.primaryText}>Freeze policy</Text></Pressable> : null}
+    </View> : null}
     <Text style={styles.sectionTitle}>Letters and Final Wishes</Text>
     {[...letters, ...finalWishes].map((item) => <View key={item.itemId} style={styles.letterCard}><View style={styles.personHeading}><View style={{ flex: 1 }}><Text style={styles.letterTitle}>✉ {item.title}</Text><Text style={styles.body}>{item.itemType === "FINALWISHES" ? "Released only after the death trigger is confirmed" : item.releaseDate ? "Opens on " + item.releaseDate : "No scheduled date"}</Text></View><Text style={styles.badge}>{item.itemType === "FINALWISHES" ? "FINAL WISHES" : item.isDraft === false ? "LETTER" : "DRAFT"}</Text></View><Text numberOfLines={2} style={styles.body}>{item.content}</Text>{item.isDraft !== false ? <Pressable onPress={() => { setPublishItem(item); setAck(false); }} style={styles.publishButton}><Text style={styles.primaryText}>Publish {item.itemType === "FINALWISHES" ? "Final Wishes" : "letter"}</Text></Pressable> : null}</View>)}
     <Pressable disabled={serverFrozen} style={[styles.writeButton, serverFrozen && styles.disabled]} onPress={() => { setShowWish(true); setWishType("LETTEROFWISHES"); setMessage(""); }}><Text style={styles.primaryText}>+ Write a letter or Final Wishes</Text></Pressable>
@@ -644,7 +668,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
       <View style={styles.backdrop}>
         <View style={[styles.sheet, compact && styles.sheetCompact]}>
           <ScrollView contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
-            <Text style={styles.sectionTitle}>Second User</Text>
+            <Text style={styles.sectionTitle}>Trusted Person</Text>
             <Text style={styles.sheetTitle}>Register a trusted person</Text>
             <TextInput value={inviteName} onChangeText={setInviteName} placeholder="Full name" placeholderTextColor="#795638" style={styles.input} />
             <TextInput value={inviteHandle} onChangeText={setInviteHandle} placeholder="Lowercase handle (e.g. maria)" autoCapitalize="none" autoCorrect={false} placeholderTextColor="#795638" style={styles.input} />
@@ -653,7 +677,7 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
               <MaterialCommunityIcons name={inviteCanReportDeath ? "checkbox-marked" : "checkbox-blank-outline"} size={21} color={ink} />
               <Text style={styles.body}>Designate as death reporter (does not grant diary access)</Text>
             </Pressable>
-            <Text style={styles.body}>Choose at least one trusted person to report the simulated death trigger. Only the designated reporter can submit it.</Text>
+            <Text style={styles.body}>Choose whether this person may confirm future release. They cannot view diary entries unless you give them access.</Text>
             <Text style={styles.sectionTitle}>Relationship</Text>
             <View style={[styles.pill, styles.pillSelected]}><Text style={styles.pillText}>Trusted person</Text></View>
             <View style={styles.infoCard}><Text style={styles.badge}>SUGGESTED ACCESS</Text><Text style={styles.body}>Start with the least access. They can learn that entries mentioning them exist, read summaries of family entries, and receive your letter on its date. Business notes stay hidden. Add more only if you need to.</Text></View>
@@ -674,28 +698,32 @@ export function LegacyModeScreen({ entries, idToken, ownerUid, refreshKey }: Pro
 
     <Modal transparent visible={Boolean(removePerson)} animationType="fade" onRequestClose={() => setRemovePerson(undefined)}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <Text style={styles.sectionTitle}>Remove access</Text>
-          <Text style={styles.body}>Remove {removePerson?.name}’s entry access rules? Their account remains registered, but the policy will no longer grant them access to tagged entries.</Text>
-          <View style={styles.actionRow}>
-            <Pressable disabled={policyBusy} onPress={confirmRemoveAccess} style={[styles.saveButton, policyBusy && styles.dimmed]}><Text style={styles.primaryText}>{policyBusy ? "Removing..." : "Remove access"}</Text></Pressable>
-            <Pressable disabled={policyBusy} onPress={() => setRemovePerson(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable>
-          </View>
+        <View style={[styles.sheet, styles.confirmSheet]}>
+          <ScrollView contentContainerStyle={styles.sheetContent}>
+            <Text style={styles.sheetTitle}>Remove access</Text>
+            <Text style={styles.confirmCopy}>Remove {removePerson?.name}’s entry access rules? Their account remains registered, but the policy will no longer grant them access to tagged entries.</Text>
+            <View style={styles.confirmActions}>
+              <Pressable disabled={policyBusy} onPress={confirmRemoveAccess} style={[styles.saveButton, policyBusy && styles.dimmed]}><Text style={styles.primaryText}>{policyBusy ? "Removing..." : "Remove access"}</Text></Pressable>
+              <Pressable disabled={policyBusy} onPress={() => setRemovePerson(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable>
+            </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>
 
     <Modal transparent visible={Boolean(unregisterPerson)} animationType="fade" onRequestClose={() => setUnregisterPerson(undefined)}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <Text style={styles.sectionTitle}>Unregister trusted person</Text>
-          <Text style={styles.body}>
-            Unregister {unregisterPerson?.name} from this owner? Their access rules, active grants, and outstanding invitations will be revoked. Their account will not be deleted, and you can invite them again later.
-          </Text>
-          <View style={styles.actionRow}>
-            <Pressable disabled={policyBusy} onPress={confirmUnregisterPerson} style={[styles.saveButton, policyBusy && styles.dimmed]}><Text style={styles.primaryText}>{policyBusy ? "Unregistering..." : "Unregister"}</Text></Pressable>
-            <Pressable disabled={policyBusy} onPress={() => setUnregisterPerson(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable>
-          </View>
+        <View style={[styles.sheet, styles.confirmSheet]}>
+          <ScrollView contentContainerStyle={styles.sheetContent}>
+            <Text style={styles.sheetTitle}>Unregister trusted person</Text>
+            <Text style={styles.confirmCopy}>
+              Unregister {unregisterPerson?.name} from this owner? Their access rules, active grants, and outstanding invitations will be revoked. Their account will not be deleted, and you can invite them again later.
+            </Text>
+            <View style={styles.confirmActions}>
+              <Pressable disabled={policyBusy} onPress={confirmUnregisterPerson} style={[styles.saveButton, policyBusy && styles.dimmed]}><Text style={styles.primaryText}>{policyBusy ? "Unregistering..." : "Unregister"}</Text></Pressable>
+              <Pressable disabled={policyBusy} onPress={() => setUnregisterPerson(undefined)} style={styles.cancelButton}><Text style={styles.actionText}>Cancel</Text></Pressable>
+            </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -778,67 +806,78 @@ function getLegacyErrorMessage(error: unknown, action: string): string {
 }
 
 const styles = StyleSheet.create({
-  content: { width: "100%", maxWidth: 1120, alignSelf: "center", paddingHorizontal: 12, paddingTop: 10, paddingBottom: 100, gap: 7 },
-  contentCompact: { maxWidth: 480, paddingHorizontal: 9, paddingTop: 6, gap: 5 },
-  title: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 30, lineHeight: 38 },
-  titleCompact: { fontSize: 27, lineHeight: 32 },
-  sectionTitle: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 15, lineHeight: 19 },
-  body: { color: ink, fontFamily: "Georgia", fontSize: 11, lineHeight: 14 },
-  emptySecondUser: { minHeight: 85, justifyContent: "center", paddingHorizontal: 14, borderWidth: 1, borderColor: border, borderRadius: 10, backgroundColor: card },
-  emptyCopy: { color: "#F6DFC5", fontFamily: "EternitaScript", fontSize: 13, fontStyle: "italic" },
-  personCard: { padding: 9, gap: 5, borderWidth: 1, borderColor: border, borderRadius: 10, backgroundColor: card },
+  content: { width: "100%", maxWidth: 1120, alignSelf: "center", paddingHorizontal: 16, paddingTop: 14, paddingBottom: 100, gap: 10 },
+  contentCompact: { maxWidth: 480, paddingHorizontal: 12, paddingTop: 10, gap: 8 },
+  title: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 34, lineHeight: 42 },
+  titleCompact: { fontSize: 30, lineHeight: 36 },
+  sectionTitle: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 18, lineHeight: 23, marginTop: 4 },
+  body: { color: "#48280E", fontFamily: "Georgia", fontSize: 14, lineHeight: 20 },
+  emptySecondUser: { minHeight: 100, justifyContent: "center", paddingHorizontal: 18, borderWidth: 1, borderColor: border, borderRadius: 12, backgroundColor: "#F1B36C" },
+  emptyCopy: { color: "#48280E", fontFamily: "Georgia", fontSize: 14, lineHeight: 20 },
+  personCard: { padding: 14, gap: 9, borderWidth: 1, borderColor: border, borderRadius: 12, backgroundColor: "#F2C17F" },
   registeredPersonCard: { borderWidth: 1.5, backgroundColor: "#E4A35C" },
-  inviteNotice: { paddingHorizontal: 10, paddingVertical: 7, borderWidth: 1, borderColor: border, borderRadius: 8, backgroundColor: "#F3B872" },
-  inviteCode: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 11 },
-  personDetails: { gap: 2, paddingLeft: 2 },
-  personRule: { color: "#9C3020", fontFamily: "Georgia", fontSize: 9, lineHeight: 12 },
-  personHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 },
-  personName: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 13 },
-  badge: { color: ink, fontFamily: "Georgia", fontWeight: "700", fontSize: 8, borderWidth: 1, borderColor: border, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
-  actionRow: { flexDirection: "row", gap: 6 },
-  smallAction: { flex: 1, minHeight: 28, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: border, borderRadius: 14, backgroundColor: orange },
-  editAccessAction: { minHeight: 40 },
+  inviteNotice: { paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: border, borderRadius: 10, backgroundColor: "#F3B872" },
+  inviteCode: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 13, lineHeight: 18 },
+  personDetails: { gap: 5, paddingLeft: 2 },
+  personRule: { color: "#552214", fontFamily: "Georgia", fontSize: 13, lineHeight: 18 },
+  personHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  personName: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 17, lineHeight: 21 },
+  badge: { color: ink, fontFamily: "Georgia", fontWeight: "700", fontSize: 10, borderWidth: 1, borderColor: border, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 4 },
+  actionRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  smallAction: { flexGrow: 1, flexBasis: 130, minHeight: 42, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: border, borderRadius: 14, backgroundColor: orange, paddingHorizontal: 8 },
+  editAccessAction: { minHeight: 42 },
   removeAction: { backgroundColor: "#E9A15F" },
   unregisterAction: { backgroundColor: "#D88962" },
-  actionText: { color: ink, fontFamily: "Georgia", fontSize: 9 },
-  registerButton: { minHeight: 34, justifyContent: "center", alignItems: "center", borderRadius: 18, backgroundColor: "#A75905", borderColor: "#B16B20", borderWidth: 2 },
-  primaryText: { color: "#FFF6EA", fontFamily: "EternitaDisplayBold", fontSize: 12 },
-  infoCard: { padding: 9, gap: 7, backgroundColor: card, borderWidth: 1, borderColor: border, borderRadius: 9 },
-  triggerButton: { height: 28, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: "#9D3225", borderRadius: 14, backgroundColor: "#EF5149" },
+  actionText: { color: ink, fontFamily: "Georgia", fontSize: 12, lineHeight: 16, fontWeight: "700", textAlign: "center" },
+  registerButton: { minHeight: 48, justifyContent: "center", alignItems: "center", borderRadius: 24, backgroundColor: "#A75905", borderColor: "#B16B20", borderWidth: 2, paddingHorizontal: 14 },
+  primaryText: { color: "#FFF6EA", fontFamily: "EternitaDisplayBold", fontSize: 14, lineHeight: 18 },
+  infoCard: { padding: 14, gap: 9, backgroundColor: "#F1C17E", borderWidth: 1, borderColor: border, borderRadius: 11 },
+  triggerButton: { minHeight: 44, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: "#9D3225", borderRadius: 22, backgroundColor: "#EF5149", paddingHorizontal: 14 },
   triggerReset: { backgroundColor: orange, borderColor: border },
-  triggerText: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 11 },
-  policyHeading: { padding: 9, borderWidth: 1, borderColor: border, borderRadius: 7, backgroundColor: "#AE6D2B", gap: 4 },
-  policyTitle: { color: "#FFF6EA", fontFamily: "EternitaDisplayBold", fontSize: 12 },
-  policyHint: { color: "#F5D7B7", fontFamily: "Georgia", fontSize: 9 },
-  policyPanel: { marginTop: -7, padding: 9, gap: 6, borderWidth: 1, borderColor: border, backgroundColor: "#AE6D2B" },
-  policyInput: { minHeight: 115, padding: 9, borderWidth: 1, borderColor: "#805326", borderRadius: 5, backgroundColor: "#D8A774", color: ink, fontFamily: "Georgia", fontSize: 10, textAlignVertical: "top" },
+  triggerText: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 13, lineHeight: 17 },
+  policyHeading: { paddingHorizontal: 14, paddingVertical: 13, borderWidth: 1, borderColor: border, borderRadius: 10, backgroundColor: "#9C6028", gap: 5 },
+  technicalPolicyHeading: { borderLeftWidth: 5, paddingLeft: 11 },
+  policyTitle: { color: "#FFF6EA", fontFamily: "EternitaDisplayBold", fontSize: 15, lineHeight: 20 },
+  policyHint: { color: "#FFF0DE", fontFamily: "Georgia", fontSize: 12, lineHeight: 17 },
+  policyPanel: { marginTop: -3, padding: 14, gap: 11, borderWidth: 1, borderColor: border, borderRadius: 12, backgroundColor: "#B77A3D" },
+  policyMeta: { gap: 5, padding: 10, borderWidth: 1, borderColor: border, borderRadius: 8, backgroundColor: "#F0C78F" },
+  policyMetaRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  policyMetaLabel: { flex: 1, color: ink, fontFamily: "Georgia", fontSize: 12, lineHeight: 18, fontWeight: "700" },
+  policyMetaValue: { flex: 1, color: ink, fontFamily: "Georgia", fontSize: 12, lineHeight: 18, textAlign: "right" },
+  policyInput: { minHeight: 145, padding: 12, borderWidth: 1, borderColor: "#805326", borderRadius: 8, backgroundColor: "#F0C78F", color: ink, fontFamily: "Georgia", fontSize: 14, lineHeight: 20, textAlignVertical: "top" },
   policyInputError: { borderColor: "#A52E22", borderWidth: 2 },
   syntaxError: { padding: 8, borderWidth: 1, borderColor: "#A52E22", borderRadius: 6, backgroundColor: "#F6B78A", gap: 3 },
   syntaxTitle: { color: "#7C281E", fontFamily: "Georgia", fontWeight: "700", fontSize: 10 },
   syntaxLine: { color: ink, fontFamily: "monospace", fontSize: 10 },
   syntaxCaret: { color: "#A52E22", fontFamily: "monospace", fontSize: 10, marginTop: -2 },
   disabled: { opacity: 0.65 },
-  compileButton: { height: 32, justifyContent: "center", alignItems: "center", borderRadius: 16, backgroundColor: "#895017" },
-  facts: { color: ink, fontFamily: "Georgia", fontSize: 9, lineHeight: 12 },
-  letterCard: { padding: 8, gap: 4, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: card },
-  letterTitle: { color: ink, fontFamily: "Georgia", fontSize: 11, fontWeight: "700" },
-  publishButton: { alignSelf: "flex-start", paddingHorizontal: 9, paddingVertical: 4, borderRadius: 12, backgroundColor: "#A75905" },
-  writeButton: { minHeight: 32, justifyContent: "center", paddingHorizontal: 11, borderWidth: 1, borderColor: border, borderRadius: 8, backgroundColor: "#B67531" },
-  disclaimer: { minHeight: 29, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, borderWidth: 1, borderColor: "#AB3025", borderRadius: 8, backgroundColor: "#E79E58" },
-  disclaimerText: { flex: 1, color: "#FFF0DF", fontFamily: "EternitaScript", fontSize: 12 },
-  message: { color: "#7C281E", fontFamily: "Georgia", fontSize: 10, lineHeight: 14 },
+  compileButton: { minHeight: 44, justifyContent: "center", alignItems: "center", borderRadius: 22, backgroundColor: "#895017" },
+  freezeButton: { marginTop: 1 },
+  factsSection: { gap: 6 },
+  factsCard: { padding: 11, borderWidth: 1, borderColor: border, borderRadius: 8, backgroundColor: "#F0C78F" },
+  facts: { color: ink, fontFamily: "monospace", fontSize: 11, lineHeight: 17 },
+  letterCard: { padding: 12, gap: 7, borderWidth: 1, borderColor: border, borderRadius: 11, backgroundColor: "#F2C17F" },
+  letterTitle: { color: ink, fontFamily: "Georgia", fontSize: 15, lineHeight: 20, fontWeight: "700" },
+  publishButton: { alignSelf: "flex-start", paddingHorizontal: 13, paddingVertical: 8, borderRadius: 16, backgroundColor: "#A75905" },
+  writeButton: { minHeight: 46, justifyContent: "center", alignItems: "center", paddingHorizontal: 12, borderWidth: 1, borderColor: border, borderRadius: 12, backgroundColor: "#B67531" },
+  disclaimer: { minHeight: 42, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 11, borderWidth: 1, borderColor: "#AB3025", borderRadius: 10, backgroundColor: "#E79E58" },
+  disclaimerText: { flex: 1, color: "#562617", fontFamily: "Georgia", fontSize: 12, lineHeight: 17 },
+  message: { color: "#7C281E", fontFamily: "Georgia", fontSize: 13, lineHeight: 18 },
   backdrop: { flex: 1, justifyContent: "flex-end", alignItems: "center", backgroundColor: "rgba(20,10,3,0.62)" },
   sheet: { width: "100%", maxWidth: 680, maxHeight: "91%", borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderColor: border, backgroundColor: orange, overflow: "hidden" },
+  confirmSheet: { width: "94%", maxWidth: 520, maxHeight: "70%", marginHorizontal: 12, marginBottom: 16, borderRadius: 18, borderWidth: 1, borderColor: "#684016", backgroundColor: "#FFF1DB" },
   sheetCompact: { maxWidth: 480 },
   sheetContent: { padding: 12, paddingBottom: 25, gap: 8 },
-  sheetTitle: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 22, lineHeight: 27 },
+  sheetTitle: { color: ink, fontFamily: "EternitaDisplayBold", fontSize: 24, lineHeight: 30 },
+  confirmCopy: { color: "#48280E", fontFamily: "Georgia", fontSize: 15, lineHeight: 22, paddingVertical: 6 },
+  confirmActions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
   pills: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 7 },
   pill: { paddingHorizontal: 11, paddingVertical: 6, borderWidth: 1, borderColor: border, borderRadius: 16, backgroundColor: "#EAA259" },
   pillSelected: { backgroundColor: "#995D1F" },
-  pillText: { color: ink, fontFamily: "Georgia", fontSize: 10 },
-  input: { minHeight: 37, paddingHorizontal: 10, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#C99866", color: ink, fontFamily: "Georgia", fontSize: 11 },
-  dateButton: { minHeight: 38, paddingHorizontal: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#C99866" },
-  dateButtonText: { color: ink, fontFamily: "Georgia", fontSize: 11 },
+  pillText: { color: ink, fontFamily: "Georgia", fontSize: 13, lineHeight: 17 },
+  input: { minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#C99866", color: ink, fontFamily: "Georgia", fontSize: 14 },
+  dateButton: { minHeight: 44, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#C99866" },
+  dateButtonText: { color: ink, fontFamily: "Georgia", fontSize: 14 },
   datePlaceholder: { color: "#795638" },
   calendar: { padding: 8, gap: 5, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#E9A259" },
   calendarHeader: { minHeight: 32, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
@@ -850,15 +889,15 @@ const styles = StyleSheet.create({
   calendarDay: { borderRadius: 16 },
   calendarDaySelected: { backgroundColor: "#995D1F" },
   calendarDayText: { color: ink, fontFamily: "Georgia", fontSize: 11 },
-  messageInput: { minHeight: 105, padding: 10, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#C99866", color: ink, fontFamily: "Georgia", fontSize: 11, textAlignVertical: "top" },
-  saveButton: { flex: 1, minHeight: 36, justifyContent: "center", alignItems: "center", borderRadius: 18, backgroundColor: "#895017" },
-  cancelButton: { minWidth: 100, minHeight: 36, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: border, borderRadius: 18, backgroundColor: "#E6A05B" },
+  messageInput: { minHeight: 140, padding: 12, borderWidth: 1, borderColor: border, borderRadius: 9, backgroundColor: "#C99866", color: ink, fontFamily: "Georgia", fontSize: 14, lineHeight: 20, textAlignVertical: "top" },
+  saveButton: { flex: 1, minHeight: 44, justifyContent: "center", alignItems: "center", borderRadius: 22, backgroundColor: "#895017" },
+  cancelButton: { minWidth: 100, minHeight: 44, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: border, borderRadius: 22, backgroundColor: "#E6A05B" },
   dimmed: { opacity: 0.5 },
   ackRow: { minHeight: 32, flexDirection: "row", alignItems: "center", gap: 7 },
   accessEntry: { padding: 7, gap: 4, borderTopWidth: 1, borderColor: "#A96831" },
-  entryExcerpt: { color: "#654629", fontFamily: "Georgia", fontSize: 9 },
-  accessRow: { flexDirection: "row", gap: 4 },
-  accessPill: { flex: 1, minHeight: 23, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: "#D39A60" },
+  entryExcerpt: { color: "#654629", fontFamily: "Georgia", fontSize: 12, lineHeight: 17 },
+  accessRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  accessPill: { flexGrow: 1, flexBasis: 75, minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: 18, backgroundColor: "#D39A60", paddingHorizontal: 5 },
   accessPillSelected: { backgroundColor: "#995D1F" },
-  accessText: { color: ink, fontFamily: "Georgia", fontSize: 7, fontWeight: "700" },
+  accessText: { color: ink, fontFamily: "Georgia", fontSize: 10, lineHeight: 14, fontWeight: "700" },
 });
