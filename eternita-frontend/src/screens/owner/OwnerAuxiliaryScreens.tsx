@@ -83,6 +83,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, refre
   const [constellationPhotoRemoving, setConstellationPhotoRemoving] = useState(false);
   const [constellationPhotoError, setConstellationPhotoError] = useState("");
   const [selectedPersonHandle, setSelectedPersonHandle] = useState("");
+  const [showAllConstellations, setShowAllConstellations] = useState(false);
   const [groupedConstellationEntries, setGroupedConstellationEntries] = useState<DiaryEntryItem[]>([]);
   const [constellationLoading, setConstellationLoading] = useState(false);
   const [starfieldSize, setStarfieldSize] = useState({ width: 0, height: 0 });
@@ -99,10 +100,10 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, refre
   const calendarMonth = availableMonths.includes(month) ? month : availableMonths[0] ?? month;
   const chainEntries = useMemo(() => entries.filter((entry) => !entry.isDraft).sort((a, b) => (a.sequence ?? Number.MAX_SAFE_INTEGER) - (b.sequence ?? Number.MAX_SAFE_INTEGER)), [entries]);
   const constellationEntries = useMemo(
-    () => selectedPersonHandle
+    () => selectedPersonHandle && !showAllConstellations
       ? groupedConstellationEntries
       : entries.filter((entry) => !entry.isDraft).slice(0, STAR_POSITIONS.length),
-    [entries, groupedConstellationEntries, selectedPersonHandle],
+    [entries, groupedConstellationEntries, selectedPersonHandle, showAllConstellations],
   );
   const moodEntries = useMemo(
     () => entries.filter((entry) => !entry.isDraft && (selectedMood === undefined || entry.mood === selectedMood)),
@@ -136,7 +137,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, refre
       .then((result) => {
         if (current) {
           setPeople(result.people);
-          if (!selectedPersonHandle && result.people[0]?.handle) {
+          if (!selectedPersonHandle && !showAllConstellations && result.people[0]?.handle) {
             setSelectedPersonHandle(result.people[0].handle);
           }
         }
@@ -145,10 +146,10 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, refre
         if (current) setCalendarError(error instanceof Error ? error.message : "Could not load trusted people.");
       });
     return () => { current = false; };
-  }, [idToken, refreshKey, screen, selectedPersonHandle]);
+  }, [idToken, refreshKey, screen, selectedPersonHandle, showAllConstellations]);
 
   useEffect(() => {
-    if (!idToken || screen !== "Star" || !selectedPersonHandle) return;
+    if (!idToken || screen !== "Star" || !selectedPersonHandle || showAllConstellations) return;
     let current = true;
     void Promise.resolve().then(() => {
       if (!current) return;
@@ -181,7 +182,7 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, refre
         });
     });
     return () => { current = false; };
-  }, [idToken, ownerUid, refreshKey, screen, selectedPersonHandle]);
+  }, [idToken, ownerUid, refreshKey, screen, selectedPersonHandle, showAllConstellations]);
 
   useEffect(() => {
     if (!idToken || !constellationEntry || screen !== "Star") return;
@@ -335,11 +336,29 @@ export function OwnerAuxiliaryScreen({ screen, entries, idToken, ownerUid, refre
     return <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.title}>Constellation</Text>
       {people.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.personPicker}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Show all published memories"
+          accessibilityState={{ selected: showAllConstellations }}
+          onPress={() => {
+            setShowAllConstellations(true);
+            setSelectedPersonHandle("");
+            setConstellationLoading(false);
+            setConstellationEntry(undefined);
+            setConstellationPhotoUrl(null);
+          }}
+          style={[styles.personChip, showAllConstellations && styles.personChipSelected]}
+        >
+          <Text style={[styles.personChipText, showAllConstellations && styles.personChipTextSelected]}>
+            All
+          </Text>
+        </Pressable>
         {people.map((person) => <Pressable
           key={person.uid}
           accessibilityRole="button"
           accessibilityState={{ selected: selectedPersonHandle === person.handle }}
           onPress={() => {
+            setShowAllConstellations(false);
             setSelectedPersonHandle(person.handle);
             setConstellationEntry(undefined);
             setConstellationPhotoUrl(null);
