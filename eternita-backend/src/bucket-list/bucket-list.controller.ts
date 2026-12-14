@@ -32,6 +32,12 @@ export class BucketListController {
     return this.bucketList.list(request.uid, query.status);
   }
 
+  @Get("shared/:ownerUid")
+  @RequireRoles("recipient")
+  listShared(@Req() request: { uid: string }, @Param("ownerUid") ownerUid: string) {
+    return this.bucketList.listShared(ownerUid, request.uid);
+  }
+
   @Patch(":id")
   @RequireRoles("owner")
   update(@Req() request: { uid: string }, @Param("id") id: string, @Body(new ZodValidationPipe(updateBucketItemSchema)) body: UpdateBucketItemDto) {

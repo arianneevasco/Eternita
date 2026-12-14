@@ -15,3 +15,6 @@ export type JoinInviteDto = z.infer<typeof joinInviteSchema>;
 
 export const deathReporterSchema = z.object({ enabled: z.boolean() }).strict();
 export type DeathReporterDto = z.infer<typeof deathReporterSchema>;
+
+export const bucketListAccessSchema = z.object({ enabled: z.boolean() }).strict();
+export type BucketListAccessDto = z.infer<typeof bucketListAccessSchema>;

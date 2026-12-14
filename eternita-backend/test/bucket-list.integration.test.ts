@@ -134,6 +134,76 @@ jest.setTimeout(30_000);
     expect(remaining.body.map((item: { id: string }) => item.id)).toEqual([first.body.id]);
   });
 
+  it("shares the bucket list only with a linked recipient after owner approval", async () => {
+    const ownerUid = unique("owner");
+    const otherOwnerUid = unique("owner");
+    const recipientUid = unique("recipient");
+    const otherRecipientUid = unique("recipient");
+    await seedProfile(ownerUid);
+    await seedProfile(otherOwnerUid);
+    await seedProfile(recipientUid, "recipient");
+    await seedProfile(otherRecipientUid, "recipient");
+    await getDb().collection("users").doc(recipientUid).update({ ownerUid });
+    await getDb().collection("users").doc(otherRecipientUid).update({
+      ownerUid: otherOwnerUid,
+      canViewBucketList: true,
+    });
+
+    const item = await createItem(ownerUid, "Visit Kyoto");
+    const privateList = await request(app.getHttpServer())
+      .get(`/bucket-list/shared/${ownerUid}`)
+      .set("x-test-uid", recipientUid)
+      .expect(200);
+    expect(privateList.body).toEqual({ accessGranted: false, items: [] });
+
+    await request(app.getHttpServer())
+      .patch(`/people/${recipientUid}/bucket-list-access`)
+      .set("x-test-uid", ownerUid)
+      .send({ enabled: true })
+      .expect(200, { uid: recipientUid, canViewBucketList: true });
+
+    const people = await request(app.getHttpServer())
+      .get("/people")
+      .set("x-test-uid", ownerUid)
+      .expect(200);
+    expect(people.body.people).toEqual(expect.arrayContaining([
+      expect.objectContaining({ uid: recipientUid, canViewBucketList: true }),
+    ]));
+
+    const sharedList = await request(app.getHttpServer())
+      .get(`/bucket-list/shared/${ownerUid}`)
+      .set("x-test-uid", recipientUid)
+      .expect(200);
+    expect(sharedList.body).toMatchObject({
+      accessGranted: true,
+      items: [expect.objectContaining({ id: item.body.id, title: "Visit Kyoto" })],
+    });
+
+    await request(app.getHttpServer())
+      .patch(`/bucket-list/${item.body.id}`)
+      .set("x-test-uid", recipientUid)
+      .send({ title: "Change this item" })
+      .expect(403);
+
+    const mismatchedOwner = await request(app.getHttpServer())
+      .get(`/bucket-list/shared/${ownerUid}`)
+      .set("x-test-uid", otherRecipientUid)
+      .expect(200);
+    expect(mismatchedOwner.body).toEqual({ accessGranted: false, items: [] });
+
+    await request(app.getHttpServer())
+      .patch(`/people/${recipientUid}/bucket-list-access`)
+      .set("x-test-uid", ownerUid)
+      .send({ enabled: false })
+      .expect(200, { uid: recipientUid, canViewBucketList: false });
+
+    const revokedList = await request(app.getHttpServer())
+      .get(`/bucket-list/shared/${ownerUid}`)
+      .set("x-test-uid", recipientUid)
+      .expect(200);
+    expect(revokedList.body).toEqual({ accessGranted: false, items: [] });
+  });
+
   it("sets completedAt when marked done and clears it when reopened", async () => {
     const ownerUid = unique("owner");
     await seedProfile(ownerUid);

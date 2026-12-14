@@ -36,6 +36,7 @@ export interface ActivityDetailsByAction {
   recipientUnregistered: { recipientUid?: string };
   roleAssigned: { inviteId?: string; recipientUid?: string; role?: string };
   deathReporterChanged: { requesterUid?: string; canReportDeath?: boolean };
+  bucketListAccessChanged: { recipientUid?: string; canViewBucketList?: boolean };
   sessionStarted: { sessionIdHash?: string };
   diaryEntryCreated: { entryId?: string };
   diaryEntryUpdated: { entryId?: string; changedFields?: string[] };
@@ -69,6 +70,7 @@ const ACTIVITY_DETAIL_ALLOWLIST: Record<ActivityAction, readonly string[]> = {
   recipientJoined: ["inviteId", "recipientUid", "role"], recipientUnregistered: ["recipientUid"],
   roleAssigned: ["inviteId", "recipientUid", "role"],
   deathReporterChanged: ["requesterUid", "canReportDeath"],
+  bucketListAccessChanged: ["recipientUid", "canViewBucketList"],
   sessionStarted: ["sessionIdHash"], diaryEntryCreated: ["entryId"], diaryEntryUpdated: ["entryId", "changedFields"],
   diaryEntryPublished: ["entryId"], entryFavoriteChanged: ["entryId", "changedFields"], entryHidden: ["entryId"],
 };

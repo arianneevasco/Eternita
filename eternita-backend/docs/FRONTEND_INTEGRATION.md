@@ -193,7 +193,7 @@ Other entry routes:
 
 ### Bucket list
 
-All bucket-list routes require a Firebase bearer token and the authenticated profile must have the `owner` role. Items are scoped to the caller; clients do not send an `ownerId`.
+Owner write and management routes require a Firebase bearer token and the authenticated profile must have the `owner` role. Items are scoped to the caller; clients do not send an `ownerId`.
 
 **`POST /bucket-list`** creates an open item. Strict JSON body:
 
@@ -208,6 +208,10 @@ All bucket-list routes require a Firebase bearer token and the authenticated pro
 **`PATCH /bucket-list/:id`** accepts a strict, nonempty subset of `title`, `notes`, and `status` (`"open"` or `"done"`), with the same title/notes limits. Success is HTTP 200 and returns the complete item. Marking done sets `completedAt`; changing back to open clears it.
 
 **`DELETE /bucket-list/:id`** returns HTTP 200 `{id,deleted:true}`. Another owner's item ID and a nonexistent ID both return the same normalized 404 response. Missing/invalid token is 401; a non-owner role is 403; invalid input is 400. After the death trigger, create/update/delete return 409 while list remains available.
+
+Bucket-list sharing is controlled separately from diary policies. **`PATCH /people/:personUid/bucket-list-access`** requires the owner role and a strict `{"enabled":true}` or `{"enabled":false}` body. It updates `canViewBucketList` for a recipient linked to that owner; owners cannot change it after the death trigger. **`GET /people`** includes the current `canViewBucketList` boolean for each linked person.
+
+**`GET /bucket-list/shared/:ownerUid`** requires the recipient role. It returns `{accessGranted:false,items:[]}` unless the authenticated recipient is linked to that owner and the owner has enabled bucket-list access. When access is granted, it returns `{accessGranted:true,items:[...]}` with the owner's items newest first. Shared access is read-only; recipient write routes remain forbidden.
 
 ### Speech transcription
 

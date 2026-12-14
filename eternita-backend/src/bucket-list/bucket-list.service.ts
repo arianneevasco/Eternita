@@ -39,6 +39,30 @@ export class BucketListService {
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id));
   }
 
+  async listShared(ownerId: string, recipientUid: string): Promise<{ accessGranted: boolean; items: BucketItem[] }> {
+    const ownerReference = this.db.collection("users").doc(ownerId);
+    const recipientReference = this.db.collection("users").doc(recipientUid);
+    const [ownerSnapshot, recipientSnapshot] = await Promise.all([
+      ownerReference.get(),
+      recipientReference.get(),
+    ]);
+    const owner = ownerSnapshot.data();
+    const recipient = recipientSnapshot.data();
+
+    if (
+      !ownerSnapshot.exists
+      || owner?.role !== "owner"
+      || !recipientSnapshot.exists
+      || recipient?.role !== "recipient"
+      || recipient.ownerUid !== ownerId
+      || recipient.canViewBucketList !== true
+    ) {
+      return { accessGranted: false, items: [] };
+    }
+
+    return { accessGranted: true, items: await this.list(ownerId) };
+  }
+
   async update(ownerId: string, id: string, dto: UpdateBucketItemDto): Promise<BucketItem> {
     const ownerReference = this.db.collection("users").doc(ownerId);
     const itemReference = this.collection(ownerId).doc(id);

@@ -4,7 +4,7 @@ import { getDb } from "../config/firebase";
 import { AuthGuard } from "../auth/auth.guard";
 import { AllowUnverifiedEmail } from "../auth/allow-unverified-email.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
-import { createInviteSchema, CreateInviteDto, deathReporterSchema, DeathReporterDto, joinInviteSchema, JoinInviteDto } from "./people.dto";
+import { bucketListAccessSchema, BucketListAccessDto, createInviteSchema, CreateInviteDto, deathReporterSchema, DeathReporterDto, joinInviteSchema, JoinInviteDto } from "./people.dto";
 import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOperation, ApiResponse, ApiTags, ApiUnauthorizedResponse } from "@nestjs/swagger";
 import { RequireRoles } from "../auth/require-roles.decorator";
 import { writeActivityInTransaction } from "../activity/activity.service";
@@ -215,6 +215,7 @@ export class PeopleController {
         name: data.name,
         handle: data.handle,
         canReportDeath: data.canReportDeath === true,
+        canViewBucketList: data.canViewBucketList === true,
       };
     });
 
@@ -261,6 +262,43 @@ export class PeopleController {
     });
 
     return { uid: personUid, canReportDeath: body.enabled };
+  }
+
+  @Patch("people/:personUid/bucket-list-access")
+  @RequireRoles("owner")
+  @ApiOperation({ summary: "Allow or stop a trusted person from viewing the owner's bucket list" })
+  async setBucketListAccess(
+    @Req() request: any,
+    @Param("personUid") personUid: string,
+    @Body(new ZodValidationPipe(bucketListAccessSchema)) body: BucketListAccessDto,
+  ) {
+    const db = getDb();
+    const ownerUid = request.uid;
+    const ownerReference = db.collection("users").doc(ownerUid);
+    const personReference = db.collection("users").doc(personUid);
+
+    await db.runTransaction(async (transaction) => {
+      const [ownerSnapshot, personSnapshot] = await Promise.all([
+        transaction.get(ownerReference),
+        transaction.get(personReference),
+      ]);
+      if (ownerSnapshot.data()?.deceased === true) {
+        throw new ConflictException(CLIENT_MESSAGES.POLICY_AFTER_DEATH);
+      }
+      const person = personSnapshot.data();
+      if (!ownerSnapshot.exists || !personSnapshot.exists || person?.role !== "recipient" || person.ownerUid !== ownerUid) {
+        throw new NotFoundException(CLIENT_MESSAGES.TRUSTED_PERSON_NOT_FOUND);
+      }
+
+      const now = new Date();
+      transaction.update(personReference, { canViewBucketList: body.enabled, updatedAt: now });
+      writeActivityInTransaction(transaction, ownerUid, ownerUid, {
+        action: "bucketListAccessChanged",
+        details: { recipientUid: personUid, canViewBucketList: body.enabled },
+      }, now, db);
+    });
+
+    return { uid: personUid, canViewBucketList: body.enabled };
   }
 
   @Delete("people/:personUid")
