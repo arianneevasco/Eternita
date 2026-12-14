@@ -2,7 +2,7 @@ import {
   Token,
   tokenize,
 } from "./lexer";
-import { PolicySyntaxError } from "./errors";
+import { PolicySyntaxError } from "./policy-syntax-error";
 import {
   PolicyProgram,
   Protocol,
@@ -17,6 +17,7 @@ import {
 const MODES: WritingMode[] = [
   "verbatim",
   "lightfix",
+  "light_fix" as WritingMode,
   "review",
 ];
 
@@ -33,11 +34,15 @@ export function parsePolicy(
 
   function fail(
     message: string,
-    line?: number
+    line = peek().line,
+    column = peek().column,
+    expected = message
   ): never {
     throw new PolicySyntaxError(
       message,
-      line ?? peek().line
+      line,
+      column,
+      expected
     );
   }
 
@@ -68,13 +73,13 @@ export function parsePolicy(
     const token = peek();
 
     if (!isWord(token)) {
-      fail("Expected a name");
+      fail("Expected a name", token.line, token.column, "name");
     }
 
     if (
       !/^[a-z][a-z0-9_]{0,30}$/.test(token.value)
     ) {
-      fail("Invalid identifier");
+      fail("Invalid identifier", token.line, token.column, "lowercase identifier");
     }
 
     advance();
@@ -103,7 +108,9 @@ export function parsePolicy(
     if (statements.length === 0) {
       fail(
         `Protocol "${owner}" has no statements`,
-        line
+        line,
+        peek().column,
+        "statement"
       );
     }
 
@@ -133,7 +140,7 @@ export function parsePolicy(
       return mode();
     }
 
-    fail("Unsupported policy statement");
+    fail("Unsupported policy statement", peek().line, peek().column, "permission, letter release, custody transfer, or default writing mode");
   }
 
   function see(): SeeStatement {
@@ -151,7 +158,7 @@ export function parsePolicy(
     const action = peek().value;
 
     if (action !== "see" && action !== "read") {
-      fail("Unsupported access verb");
+      fail("Unsupported access verb", peek().line, peek().column, '"see" or "read"');
     }
 
     advance();
@@ -160,9 +167,10 @@ export function parsePolicy(
 
     if (
       kind !== "existence" &&
-      kind !== "summary"
+      kind !== "summary" &&
+      kind !== "full"
     ) {
-      fail("Unsupported action");
+      fail("Unsupported information type", peek().line, peek().column, '"existence" or "summary" (or "full" as currently accepted)');
     }
 
     advance();
@@ -176,17 +184,22 @@ export function parsePolicy(
       by !== "mentioning" &&
       by !== "tagged"
     ) {
-      fail("Unsupported topic type");
+      fail("Unsupported topic condition", peek().line, peek().column, '"mentioning" or "tagged"');
     }
 
     advance();
 
-    const value = name();
+    const valueToken = peek();
+    if (!isWord(valueToken) && valueToken.type !== "STRING") {
+      fail("Expected a name or quoted topic", valueToken.line, valueToken.column, "name or string");
+    }
+    const value = valueToken.value;
+    advance();
 
     return {
       type: "see",
       allow,
-      kind: kind as "existence" | "summary",
+      kind: kind as "existence" | "summary" | "full",
       by:
         by === "mentioning"
           ? "mentions"
@@ -220,7 +233,7 @@ export function parsePolicy(
     }
 
     if (titleParts.length === 0) {
-      fail("Letter title must not be empty");
+      fail("Letter title must not be empty", peek().line, peek().column, "title word");
     }
 
     const title = titleParts.join(" ");
@@ -231,26 +244,33 @@ export function parsePolicy(
     if (recipient !== owner) {
       fail(
         "Letter recipient must match the surrounding protocol",
-        line
+        line,
+        peek().column,
+        `recipient "${owner}"`
       );
     }
 
     expectWord("when");
     expectWord("date");
 
+    let comparison: ">=" | "on" = "on";
+    if (peek().type === "SYMBOL" && peek().value === ">=") {
+      comparison = ">=";
+      advance();
+    }
     const dateToken = peek();
 
     if (dateToken.type !== "DATE") {
-      fail("Expected a date");
+      fail("Expected a date", dateToken.line, dateToken.column, "YYYY-MM-DD date");
     }
 
     advance();
-
     return {
       type: "release",
       title,
       to: recipient,
       on: dateToken.value,
+      comparison,
       line,
     };
   }
@@ -261,10 +281,21 @@ export function parsePolicy(
     expectWord("transfer");
     expectWord("custody");
     expectWord("to");
-
+    const recipient = name();
+    let condition: CustodyStatement["condition"];
+    if (peek().value === "if") {
+      advance(); expectWord("trustee"); expectWord("unavailable"); expectWord("for");
+      const duration = peek();
+      if (duration.type !== "NUMBER" || !/^\d+$/.test(duration.value)) {
+        fail("Expected a duration in days", duration.line, duration.column, "number of days");
+      }
+      advance(); expectWord("days");
+      condition = { kind: "trustee-unavailable", days: Number(duration.value) };
+    }
     return {
       type: "custody",
-      to: name(),
+      to: recipient,
+      ...(condition ? { condition } : {}),
       line,
     };
   }
@@ -275,6 +306,7 @@ export function parsePolicy(
     expectWord("default");
     expectWord("writing");
     expectWord("mode");
+    if (peek().type === "SYMBOL" && peek().value === ":") advance();
 
     const token = peek();
 
@@ -283,14 +315,14 @@ export function parsePolicy(
         token.value as WritingMode
       )
     ) {
-      fail("Unsupported writing mode");
+      fail("Unsupported writing mode", token.line, token.column, '"verbatim", "lightfix", or "review"');
     }
 
     advance();
 
     return {
       type: "mode",
-      mode: token.value as WritingMode,
+      mode: (token.value === "light_fix" ? "lightfix" : token.value) as WritingMode,
       line,
     };
   }
@@ -304,7 +336,9 @@ export function parsePolicy(
     if (names.has(protocolNode.name)) {
       fail(
         `Duplicate protocol for "${protocolNode.name}"`,
-        protocolNode.line
+        protocolNode.line,
+        peek().column,
+        "unique protocol name"
       );
     }
 

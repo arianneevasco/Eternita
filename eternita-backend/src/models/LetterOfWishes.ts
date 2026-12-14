@@ -1,8 +1,9 @@
 import { Entry } from "./Entry";
+import { isLetterReleaseDateReached } from "../diary/letter-release-date";
 
 export class LetterOfWishes extends Entry {
-  releaseDate: string;
-  recipient: string;
+  private readonly letterReleaseDate: string;
+  private readonly letterRecipient: string;
 
   constructor(
     id: string,
@@ -22,8 +23,16 @@ export class LetterOfWishes extends Entry {
       throw new Error("Recipient cannot be empty.");
     }
 
-    this.releaseDate = releaseDate;
-    this.recipient = recipient;
+    this.letterReleaseDate = releaseDate;
+    this.letterRecipient = recipient;
+  }
+
+  get releaseDate(): string {
+    return this.letterReleaseDate;
+  }
+
+  get recipient(): string {
+    return this.letterRecipient;
   }
 
   describe(): string {
@@ -35,8 +44,6 @@ export class LetterOfWishes extends Entry {
   }
 
   isReadable(): boolean {
-    const today = new Date().toISOString().split("T")[0];
-
-    return this.text.trim().length > 0 && this.releaseDate <= today;
+    return this.text.trim().length > 0 && isLetterReleaseDateReached(this.releaseDate);
   }
 }

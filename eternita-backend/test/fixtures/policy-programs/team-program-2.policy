@@ -1,0 +1,8 @@
+protocol ana:
+  release letter graduation wishes to ana when date >= 2030-06-15
+  default writing mode: light_fix
+  may see summary of entries mentioning school
+
+protocol luis:
+  release letter birthday note to luis when date 2032-01-01
+  default writing mode review

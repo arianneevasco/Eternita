@@ -6,12 +6,13 @@ describe("processEntry", () => {
     const entry = createEntry("entry-1", "  maria   visited  baguio .  ");
     const original = structuredClone(entry);
 
-    const processed = processEntry(entry);
+    const processed = processEntry(entry, "lightfix");
 
     expect(entry).toEqual(original);
     expect(processed).not.toBe(entry);
     expect(processed.normalizedText).toBe("maria visited baguio .");
     expect(processed.correctedText).toBe("Maria visited baguio.");
+    expect(processed.finalText).toBe("Maria visited baguio.");
   });
 
   test("produces the same result for the same input", () => {
@@ -28,6 +29,7 @@ describe("processEntry", () => {
     expect(processed.names).toEqual([]);
     expect(processed.topics).toEqual([]);
     expect(processed.correctedText).toBe("");
+    expect(processed.finalText).toBe("");
     expect(processed.diff).toEqual([]);
   });
 

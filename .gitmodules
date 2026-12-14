@@ -1,0 +1,3 @@
+[submodule "Eternita-frontend"]
+	path = Eternita-frontend
+	url = https://github.com/arianneevasco/Eternita-.git

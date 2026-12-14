@@ -20,7 +20,7 @@ export interface ChainVerificationResult {
 }
 
 export class TamperDetected extends Error {
-  constructor(message: string) {
+  constructor(message = "Tamper detected.") {
     super(message);
     this.name = "TamperDetected";
   }

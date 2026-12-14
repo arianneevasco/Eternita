@@ -1,0 +1,111 @@
+(* Policy grammar used by the lexer and parser. *)
+
+(* Tokens *)
+
+Keyword = "protocol" | "grant" | "revoke" | "may" | "see" | "existence"
+        | "of" | "entries" | "mentioning" | "read" | "summary" | "full"
+        | "tagged" | "release" | "letter" | "to" | "when" | "date"
+        | "transfer" | "custody" | "if" | "trustee" | "unavailable"
+        | "for" | "days" | "default" | "writing" | "mode" ;
+
+NameLexeme = Letter, { Letter | Digit | "_" } ;
+Identifier = LowercaseLetter, { LowercaseLetter | Digit | "_" } ;
+
+StringToken = '"', { any character except '"' }, '"' ;
+DateToken = Digit, Digit, Digit, Digit, "-", Digit, Digit, "-", Digit, Digit ;
+NumberToken = Digit, { Digit } ;
+Symbol = ":" | ";" | "," | "(" | ")" | "{" | "}" | ">=" ;
+EOF = end of input ;
+
+(* Parser rules *)
+
+Policy = Protocol, { Protocol }, EOF ;
+
+Protocol = "protocol", Name, ":", Statement, { Statement } ;
+
+Statement = SeeStatement | ReleaseStatement | CustodyStatement | ModeStatement ;
+
+SeeStatement = "may", [ "not" ], AccessVerb, InformationKind,
+               "of", "entries", TopicCondition, TopicValue ;
+AccessVerb = "see" | "read" ;
+InformationKind = "existence" | "summary" | "full" ;
+TopicCondition = "mentioning" | "tagged" ;
+TopicValue = Name | StringToken ;
+
+ReleaseStatement = "release", "letter", ReleaseTitle,
+                   "to", Name, "when", "date", [ ">=" ], Date ;
+ReleaseTitle = ReleaseTitleToken, { ReleaseTitleToken } ;
+ReleaseTitleToken = any token other than EOF, selected so that it does not
+                    begin the delimiter sequence "to", WordToken, "when" ;
+WordToken = KeywordToken | NameToken ;
+
+CustodyStatement = "transfer", "custody", "to", Name,
+                   [ "if", "trustee", "unavailable", "for", NumberToken, "days" ] ;
+
+ModeStatement = "default", "writing", "mode", [ ":" ], WritingMode ;
+WritingMode = "verbatim" | "lightfix" | "light_fix" | "review" ;
+
+(* Meaning of each statement:
+   - protocol names the person the rules apply to; it does not grant access.
+   - may creates the grant or deny facts used for entry access checks.
+   - release records the release date for a letter.
+   - transfer records a custody recipient and condition; it does not grant entry access or trigger a handover.
+   - default writing mode sets the mode for the whole policy; the default is verbatim.
+*)
+
+(* Names and characters *)
+Name = Identifier ;
+KeywordToken = token classified KEYWORD by the lexer ;
+NameToken = token classified NAME by the lexer ;
+Date = DATE token ;
+
+Letter = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J"
+       | "K" | "L" | "M" | "N" | "O" | "P" | "Q" | "R" | "S" | "T"
+       | "U" | "V" | "W" | "X" | "Y" | "Z"
+       | "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j"
+       | "k" | "l" | "m" | "n" | "o" | "p" | "q" | "r" | "s" | "t"
+       | "u" | "v" | "w" | "x" | "y" | "z" ;
+LowercaseLetter = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i"
+                | "j" | "k" | "l" | "m" | "n" | "o" | "p" | "q" | "r"
+                | "s" | "t" | "u" | "v" | "w" | "x" | "y" | "z" ;
+Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+
+(* The parser also checks names, duplicates, and required statements. *)
+
+(* Valid examples *)
+(* V1: permission *)
+protocol maria:
+  may see existence of entries mentioning maria
+
+(* V2: allow and deny *)
+protocol juan:
+  may read summary of entries tagged family
+  may not read full of entries tagged health
+
+(* V3: letter release *)
+protocol ana:
+  release letter To my daughter to ana when date 2040-05-01
+
+(* V4: custody and writing mode *)
+protocol luis:
+  transfer custody to trustee
+  default writing mode lightfix
+
+(* V5: multiple protocols *)
+protocol maria:
+  may read full of entries tagged travel
+protocol juan:
+  default writing mode verbatim
+
+(* Invalid examples *)
+(* I1: uppercase identifier *)
+protocol Maria:
+  may read summary of entries tagged family
+
+(* I2: unsupported verb *)
+protocol maria:
+  may watch summary of entries tagged family
+
+(* I3: wrong recipient *)
+protocol maria:
+  release letter To my daughter to juan when date 2040-05-01

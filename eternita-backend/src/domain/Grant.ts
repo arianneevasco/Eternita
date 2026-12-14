@@ -1,4 +1,4 @@
-export type GrantAction = "existence" | "summary" | "metadata" | "quotation";
+export type GrantAction = "existence" | "summary" | "full" | "metadata" | "quotation";
 
 export type GrantEffect = "allow" | "deny";
 
@@ -7,18 +7,26 @@ export type GrantTopic =
   | { type: "tagged"; value: string };
 
 export class Grant {
+  private readonly grantTopic: GrantTopic;
+
   constructor(
     public readonly id: string,
     public readonly action: GrantAction,
-    public readonly topic: GrantTopic,
+    topic: GrantTopic,
     public readonly effect: GrantEffect
-  ) {}
+  ) {
+    this.grantTopic = Object.freeze({ ...topic });
+  }
+
+  get topic(): GrantTopic {
+    return { ...this.grantTopic };
+  }
 
   matches(action: GrantAction, topic: GrantTopic): boolean {
     return (
       this.action === action &&
-      this.topic.type === topic.type &&
-      this.topic.value === topic.value
+      this.grantTopic.type === topic.type &&
+      this.grantTopic.value === topic.value
     );
   }
 

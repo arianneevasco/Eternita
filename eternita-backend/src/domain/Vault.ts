@@ -1,7 +1,4 @@
-import { Owner } from "./Owner";
-import { Beneficiary } from "./Beneficiary";
 import { Protocol } from "./Protocol";
-import { Grant } from "./Grant";
 
 export interface VaultEntry {
   id: string;
@@ -27,27 +24,15 @@ export class Vault {
 
   addEntry(entry: VaultEntry): void {
     this.ensureNotFrozen();
-    this.entries.push(entry);
+    this.entries.push(this.copyEntry(entry));
   }
 
   getEntryCount(): number {
     return this.entries.length;
   }
 
-  getEntriesForOwner(): VaultEntry[] {
-    return [...this.entries];
-  }
-
-  getPermittedEntries(beneficiary: Beneficiary): VaultEntry[] {
-    const protocol = beneficiary.getProtocol();
-
-    if (!protocol) {
-      return [];
-    }
-
-    return this.entries.filter((entry) =>
-      this.isEntryPermitted(protocol, entry)
-    );
+  getEntriesForOwner(): readonly VaultEntry[] {
+    return this.entries.map((entry) => this.copyEntry(entry));
   }
 
   addProtocol(protocol: Protocol): void {
@@ -71,51 +56,12 @@ export class Vault {
     return this.isFrozen;
   }
 
-  private isEntryPermitted(
-    protocol: Protocol,
-    entry: VaultEntry
-  ): boolean {
-    const actions: Array<"existence" | "summary"> = [
-      "existence",
-      "summary",
-    ];
-
-    for (const action of actions) {
-      if (this.hasMatchingDeny(protocol, action, entry)) {
-        return false;
-      }
-    }
-
-    return this.hasMatchingAllow(protocol, entry);
-  }
-
-  private hasMatchingDeny(
-    protocol: Protocol,
-    action: "existence" | "summary",
-    entry: VaultEntry
-  ): boolean {
-    return protocol.getGrants().some((grant) =>
-      grant.isDeny() &&
-      grant.matches(action, { type: "tagged", value: "health" }) &&
-      entry.tags.includes("health")
-    );
-  }
-
-  private hasMatchingAllow(protocol: Protocol, entry: VaultEntry): boolean {
-    return protocol.getGrants().some((grant) =>
-      grant.isAllow() && this.grantMatchesEntry(grant, entry)
-    );
-  }
-
-  private grantMatchesEntry(
-    grant: Grant,
-    entry: VaultEntry
-  ): boolean {
-    if (grant.topic.type === "mentioning") {
-      return entry.mentionedPeople.includes(grant.topic.value);
-    }
-
-    return entry.tags.includes(grant.topic.value);
+  private copyEntry(entry: VaultEntry): VaultEntry {
+    return {
+      ...entry,
+      tags: [...entry.tags],
+      mentionedPeople: [...entry.mentionedPeople],
+    };
   }
 
   private ensureNotFrozen(): void {
