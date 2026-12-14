@@ -51,6 +51,10 @@ The frontend package is nested at `Eternita-frontend/eternita-frontend`.
 
 Use the same Firebase project for the frontend and backend. For local app use, the backend needs a reachable Firestore database and the frontend uses Firebase Authentication.
 
+### Configure the custom password-reset page
+
+The Forgot Password email is handled by the frontend route `Eternita-frontend/eternita-frontend/src/app/reset-password.tsx`, which verifies Firebase's reset code and asks the user to enter and confirm a new password. To use it, set the **Password reset** email template's action URL in Firebase Console to the hosted frontend's `/reset-password` route, and add that host to Authentication's **Authorized domains**. For local testing, the Expo web server must be running and reachable at the same host and port used in the action URL. A deployed app should use its HTTPS URL.
+
 ## Install and configure the backend
 
 Open a terminal at the repository root:
