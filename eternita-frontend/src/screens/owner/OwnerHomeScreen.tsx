@@ -182,6 +182,7 @@ export function OwnerHomeScreen({
   const [policyModeLoad, setPolicyModeLoad] = useState<{ token: string; error: string }>();
   const [entryDate, setEntryDate] = useState(() => getLocalDate());
   const [entryText, setEntryText] = useState("");
+  const [entryTitle, setEntryTitle] = useState("");
   const [entryTags, setEntryTags] = useState("");
   const [entryPeople, setEntryPeople] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -334,7 +335,7 @@ export function OwnerHomeScreen({
       return;
     }
     const input: CreateEntryInput = {
-      title: trimmedText.split(/\r?\n/, 1)[0].slice(0, 200) || "Diary entry",
+      title: entryTitle.trim() || trimmedText.split(/\r?\n/, 1)[0].slice(0, 200) || "Diary entry",
       originalText: trimmedText,
       journal: selectedJournal,
       entryDate,
@@ -395,6 +396,7 @@ export function OwnerHomeScreen({
         setEditingEntryId(undefined);
         setEditingMood(undefined);
         setSelectedMode(previousWritingMode.current);
+        setEntryTitle("");
         setEntryText("");
         setEntryTags("");
         setEntryPeople("");
@@ -414,6 +416,7 @@ export function OwnerHomeScreen({
       const previewText = getWritingPreview(trimmedText, mode.value);
       const localEntry: DiaryEntryItem = {
         id: `preview-${Date.now()}`,
+        title: input.title,
         date: entryDate,
         time: getLocalTime(),
         category: selectedJournal,
@@ -430,6 +433,7 @@ export function OwnerHomeScreen({
         mood: FEELINGS.find((feeling) => feeling.label === selectedFeeling)?.mood,
       };
       setEntries((currentEntries) => [...currentEntries, localEntry]);
+      setEntryTitle("");
       setEntryText("");
       setEntryTags("");
       setEntryPeople("");
@@ -446,6 +450,7 @@ export function OwnerHomeScreen({
       const savedEntry = mapBackendEntry(await createEntry(requestToken!, input));
 
       setEntries((currentEntries) => [...currentEntries, savedEntry]);
+      setEntryTitle("");
       setEntryText("");
       setEntryTags("");
       setEntryPeople("");
@@ -477,6 +482,7 @@ export function OwnerHomeScreen({
     setEditingEntryId(selectedEntry.id);
     previousWritingMode.current = selectedMode;
     setEditingMood(selectedEntry.mood);
+    setEntryTitle(selectedEntry.title ?? "");
     setEntryText(selectedEntry.originalText ?? selectedEntry.excerpt);
     setEntryTags(selectedEntry.tags?.join(", ") ?? "");
     setEntryPeople(selectedEntry.people?.join(", ") ?? "");
@@ -499,6 +505,7 @@ export function OwnerHomeScreen({
     setEditingEntryId(undefined);
     setEditingMood(undefined);
     setSelectedMode(previousWritingMode.current);
+    setEntryTitle("");
     setEntryText("");
     setEntryTags("");
     setEntryPeople("");
@@ -983,10 +990,26 @@ tab === "Write" ? (
                 />
               </View>
 
+              <View style={styles.formSection}>
+                <Text style={[styles.formLabel, isDesktop && styles.desktopFormLabel]}>
+                  TITLE
+                </Text>
+                <TextInput
+                  value={entryTitle}
+                  onChangeText={setEntryTitle}
+                  placeholder="Entry title"
+                  placeholderTextColor={COLORS.inkMuted}
+                  maxLength={200}
+                  accessibilityLabel="Entry title"
+                  style={styles.dateInput}
+                  autoCapitalize="words"
+                />
+              </View>
+
               <TextInput
                 value={entryText}
                 onChangeText={setEntryText}
-                placeholder="Write or dictate your entry..."
+                placeholder="Write your entry..."
                 placeholderTextColor={COLORS.inkMuted}
                 multiline
                 textAlignVertical="top"
@@ -1157,6 +1180,11 @@ tab === "Write" ? (
                     <>
                       <View style={styles.cardHeader}>
                         <View style={styles.metaRow}>
+                          {item.title ? (
+                            <Text style={styles.entryTitle}>
+                              {item.title}{" | "}
+                            </Text>
+                          ) : null}
                           <Text style={styles.entryDate}>{item.date}</Text>
                           <Text style={styles.entryCategory}>
                             ({item.category.toUpperCase()})
@@ -2117,6 +2145,12 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 6,
     flex: 1,
+  },
+  entryTitle: {
+    fontFamily: "Georgia",
+    fontWeight: "700",
+    fontSize: 13,
+    color: COLORS.inkBrown,
   },
   entryDate: {
     fontFamily: "Georgia",
