@@ -80,11 +80,11 @@ export function SignInScreen({
     setIsResetting(true);
     try {
       await onPasswordReset(cleanEmail);
-      setResetMessage("If an account exists for that email, we’ll send a password reset link.");
+      setResetMessage("If an account exists for that email, we’ll send a reset link. Open it to enter and confirm your new password.");
     } catch (resetError) {
       const code = (resetError as { code?: string })?.code;
       if (code === "auth/user-not-found") {
-        setResetMessage("If an account exists for that email, we’ll send a password reset link.");
+        setResetMessage("If an account exists for that email, we’ll send a reset link. Open it to enter and confirm your new password.");
       } else {
         setError(
           code === "auth/invalid-email"
