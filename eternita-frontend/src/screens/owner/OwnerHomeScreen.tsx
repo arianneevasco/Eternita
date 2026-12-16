@@ -54,7 +54,7 @@ type EntrySource = "VOICE" | "TEXT";
 type BottomTab = "Diary" | "Write" | "Bucket" | "Ask" | "Star" | "Legacy" | "Vault";
 type JournalCategory = Exclude<CategoryFilter, "All" | "Favorite">;
 type Feeling = "Soft care" | "Happiness" | "Pride" | "Peace";
-type WritingModeOption = "Verbatim" | "Light Fix" | "Review";
+type WritingModeOption = "Light Fix" | "Verbatim" | "Review";
 
 export type DiaryEntryItem = {
   id: string;
@@ -120,22 +120,22 @@ const WRITING_MODES: {
   value: WritingMode;
   description: string;
 }[] = [
-  {
-    label: "Light Fix",
-    value: "lightfix",
-    description: "Applies light corrections while keeping your original.",
-  },
-  {
-    label: "Verbatim",
-    value: "verbatim",
-    description: "Saved exactly as you wrote or said it.",
-  },
-  {
-    label: "Review",
-    value: "review",
-    description: "Keeps your original and shows a suggested revision.",
-  },
-];
+    {
+      label: "Light Fix",
+      value: "lightfix",
+      description: "Applies light corrections while keeping your original.",
+    },
+    {
+      label: "Verbatim",
+      value: "verbatim",
+      description: "Saved exactly as you wrote or said it.",
+    },
+    {
+      label: "Review",
+      value: "review",
+      description: "Keeps your original and shows a suggested revision.",
+    },
+  ];
 
 const BOTTOM_TABS: { key: BottomTab; label: string; glyph: string }[] = [
   { key: "Diary", label: "Diary", glyph: "▭" },
@@ -283,7 +283,7 @@ export function OwnerHomeScreen({
           : activeData.filter((item) => item.category === selectedCategory);
     return [...filtered]
       .sort((a, b) =>
-      `${b.date} ${b.time ?? ""}`.localeCompare(`${a.date} ${a.time ?? ""}`)
+        `${b.date} ${b.time ?? ""}`.localeCompare(`${a.date} ${a.time ?? ""}`)
       );
   }, [activeData, selectedCategory]);
 
@@ -849,6 +849,66 @@ tab === "Write" ? (
                 </Text>
               </View>
 
+              <View style={isDesktop ? styles.desktopFieldRow : undefined}>
+                <View style={[styles.formSection, isDesktop && styles.flexField]}>
+                  <Text
+                    style={[
+                      styles.formLabel,
+                      isDesktop && styles.desktopFormLabel,
+                    ]}
+                  >
+                    JOURNAL
+                  </Text>
+                  <View style={styles.optionRow}>
+                    {JOURNALS.map((journal) => {
+                      const selected = selectedJournal === journal;
+                      return (
+                        <Pressable
+                          key={journal}
+                          onPress={() => setSelectedJournal(journal)}
+                          style={[
+                            styles.chip,
+                            styles.formChip,
+                            selected && styles.chipSelected,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected }}
+                        >
+                          <Text
+                            style={[
+                              styles.chipText,
+                              selected && styles.chipTextSelected,
+                            ]}
+                          >
+                            {journal}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={[styles.formSection, styles.dateField]}>
+                  <Text
+                    style={[
+                      styles.formLabel,
+                      isDesktop && styles.desktopFormLabel,
+                    ]}
+                  >
+                    DATE
+                  </Text>
+                  <TextInput
+                    value={entryDate}
+                    onChangeText={setEntryDate}
+                    placeholder="YYYY-MM-DD"
+                    placeholderTextColor={COLORS.inkMuted}
+                    maxLength={10}
+                    accessibilityLabel="Entry date"
+                    style={styles.dateInput}
+                  />
+                </View>
+              </View>
+
               <View style={styles.formSection}>
                 <Text
                   style={[
@@ -868,7 +928,6 @@ tab === "Write" ? (
                           writingModeTouched.current = true;
                           setHasTouchedWritingMode(true);
                           setSelectedMode(mode.label);
-                          setWritingChoice(undefined);
                           setErrorMessage("");
                         }}
                         style={[
@@ -906,86 +965,6 @@ tab === "Write" ? (
                       : WRITING_MODES.find((mode) => mode.label === selectedMode)?.description}
                   </Text>
                 )}
-              </View>
-
-              <View style={styles.formSection}>
-                <Text style={[styles.formLabel, isDesktop && styles.desktopFormLabel]}>
-                  TITLE
-                </Text>
-                <TextInput
-                  value={entryTitle}
-                  onChangeText={setEntryTitle}
-                  placeholder="Entry title"
-                  placeholderTextColor={COLORS.inkMuted}
-                  maxLength={200}
-                  accessibilityLabel="Entry title"
-                  style={styles.dateInput}
-                  autoCapitalize="words"
-                />
-              </View>
-
-              <View style={styles.formSection}>
-                <Text style={[styles.formLabel, isDesktop && styles.desktopFormLabel]}>
-                  DATE
-                </Text>
-                <Pressable
-                  onPress={openDatePicker}
-                  style={[styles.dateInput, styles.datePickerField]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Choose entry date, currently ${entryDate}`}
-                >
-                  <Text style={styles.datePickerValue}>{entryDate}</Text>
-                  <MaterialCommunityIcons name="calendar-month-outline" size={20} color={COLORS.inkBrown} />
-                </Pressable>
-              </View>
-
-              <View style={styles.formSection}>
-                <Text style={[styles.formLabel, isDesktop && styles.desktopFormLabel]}>
-                  JOURNAL
-                </Text>
-                <View style={styles.optionRow}>
-                  {JOURNALS.map((journal) => {
-                    const selected = selectedJournal === journal;
-                    return (
-                      <Pressable
-                        key={journal}
-                        onPress={() => setSelectedJournal(journal)}
-                        style={[
-                          styles.chip,
-                          styles.formChip,
-                          selected && styles.chipSelected,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
-                      >
-                        <Text
-                          style={[
-                            styles.chipText,
-                            selected && styles.chipTextSelected,
-                          ]}
-                        >
-                          {journal}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-
-              <View style={styles.formSection}>
-                <Text style={[styles.formLabel, isDesktop && styles.desktopFormLabel]}>
-                  TAGS
-                </Text>
-                <TextInput
-                  value={entryTags}
-                  onChangeText={setEntryTags}
-                  placeholder="Add tags, separated by commas"
-                  placeholderTextColor={COLORS.inkMuted}
-                  maxLength={300}
-                  accessibilityLabel="Entry tags"
-                  style={styles.dateInput}
-                  autoCapitalize="none"
-                />
               </View>
 
               <View style={styles.formSection}>
@@ -1033,6 +1012,22 @@ tab === "Write" ? (
 
               <View style={styles.formSection}>
                 <Text style={[styles.formLabel, isDesktop && styles.desktopFormLabel]}>
+                  TAGS
+                </Text>
+                <TextInput
+                  value={entryTags}
+                  onChangeText={setEntryTags}
+                  placeholder="Add tags, separated by commas"
+                  placeholderTextColor={COLORS.inkMuted}
+                  maxLength={300}
+                  accessibilityLabel="Entry tags"
+                  style={styles.dateInput}
+                  autoCapitalize="none"
+                />
+              </View>
+
+              <View style={styles.formSection}>
+                <Text style={[styles.formLabel, isDesktop && styles.desktopFormLabel]}>
                   PEOPLE
                 </Text>
                 <TextInput
@@ -1047,12 +1042,25 @@ tab === "Write" ? (
                 />
               </View>
 
+              <View style={styles.formSection}>
+                <Text style={[styles.formLabel, isDesktop && styles.desktopFormLabel]}>
+                  TITLE
+                </Text>
+                <TextInput
+                  value={entryTitle}
+                  onChangeText={setEntryTitle}
+                  placeholder="Entry title"
+                  placeholderTextColor={COLORS.inkMuted}
+                  maxLength={200}
+                  accessibilityLabel="Entry title"
+                  style={styles.dateInput}
+                  autoCapitalize="words"
+                />
+              </View>
+
               <TextInput
                 value={entryText}
-                onChangeText={(value) => {
-                  setEntryText(value);
-                  setWritingChoice(undefined);
-                }}
+                onChangeText={setEntryText}
                 placeholder="Write your entry..."
                 placeholderTextColor={COLORS.inkMuted}
                 multiline
@@ -1064,16 +1072,6 @@ tab === "Write" ? (
                   isDesktop && styles.desktopEntryInput,
                 ]}
               />
-              {selectedMode === "Light Fix" && entryText.trim() && !writingChoice ? (
-                <Pressable
-                  onPress={applyWritingSuggestion}
-                  style={styles.polishButton}
-                  accessibilityRole="button"
-                >
-                  <MaterialCommunityIcons name="auto-fix" size={16} color={COLORS.inkBrown} />
-                  <Text style={styles.recordButtonText}>Polish gently</Text>
-                </Pressable>
-              ) : null}
               <Pressable
                 onPress={handleToggleRecording}
                 disabled={isTranscribingAudio || isSaving}
@@ -1093,209 +1091,186 @@ tab === "Write" ? (
               <Text style={styles.voiceHelp}>
                 Your recording is transcribed and inserted as the original text. Review it before saving.
               </Text>
-              {Boolean(entryText.trim()) && (
-                (selectedMode === "Review" && writingChoice !== "applied")
-                || selectedMode === "Verbatim"
-              ) ? (() => {
+              {entryText.trim() ? (() => {
                 const mode = WRITING_MODES.find((item) => item.label === selectedMode)?.value ?? "verbatim";
                 const original = entryText.trim();
                 const preview = getWritingPreview(original, mode);
                 return <View style={styles.writingPreview}>
                   <Text style={styles.previewHeading}>WRITING PREVIEW · {selectedMode.toUpperCase()}</Text>
-                  <View style={styles.previewTextCard}>
-                    <Text style={styles.previewLabel}>ORIGINAL</Text>
-                    <Text style={styles.previewText}>{original}</Text>
-                  </View>
-                  {!(mode === "review" && writingChoice === "kept") ? <View style={styles.previewTextCard}>
-                    <Text style={styles.previewLabel}>{mode === "review" ? "SUGGESTION" : "PROCESSED TEXT"}</Text>
-                    <Text style={styles.previewText}>{preview}</Text>
-                  </View> : null}
-                  {mode === "review" && !writingChoice ? <View style={styles.reviewActions}>
-                    <Pressable onPress={applyWritingSuggestion} style={styles.acceptSuggestionButton} accessibilityRole="button">
-                      <Text style={styles.acceptSuggestionText}>Accept suggestions</Text>
-                    </Pressable>
-                    <Pressable onPress={keepOriginalWriting} style={styles.keepOriginalButton} accessibilityRole="button">
-                      <Text style={styles.keepOriginalText}>Keep mine</Text>
-                    </Pressable>
-                  </View> : null}
-                  {mode === "review" && writingChoice === "kept" ? null : preview !== original ? <View style={styles.diffBlock}><Text style={styles.diffRemoved}>− {original.replace(/\s+/g, " ")}</Text><Text style={styles.diffAdded}>+ {preview.replace(/\s+/g, " ")}</Text></View> : <Text style={styles.diffUnchanged}>No changes in this mode.</Text>}
+                  <Text style={styles.previewLabel}>ORIGINAL</Text>
+                  <Text style={styles.previewText}>{original}</Text>
+                  <Text style={styles.previewLabel}>{mode === "review" ? "SUGGESTION" : "PROCESSED TEXT"}</Text>
+                  <Text style={styles.previewText}>{preview}</Text>
+                  {preview !== original ? <View style={styles.diffBlock}><Text style={styles.diffRemoved}>− {original.replace(/\s+/g, " ")}</Text><Text style={styles.diffAdded}>+ {preview.replace(/\s+/g, " ")}</Text></View> : <Text style={styles.diffUnchanged}>No changes in this mode.</Text>}
                 </View>;
               })() : null}
 
-              <Pressable
-                onPress={handleSaveEntry}
-                disabled={isSaving || mustChooseWritingMode}
-                style={({ pressed }) => [
-                  styles.saveButton,
-                  isDesktop && styles.desktopSaveButton,
-                  pressed && !isSaving && styles.saveButtonPressed,
-                  (isSaving || mustChooseWritingMode) && styles.saveButtonDisabled,
-                ]}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: isSaving || mustChooseWritingMode, busy: isSaving }}
-              >
-                <Text style={styles.saveButtonText}>
-                  {isSaving ? "Saving..." : editingEntryId ? "Update Draft" : "Save Entry"}
-                </Text>
-              </Pressable>
-              {editingEntryId ? (
+          <Pressable
+            onPress={handleSaveEntry}
+            disabled={isSaving || mustChooseWritingMode}
+            style={({ pressed }) => [
+              styles.saveButton,
+              isDesktop && styles.desktopSaveButton,
+              pressed && !isSaving && styles.saveButtonPressed,
+              (isSaving || mustChooseWritingMode) && styles.saveButtonDisabled,
+            ]}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: isSaving || mustChooseWritingMode, busy: isSaving }}
+          >
+            <Text style={styles.saveButtonText}>
+              {isSaving ? "Saving..." : editingEntryId ? "Update Draft" : "Save Entry"}
+            </Text>
+          </Pressable>
+          {editingEntryId ? (
+            <Pressable
+              onPress={handleCancelDraftEdit}
+              disabled={isSaving}
+              style={styles.cancelEditButton}
+              accessibilityRole="button"
+            >
+              <Text style={styles.cancelEditText}>Cancel Edit</Text>
+            </Pressable>
+          ) : null}
+
+          {errorMessage ? (
+            <Text accessibilityRole="alert" style={styles.errorMessage}>
+              {errorMessage}
+            </Text>
+          ) : null}
+          {statusMessage ? (
+            <Text accessibilityRole="summary" style={styles.statusMessage}>
+              {statusMessage}
+            </Text>
+          ) : null}
+
+          <Text
+            style={[
+              styles.integrityNote,
+              isDesktop && styles.desktopIntegrityNote,
+            ]}
+          >
+            The original is always kept. Saved entries are appended to the
+            hash chain.
+          </Text>
+          <Text
+            style={[
+              styles.legalNote,
+              isDesktop && styles.desktopLegalNote,
+            ]}
+          >
+            ⚖ The Letter of Wishes is a personal message, not a legal will.
+          </Text>
+        </View>
+      ) : tab === "Diary" ? (
+        // Diary tab: view all saved diary entries
+        <>
+          <View style={styles.titleBlock}>
+            <Text style={styles.pageTitle}>My Diary</Text>
+            <Text style={styles.dateSubtitle}>
+              Saturday, November 13, 2026
+            </Text>
+          </View>
+
+          {statusMessage ? (
+            <Text accessibilityRole="summary" style={styles.statusMessage}>
+              {statusMessage}
+            </Text>
+          ) : null}
+          {errorMessage ? (
+            <Text accessibilityRole="alert" style={styles.errorMessage}>
+              {errorMessage}
+            </Text>
+          ) : null}
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
+          >
+            {CATEGORIES.map((category) => {
+              const isSelected = selectedCategory === category;
+              return (
                 <Pressable
-                  onPress={handleCancelDraftEdit}
-                  disabled={isSaving}
-                  style={styles.cancelEditButton}
+                  key={category}
+                  onPress={() => setSelectedCategory(category)}
+                  style={[styles.chip, isSelected && styles.chipSelected]}
                   accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
                 >
-                  <Text style={styles.cancelEditText}>Cancel Edit</Text>
+                  <Text
+                    style={[
+                      styles.chipText,
+                      isSelected && styles.chipTextSelected,
+                    ]}
+                  >
+                    {category}
+                  </Text>
                 </Pressable>
-              ) : null}
+              );
+            })}
+          </ScrollView>
 
-              {errorMessage ? (
-                <Text accessibilityRole="alert" style={styles.errorMessage}>
-                  {errorMessage}
-                </Text>
-              ) : null}
-              {statusMessage ? (
-                <Text accessibilityRole="summary" style={styles.statusMessage}>
-                  {statusMessage}
-                </Text>
-              ) : null}
+          <Text style={styles.entriesCount}>
+            {isLoading
+              ? "Loading entries..."
+              : `Entries : ${filteredEntries.length}`}
+          </Text>
 
-              <Text
-                style={[
-                  styles.integrityNote,
-                  isDesktop && styles.desktopIntegrityNote,
-                ]}
-              >
-                The original is always kept. Saved entries are appended to the
-                hash chain.
-              </Text>
-              <Text
-                style={[
-                  styles.legalNote,
-                  isDesktop && styles.desktopLegalNote,
-                ]}
-              >
-                ⚖ The Letter of Wishes is a personal message, not a legal will.
-              </Text>
-            </View>
-          ) : tab === "Diary" ? (
-            <>
-              <View style={styles.titleBlock}>
-                <Text style={styles.pageTitle}>My Diary</Text>
-                <Text style={styles.dateSubtitle}>
-                  Saturday, November 13, 2026
-                </Text>
-              </View>
-
-              {statusMessage ? (
-                <Text accessibilityRole="summary" style={styles.statusMessage}>
-                  {statusMessage}
-                </Text>
-              ) : null}
-              {errorMessage ? (
-                <Text accessibilityRole="alert" style={styles.errorMessage}>
-                  {errorMessage}
-                </Text>
-              ) : null}
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipsRow}
-              >
-                {CATEGORIES.map((category) => {
-                  const isSelected = selectedCategory === category;
-                  return (
-                    <Pressable
-                      key={category}
-                      onPress={() => setSelectedCategory(category)}
-                      style={[styles.chip, isSelected && styles.chipSelected]}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: isSelected }}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          isSelected && styles.chipTextSelected,
-                        ]}
-                      >
-                        {category}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              <Text style={styles.entriesCount}>
-                {isLoading
-                  ? "Loading entries..."
-                  : `Entries : ${filteredEntries.length}`}
-              </Text>
-
-              {!requestToken && !externalEntries && !previewMode ? (
-                <Text style={styles.statusMessage}>
-                  Connect an owner sign-in session to load and save your entries.
-                </Text>
-              ) : null}
-              {!isLoading && filteredEntries.length === 0 ? (
-                <Text style={styles.emptyMessage}>
-                  No entries yet. Your saved entries will appear here.
-                </Text>
-              ) : null}
+          {!requestToken && !externalEntries && !previewMode ? (
+            <Text style={styles.statusMessage}>
+              Connect an owner sign-in session to load and save your entries.
+            </Text>
+          ) : null}
+          {!isLoading && filteredEntries.length === 0 ? (
+            <Text style={styles.emptyMessage}>
+              No entries yet. Your saved entries will appear here.
+            </Text>
+          ) : null}
 
               <View style={styles.cardsList}>
                 {filteredEntries.map((item) => {
-                  const dateBadge = getDateBadgeParts(item.date);
                   const cardContent = (
-                    <View style={styles.entryCardLayout}>
-                      <View style={styles.dateBadge}>
-                        <Text style={styles.dateDay}>{dateBadge.day}</Text>
-                        {dateBadge.month ? (
-                          <Text style={styles.dateMonth}>{dateBadge.month}</Text>
-                        ) : null}
-                        {dateBadge.year ? (
-                          <Text style={styles.dateYear}>{dateBadge.year}</Text>
-                        ) : null}
-                      </View>
-                      <View style={styles.entryCardContent}>
-                        <View style={styles.cardHeader}>
-                          <View style={styles.metaRow}>
-                            <Text style={styles.entryCategory}>
-                              ({item.category.toUpperCase()})
+                    <>
+                      <View style={styles.cardHeader}>
+                        <View style={styles.metaRow}>
+                          {item.title ? (
+                            <Text style={styles.entryTitle}>
+                              {item.title}{" | "}
                             </Text>
-                            <View style={styles.sourceBadge}>
-                              <Text style={styles.sourceBadgeText}>
-                                {item.isDraft ? "DRAFT" : item.source}
-                              </Text>
-                            </View>
-                          </View>
-                          <View style={styles.cardActions}>
-                            <Text
-                              style={[
-                                styles.toneGlyph,
-                                item.aiTone === "moon" && styles.moonGlyph,
-                              ]}
-                            >
-                              {item.aiTone === "moon" ? "☾" : "✦"}
+                          ) : null}
+                          <Text style={styles.entryDate}>{item.date}</Text>
+                          <Text style={styles.entryCategory}>
+                            ({item.category.toUpperCase()})
+                          </Text>
+                          <View style={styles.sourceBadge}>
+                            <Text style={styles.sourceBadgeText}>
+                              {item.isDraft ? "DRAFT" : item.source}
                             </Text>
-                            {item.starred ? (
-                              <Text style={[styles.starGlyph, styles.starActive]}>
-                                ★
-                              </Text>
-                            ) : null}
                           </View>
                         </View>
-                        {item.title ? (
-                          <Text style={styles.entryTitle}>{item.title}</Text>
-                        ) : null}
-                        <Text style={styles.excerpt}>{item.excerpt}</Text>
-                        {item.tags?.length ? (
-                          <Text style={styles.entryTags}>
-                            TAGS · {item.tags.join(", ")}
+                        <View style={styles.cardActions}>
+                          <Text
+                            style={[
+                              styles.toneGlyph,
+                              item.aiTone === "moon" && styles.moonGlyph,
+                            ]}
+                          >
+                            {item.aiTone === "moon" ? "☾" : "✦"}
                           </Text>
-                        ) : null}
+                          {item.starred ? (
+                            <Text style={[styles.starGlyph, styles.starActive]}>
+                              ★
+                            </Text>
+                          ) : null}
+                        </View>
                       </View>
-                    </View>
+                      <Text style={styles.excerpt}>{item.excerpt}</Text>
+                      {item.tags?.length ? (
+                        <Text style={styles.entryTags}>
+                          TAGS · {item.tags.join(", ")}
+                        </Text>
+                      ) : null}
+                    </>
                   );
 
                   return (
@@ -1354,61 +1329,61 @@ tab === "Write" ? (
 
   return (
     <View style={styles.screen}>
-        <ScrollView
-          contentContainerStyle={[
-            styles.scrollContent,
-            isDesktop && styles.desktopScrollContent,
-            {
-              paddingTop: (isDesktop ? 8 : 12) + insets.top,
-              paddingBottom: (isDesktop ? 76 : 96) + insets.bottom,
-            },
-          ]}
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Top Header */}
-          <View style={styles.topBar}>
-            <View style={[styles.brandGroup, isCompact && styles.compactBrandGroup]}>
-              <MaterialCommunityIcons name="book-open-page-variant-outline" size={isCompact ? 21 : 27} color={COLORS.inkBrown} />
-              <Text style={[styles.brand, isCompact && styles.compactBrand]}>
-                Eternita
-              </Text>
-            </View>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          isDesktop && styles.desktopScrollContent,
+          {
+            paddingTop: (isDesktop ? 8 : 12) + insets.top,
+            paddingBottom: (isDesktop ? 76 : 96) + insets.bottom,
+          },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Top Header */}
+        <View style={styles.topBar}>
+          <View style={[styles.brandGroup, isCompact && styles.compactBrandGroup]}>
+            <MaterialCommunityIcons name="book-open-page-variant-outline" size={isCompact ? 21 : 27} color={COLORS.inkBrown} />
+            <Text style={[styles.brand, isCompact && styles.compactBrand]}>
+              Eternita
+            </Text>
+          </View>
 
+          <View
+            style={[
+              styles.headerControls,
+              isCompact && styles.compactHeaderControls,
+            ]}
+          >
             <View
               style={[
-                styles.headerControls,
-                isCompact && styles.compactHeaderControls,
+                styles.roleSwitch,
+                isCompact && styles.compactRoleSwitch,
               ]}
             >
-              <View
+              <Pressable
                 style={[
-                  styles.roleSwitch,
-                  isCompact && styles.compactRoleSwitch,
+                  styles.roleSegment,
+                  isCompact && styles.compactRoleSegment,
+                  styles.roleActive,
                 ]}
+                accessibilityRole="button"
               >
-                <Pressable
-                  style={[
-                    styles.roleSegment,
-                    isCompact && styles.compactRoleSegment,
-                    styles.roleActive,
-                  ]}
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.roleText, styles.roleTextActive]}>
-                    OWNER
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={onNavigateToAsker}
-                  style={[
-                    styles.roleSegment,
-                    isCompact && styles.compactRoleSegment,
-                  ]}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.roleText}>ASKER</Text>
-                </Pressable>
-              </View>
+                <Text style={[styles.roleText, styles.roleTextActive]}>
+                  OWNER
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={onNavigateToAsker}
+                style={[
+                  styles.roleSegment,
+                  isCompact && styles.compactRoleSegment,
+                ]}
+                accessibilityRole="button"
+              >
+                <Text style={styles.roleText}>ASKER</Text>
+              </Pressable>
+            </View>
 
               <Pressable
                 onPress={() => {
@@ -1417,25 +1392,24 @@ tab === "Write" ? (
                   setRefreshKey((current) => current + 1);
                 }}
                 style={[styles.iconCircle, isCompact && styles.compactIconCircle]}
-                hitSlop={6}
                 accessibilityLabel="Refresh data"
                 accessibilityHint="Reload data from the server. An internet connection is required."
                 accessibilityRole="button"
               >
-                <MaterialCommunityIcons name="refresh" size={18} color={COLORS.inkBrown} />
+                <MaterialCommunityIcons name="refresh" size={16} color={COLORS.inkBrown} />
               </Pressable>
 
-              <Pressable
-                onPress={onNavigateToAsker}
-                style={[
-                  styles.iconCircle,
-                  isCompact && styles.compactSwitchIcon,
-                ]}
-                accessibilityLabel="Switch mode"
-                accessibilityRole="button"
-              >
-                <MaterialCommunityIcons name="swap-horizontal" size={16} color={COLORS.inkBrown} />
-              </Pressable>
+            <Pressable
+              onPress={onNavigateToAsker}
+              style={[
+                styles.iconCircle,
+                isCompact && styles.compactSwitchIcon,
+              ]}
+              accessibilityLabel="Switch mode"
+              accessibilityRole="button"
+            >
+              <MaterialCommunityIcons name="swap-horizontal" size={16} color={COLORS.inkBrown} />
+            </Pressable>
 
               <Pressable
                 onPress={onOpenProfile}
@@ -1443,11 +1417,10 @@ tab === "Write" ? (
                   styles.iconCircle,
                   isCompact && styles.compactIconCircle,
                 ]}
-                hitSlop={6}
                 accessibilityLabel="Profile settings"
                 accessibilityRole="button"
               >
-                <MaterialCommunityIcons name="account-cog-outline" size={18} color={COLORS.inkBrown} />
+                <MaterialCommunityIcons name="account-cog-outline" size={16} color={COLORS.inkBrown} />
               </Pressable>
               <Pressable
                 onPress={onSignOut}
@@ -1455,78 +1428,18 @@ tab === "Write" ? (
                   styles.iconCircle,
                   isCompact && styles.compactIconCircle,
                 ]}
-                hitSlop={6}
                 accessibilityLabel="Sign out"
                 accessibilityRole="button"
               >
-                <MaterialCommunityIcons name="power" size={18} color={COLORS.inkBrown} />
+                <MaterialCommunityIcons name="power" size={15} color={COLORS.inkBrown} />
               </Pressable>
             </View>
           </View>
 
-          {renderTabContent(activeTab)}
-        </ScrollView>
+        {renderTabContent(activeTab)}
+      </ScrollView>
 
         {isTurningPage ? <BookPageFlip progress={pageTurn} top={insets.top + (isCompact ? 44 : 52)} bottom={76 + insets.bottom}>{flippingPageContent}</BookPageFlip> : null}
-
-        <Modal
-          transparent
-          visible={isDatePickerOpen}
-          animationType="fade"
-          onRequestClose={() => setIsDatePickerOpen(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={styles.datePickerModal}>
-              <View style={styles.datePickerHeader}>
-                <Pressable
-                  onPress={() => changeDatePickerMonth(-1)}
-                  style={styles.datePickerArrow}
-                  accessibilityRole="button"
-                  accessibilityLabel="Previous month"
-                >
-                  <MaterialCommunityIcons name="chevron-left" size={24} color={COLORS.inkBrown} />
-                </Pressable>
-                <Text style={styles.datePickerMonth}>
-                  {new Date(datePickerYear, datePickerMonthNumber - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
-                </Text>
-                <Pressable
-                  onPress={() => changeDatePickerMonth(1)}
-                  style={styles.datePickerArrow}
-                  accessibilityRole="button"
-                  accessibilityLabel="Next month"
-                >
-                  <MaterialCommunityIcons name="chevron-right" size={24} color={COLORS.inkBrown} />
-                </Pressable>
-              </View>
-              <View style={styles.datePickerGrid}>
-                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-                  <Text key={day} style={[styles.datePickerCell, styles.datePickerWeekday]}>{day}</Text>
-                ))}
-                {datePickerCells.map((day, index) => day === null
-                  ? <View key={`blank-${index}`} style={styles.datePickerCell} />
-                  : <Pressable
-                    key={`day-${day}`}
-                    onPress={() => selectEntryDate(day)}
-                    style={[
-                      styles.datePickerCell,
-                      styles.datePickerDay,
-                      entryDate === `${datePickerMonth}-${String(day).padStart(2, "0")}` && styles.datePickerDaySelected,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${datePickerMonth}-${String(day).padStart(2, "0")}`}
-                    accessibilityState={{ selected: entryDate === `${datePickerMonth}-${String(day).padStart(2, "0")}` }}
-                  >
-                    <Text style={styles.datePickerDayText}>{day}</Text>
-                  </Pressable>)}
-              </View>
-              <View style={styles.datePickerActions}>
-                <Pressable onPress={() => setIsDatePickerOpen(false)} style={styles.datePickerCancel} accessibilityRole="button">
-                  <Text style={styles.datePickerCancelText}>Cancel</Text>
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </Modal>
 
         <Modal
           transparent
@@ -1538,9 +1451,7 @@ tab === "Write" ? (
             <View style={styles.entryModal}>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>
-                  {selectedEntry?.isDraft
-                    ? `${selectedEntry.date} · ${selectedEntry.category}`
-                    : `${formatDiaryDate(selectedEntry?.date ?? "")} · ${selectedEntry?.category}${getFeelingLabel(selectedEntry?.mood) ? ` · Feeling ${getFeelingLabel(selectedEntry?.mood)}` : ""}`}
+                  {selectedEntry?.date} · {selectedEntry?.category}
                 </Text>
                 <Pressable
                   onPress={() => setSelectedEntry(undefined)}
@@ -1552,48 +1463,33 @@ tab === "Write" ? (
                 </Pressable>
               </View>
               <ScrollView style={styles.modalTextScroll}>
-                {selectedEntry?.isDraft ? <>
-                  <Text style={styles.processedLabel}>ORIGINAL TEXT</Text>
-                  <Text style={styles.modalBody}>{selectedEntry.originalText ?? selectedEntry.excerpt}</Text>
-                  {selectedEntry.processedText !== undefined ? <>
-                    <Text style={styles.processedLabel}>{selectedEntry.writingMode === "review" ? "SUGGESTED TEXT" : "PROCESSED TEXT"} · {(selectedEntry.writingMode ?? "verbatim").toUpperCase()}</Text>
-                    <Text style={styles.modalBody}>{selectedEntry.suggestedText ?? selectedEntry.processedText}</Text>
-                    {(selectedEntry.suggestedText ?? selectedEntry.processedText) !== (selectedEntry.originalText ?? selectedEntry.excerpt) ? <View style={styles.diffBlock}><Text style={styles.diffRemoved}>− {(selectedEntry.originalText ?? selectedEntry.excerpt).replace(/\s+/g, " ")}</Text><Text style={styles.diffAdded}>+ {(selectedEntry.suggestedText ?? selectedEntry.processedText).replace(/\s+/g, " ")}</Text></View> : <Text style={styles.diffUnchanged}>No text changes in this mode.</Text>}
-                  </> : null}
-                  {selectedEntry.tags?.length ? <Text style={styles.entryTags}>TAGS · {selectedEntry.tags.join(", ")}</Text> : null}
-                  <Text style={styles.versionNote}>Editing a draft creates a snapshot of its previous saved text.</Text>
-                  <Text style={styles.processedLabel}>VERSION HISTORY</Text>
-                  {versionsLoading ? <Text style={styles.versionNote}>Loading versions...</Text> : null}
-                  {versionsError ? <Text accessibilityRole="alert" style={styles.errorMessage}>{versionsError}</Text> : null}
-                  {!versionsLoading && !versionsError && versionEntryId === selectedEntry.id && entryVersions.length === 0 ? <Text style={styles.versionNote}>No saved snapshots yet.</Text> : null}
-                  {(versionEntryId === selectedEntry.id ? entryVersions : []).map((version) => (
+                <Text style={styles.processedLabel}>ORIGINAL TEXT</Text>
+                <Text style={styles.modalBody}>{selectedEntry?.originalText ?? selectedEntry?.excerpt}</Text>
+                {selectedEntry?.processedText !== undefined ? <>
+                  <Text style={styles.processedLabel}>{selectedEntry.writingMode === "review" ? "SUGGESTED TEXT" : "PROCESSED TEXT"} · {(selectedEntry.writingMode ?? "verbatim").toUpperCase()}</Text>
+                  <Text style={styles.modalBody}>{selectedEntry.suggestedText ?? selectedEntry.processedText}</Text>
+                  {(selectedEntry.suggestedText ?? selectedEntry.processedText) !== (selectedEntry.originalText ?? selectedEntry.excerpt) ? <View style={styles.diffBlock}><Text style={styles.diffRemoved}>− {(selectedEntry.originalText ?? selectedEntry.excerpt).replace(/\s+/g, " ")}</Text><Text style={styles.diffAdded}>+ {(selectedEntry.suggestedText ?? selectedEntry.processedText).replace(/\s+/g, " ")}</Text></View> : <Text style={styles.diffUnchanged}>No text changes in this mode.</Text>}
+                </> : null}
+                {selectedEntry?.tags?.length ? (
+                  <Text style={styles.entryTags}>
+                    TAGS · {selectedEntry.tags.join(", ")}
+                  </Text>
+                ) : null}
+                {selectedEntry?.isDraft
+                  ? <Text style={styles.versionNote}>Editing a draft creates a snapshot of its previous saved text.</Text>
+                  : <Text style={styles.versionNote}>Published entries cannot be edited.</Text>}
+                <Text style={styles.processedLabel}>VERSION HISTORY</Text>
+                {versionsLoading ? <Text style={styles.versionNote}>Loading versions...</Text> : null}
+                {versionsError ? <Text accessibilityRole="alert" style={styles.errorMessage}>{versionsError}</Text> : null}
+                {!versionsLoading && !versionsError && versionEntryId === selectedEntry?.id && entryVersions.length === 0 ? <Text style={styles.versionNote}>No saved snapshots yet.</Text> : null}
+                {(versionEntryId === selectedEntry?.id ? entryVersions : []).map((version) => (
                       <View key={version.versionId} style={styles.versionCard}>
                         <Text style={styles.versionTitle}>Version {version.version} · {formatVersionTimestamp(version.createdAt)}</Text>
                         <Text style={styles.modalBody}>{typeof version.content === "string" ? version.content : JSON.stringify(version.content, null, 2)}</Text>
                         <Text selectable style={styles.versionHash}>Previous hash: {version.previousHash}</Text>
                         <Text selectable style={styles.versionHash}>Entry hash: {version.entryHash}</Text>
                       </View>
-                  ))}
-                </> : <>
-                  <Text style={styles.publishedEntryTitle}>{selectedEntry?.title}</Text>
-                  <View style={styles.publishedBadge}>
-                    <MaterialCommunityIcons name="lock-check-outline" size={14} color={COLORS.success} />
-                    <Text style={styles.publishedBadgeText}>Published — protected</Text>
-                  </View>
-                  <Text style={styles.publishedSectionTitle}>My Entry</Text>
-                  <Text style={styles.publishedEntryText}>{selectedEntry?.processedText ?? selectedEntry?.originalText ?? selectedEntry?.excerpt}</Text>
-                  {selectedEntry?.tags?.length ? <>
-                    <Text style={styles.publishedSectionTitle}>Topics</Text>
-                    <View style={styles.publishedTopics}>
-                      {selectedEntry.tags.map((tag) => <Text key={tag} style={styles.publishedTopic}>{tag}</Text>)}
-                    </View>
-                  </> : null}
-                  <Text style={styles.publishedSectionTitle}>Change History</Text>
-                  <View style={styles.historyList}>
-                    <Text style={styles.historyItem}>•  Written {formatDiaryDate(selectedEntry?.date ?? "")}</Text>
-                    <Text style={styles.historyItem}>•  Published {formatEventDate(selectedEntry?.publishedAt, selectedEntry?.date ?? "")}</Text>
-                  </View>
-                </>}
+                ))}
               </ScrollView>
               {!previewMode && !externalEntries ? (
                 <Pressable onPress={handleFavoriteEntry} disabled={isUpdatingEntry || !requestToken} style={styles.favoriteButton} accessibilityRole="button">
@@ -1609,7 +1505,7 @@ tab === "Write" ? (
                   accessibilityRole="button"
                 >
                   <MaterialCommunityIcons name="eye-off-outline" size={18} color="#7B221A" />
-                  <Text style={styles.hideButtonText}>Hide from shared view</Text>
+                  <Text style={styles.hideButtonText}>Hide entry</Text>
                 </Pressable>
               ) : null}
               {selectedEntry?.isDraft ? (
@@ -1645,40 +1541,40 @@ tab === "Write" ? (
           </View>
         </Modal>
 
-        <Modal
-          transparent
-          visible={isHideConfirmOpen}
-          animationType="fade"
-          onRequestClose={() => setIsHideConfirmOpen(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={styles.confirmModal}>
-              <Text style={styles.confirmTitle}>Hide this entry?</Text>
-              <Text style={styles.modalBody}>
-                The entry will disappear from your visible diary. Its original content will not be deleted; a hide tombstone will be appended to the hash chain.
-              </Text>
-              {errorMessage ? <Text accessibilityRole="alert" style={styles.errorMessage}>{errorMessage}</Text> : null}
-              <View style={styles.modalActions}>
-                <Pressable
-                  onPress={handleHideEntry}
-                  disabled={isUpdatingEntry}
-                  style={[styles.modalButton, styles.hideConfirmButton]}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.modalButtonText}>{isUpdatingEntry ? "Hiding..." : "Confirm hide"}</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setIsHideConfirmOpen(false)}
-                  disabled={isUpdatingEntry}
-                  style={[styles.modalButton, styles.modalButtonSecondary]}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.modalButtonText}>Cancel</Text>
-                </Pressable>
-              </View>
+      <Modal
+        transparent
+        visible={isHideConfirmOpen}
+        animationType="fade"
+        onRequestClose={() => setIsHideConfirmOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.confirmModal}>
+            <Text style={styles.confirmTitle}>Hide this entry?</Text>
+            <Text style={styles.modalBody}>
+              The entry will disappear from your visible diary. Its original content will not be deleted; a hide tombstone will be appended to the hash chain.
+            </Text>
+            {errorMessage ? <Text accessibilityRole="alert" style={styles.errorMessage}>{errorMessage}</Text> : null}
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={handleHideEntry}
+                disabled={isUpdatingEntry}
+                style={[styles.modalButton, styles.hideConfirmButton]}
+                accessibilityRole="button"
+              >
+                <Text style={styles.modalButtonText}>{isUpdatingEntry ? "Hiding..." : "Confirm hide"}</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setIsHideConfirmOpen(false)}
+                disabled={isUpdatingEntry}
+                style={[styles.modalButton, styles.modalButtonSecondary]}
+                accessibilityRole="button"
+              >
+                <Text style={styles.modalButtonText}>Cancel</Text>
+              </Pressable>
             </View>
           </View>
-        </Modal>
+        </View>
+      </Modal>
 
         {/* Bottom Navigation Dock */}
         <View style={[styles.bottomDock, { paddingBottom: 14 + insets.bottom }]}>
@@ -1692,9 +1588,9 @@ tab === "Write" ? (
                 accessibilityRole="button"
                 accessibilityState={{ selected: isActive }}
               >
-                <MaterialCommunityIcons name={({ Diary: "book-outline", Write: "pencil-outline", Bucket: "format-list-bulleted", Ask: "star-four-points", Star: "brightness-5", Legacy: "timer-sand", Vault: "link-variant" } as const)[tab.key]} size={isActive ? 23 : 21} color={isActive ? COLORS.activeBrown : "#8C5B2B"} />
+                <MaterialCommunityIcons name={({ Diary: "book-outline", Write: "pencil-outline", Bucket: "format-list-bulleted", Ask: "star-four-points", Star: "brightness-5", Legacy: "timer-sand", Vault: "link-variant" } as const)[tab.key]} size={21} color={isActive ? COLORS.activeBrown : "#8C5B2B"} />
                 <Text
-                  style={[styles.tabLabel, isActive && styles.tabActiveColor, isActive && styles.tabActiveLabel]}
+                  style={[styles.tabLabel, isActive && styles.tabActiveColor]}
                 >
                   {tab.label}
                 </Text>
@@ -1724,52 +1620,6 @@ const COLORS = {
   error: "#8A2416",
   success: "#285B2D",
 };
-
-const MONTH_ABBREVIATIONS = [
-  "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
-  "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
-];
-
-function getDateBadgeParts(value: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return { day: value, month: "", year: "" };
-  const [, year, month, day] = match;
-  return {
-    day: String(Number(day)),
-    month: MONTH_ABBREVIATIONS[Number(month) - 1] ?? month,
-    year,
-  };
-}
-
-function formatDiaryDate(value: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return value;
-  const [, year, month, day] = match;
-  const abbreviatedMonth = MONTH_ABBREVIATIONS[Number(month) - 1];
-  if (!abbreviatedMonth) return value;
-  return `${abbreviatedMonth[0]}${abbreviatedMonth.slice(1).toLowerCase()} ${Number(day)}, ${year}`;
-}
-
-function formatEventDate(value: BackendTimestamp | undefined, fallbackDate: string) {
-  const date = typeof value === "string"
-    ? new Date(value)
-    : value && typeof value === "object"
-      ? new Date(value.seconds * 1000)
-      : undefined;
-  return date && !Number.isNaN(date.getTime())
-    ? date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    : formatDiaryDate(fallbackDate);
-}
-
-function getFeelingLabel(mood: number | undefined) {
-  switch (mood) {
-    case 1: return "Caring";
-    case 3: return "Peaceful";
-    case 4: return "Happy";
-    case 5: return "Proud";
-    default: return "";
-  }
-}
 
 function getLocalDate(): string {
   const now = new Date();
@@ -2129,30 +1979,32 @@ const styles = StyleSheet.create({
   },
   modeSelector: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
+    borderWidth: 1.3,
+    borderColor: COLORS.chipBorder,
+    borderRadius: 8,
+    overflow: "hidden",
   },
   modeOption: {
-    minHeight: 38,
+    flex: 1,
+    minHeight: 32,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: COLORS.chipBorder,
-    borderRadius: 22,
-    backgroundColor: COLORS.cardCream,
+    paddingHorizontal: 4,
+    backgroundColor: "#E8A868",
   },
   modeSelected: {
     backgroundColor: COLORS.activeBrown,
   },
   modeText: {
     fontFamily: "Georgia",
-    fontSize: 12,
+    fontSize: 14,
     color: COLORS.inkBrown,
     textAlign: "center",
+    fontWeight: "600",
   },
   modeTextSelected: {
     color: "#FFF7EA",
+    fontWeight: "700",
   },
   modeDescription: {
     fontFamily: "Georgia",
@@ -2403,69 +2255,31 @@ const styles = StyleSheet.create({
   cardPressed: {
     backgroundColor: COLORS.cardPressed,
   },
-  entryCardLayout: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  dateBadge: {
-    width: 66,
-    minWidth: 66,
-    minHeight: 82,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 5,
-    paddingVertical: 7,
-    borderRadius: 13,
-    backgroundColor: COLORS.cardPressed,
-  },
-  entryCardContent: {
-    flex: 1,
-    minWidth: 0,
-    gap: 4,
-  },
   cardHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 8,
+    marginBottom: 6,
   },
-  metaRow: {
+  entryMeta: {
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
     gap: 6,
-    flex: 1,
   },
-  entryTitle: {
+  entryDate: {
+    fontFamily: "Georgia",
+    fontSize: 12,
+    fontWeight: "700",
+    fontSize: 13,
+    color: COLORS.inkBrown,
+  },
+  entryDate: {
     fontFamily: "Georgia",
     fontWeight: "700",
-    fontSize: 17,
-    lineHeight: 23,
-    color: COLORS.inkBrown,
-  },
-  dateDay: {
-    fontFamily: "EternitaDisplayBold",
-    fontSize: 24,
-    lineHeight: 26,
+    fontSize: 13,
     color: COLORS.accentRust,
-    textAlign: "center",
-  },
-  dateMonth: {
-    fontFamily: "Georgia",
-    fontSize: 11,
-    lineHeight: 13,
-    color: COLORS.inkBrown,
-    textAlign: "center",
-    letterSpacing: 0.5,
-  },
-  dateYear: {
-    fontFamily: "Georgia",
-    fontStyle: "italic",
-    fontSize: 10,
-    lineHeight: 12,
-    color: COLORS.inkBrown,
-    textAlign: "center",
   },
   entryCategory: {
     fontFamily: "Georgia",
@@ -2485,11 +2299,6 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     color: COLORS.inkBrown,
     letterSpacing: 0.4,
-  },
-  cardActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
   },
   toneGlyph: {
     fontSize: 16,
@@ -2518,6 +2327,12 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 0.35,
     color: COLORS.inkMuted,
+  },
+  entryFooter: {
+    fontFamily: "Georgia",
+    fontSize: 10,
+    color: COLORS.inkMuted,
+    marginTop: 6,
   },
   bottomDock: {
     position: "absolute",

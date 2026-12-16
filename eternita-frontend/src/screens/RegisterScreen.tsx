@@ -24,6 +24,7 @@ export function RegisterScreen({ onCreateAccount, onBack, initialRole = "owner" 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPasswords, setShowPasswords] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [role, setRole] = useState<"owner" | "recipient">(initialRole);
   const [inviteCode, setInviteCode] = useState("");
   const [error, setError] = useState("");
@@ -213,13 +214,27 @@ export function RegisterScreen({ onCreateAccount, onBack, initialRole = "owner" 
               onChangeText={setConfirmPassword}
               placeholder="Confirm password"
               placeholderTextColor="#FFF1DD"
-              secureTextEntry={!showPasswords}
+              secureTextEntry={!showConfirmPassword}
               style={[
                 styles.passwordInput,
                 isCompact && styles.compactPasswordInput,
               ]}
               value={confirmPassword}
             />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                showConfirmPassword ? "Hide confirm password" : "Show confirm password"
+              }
+              hitSlop={8}
+              onPress={() => setShowConfirmPassword((visible) => !visible)}
+            >
+              <Feather
+                name={showConfirmPassword ? "eye-off" : "eye"}
+                size={20}
+                color="#FFF7EA"
+              />
+            </Pressable>
           </View>
 
           {!isDesktop ? (

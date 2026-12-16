@@ -288,6 +288,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
     finally { setBusy(false); }
   }
 
+  // Diary tab: view shared diary entries from the owner
   return (
     <View style={styles.screen}>
         <ScrollView
@@ -398,7 +399,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
               refreshKey={legacyRefreshCount}
             />
           ) : activeTab === "Ask" ? <>
-          <View style={styles.titleBlock}>
+            <View style={styles.titleBlock}>
             <Text style={styles.pageTitle}>Ask Eternita</Text>
             <Text style={styles.subtitle}>
               A thoughtful way to ask about shared memories.

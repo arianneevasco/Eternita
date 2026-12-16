@@ -1,14 +1,13 @@
 import { useRouter } from "expo-router";
 import { SignInScreen } from "../screens/SignInScreen";
 import { getFirebaseAuth } from "../features/account/firebase";
-import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
+import { signInWithEmailAndPassword } from "firebase/auth";
 import { getCurrentProfile, isProfileNotRegistered } from "../features/account/api";
 
 export default function SignInRoute() {
   const router = useRouter();
   return (
     <SignInScreen
-      onPasswordReset={(email) => sendPasswordResetEmail(getFirebaseAuth(), email)}
       onSignIn={async (email, password) => {
         const credential = await signInWithEmailAndPassword(
           getFirebaseAuth(),
