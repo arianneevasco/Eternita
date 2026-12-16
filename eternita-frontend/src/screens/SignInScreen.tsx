@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
   Pressable,
@@ -14,6 +15,7 @@ import { EternitaFrame } from "../components/EternitaFrame";
 type Props = {
   username?: string;
   onSignIn: (email: string, password: string) => Promise<void>;
+  onPasswordReset: (email: string) => Promise<void>;
   onRegister: () => void;
   onJoinInvite?: () => void;
 };
@@ -21,14 +23,18 @@ type Props = {
 export function SignInScreen({
   username: initialUsername = "",
   onSignIn,
+  onPasswordReset,
   onRegister,
   onJoinInvite,
 }: Props) {
+  const router = useRouter();
   const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [resetMessage, setResetMessage] = useState("");
+  const [isResetting, setIsResetting] = useState(false);
   const { width } = useWindowDimensions();
   const isDesktop = width >= 900;
   const welcomeName = username.trim().split("@", 1)[0].split(/[._+]/, 1)[0].trim();
@@ -41,6 +47,7 @@ export function SignInScreen({
     }
 
     setError("");
+    setResetMessage("");
     setIsSubmitting(true);
     try {
       await onSignIn(cleanEmail, password);
@@ -59,6 +66,38 @@ export function SignInScreen({
       );
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function resetPassword() {
+    const cleanEmail = username.trim();
+    if (!cleanEmail) {
+      setError("Enter your email address first.");
+      setResetMessage("");
+      return;
+    }
+
+    setError("");
+    setResetMessage("");
+    setIsResetting(true);
+    try {
+      await onPasswordReset(cleanEmail);
+      setResetMessage("If an account exists for that email, we’ll send a password reset link.");
+    } catch (resetError) {
+      const code = (resetError as { code?: string })?.code;
+      if (code === "auth/user-not-found") {
+        setResetMessage("If an account exists for that email, we’ll send a password reset link.");
+      } else {
+        setError(
+          code === "auth/invalid-email"
+            ? "Enter a valid email address."
+            : code === "auth/too-many-requests"
+              ? "Too many reset attempts. Please try again later."
+              : "We couldn’t send a reset email. Please try again.",
+        );
+      }
+    } finally {
+      setIsResetting(false);
     }
   }
 
@@ -115,16 +154,31 @@ export function SignInScreen({
               />
             </Pressable>
           </View>
+          <Pressable
+            accessibilityRole="button"
+            disabled={isResetting || isSubmitting}
+            onPress={() => router.push("/forgot-password")}
+            style={styles.forgotPasswordButton}
+          >
+            <Text style={styles.link}>
+              {isResetting ? "Sending reset link..." : "Forgot password?"}
+            </Text>
+          </Pressable>
 
           {error ? (
             <Text accessibilityRole="alert" style={styles.error}>
               {error}
             </Text>
           ) : null}
+          {resetMessage ? (
+            <Text accessibilityLiveRegion="polite" style={styles.resetMessage}>
+              {resetMessage}
+            </Text>
+          ) : null}
           <EternitaButton
             title={isSubmitting ? "Signing in..." : "Sign In"}
             onPress={submit}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isResetting}
           />
 
           <Text style={styles.registerPrompt}>
@@ -222,9 +276,20 @@ const styles = StyleSheet.create({
     color: "#FFF7EA",
     fontSize: 16,
   },
+  forgotPasswordButton: {
+    alignSelf: "flex-end",
+    paddingVertical: 2,
+    paddingHorizontal: 2,
+  },
   error: {
     color: "#FFD1C8",
     fontSize: 14,
+    textAlign: "center",
+  },
+  resetMessage: {
+    color: "#FFF7EA",
+    fontSize: 14,
+    lineHeight: 20,
     textAlign: "center",
   },
   demoNote: {

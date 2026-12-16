@@ -16,6 +16,8 @@ export default function WelcomeRoute() {
   const [startupError, setStartupError] = useState("");
   const finishIntro = useCallback(() => setShowIntro(false), []);
 
+  // Authentication check runs every render so auth state is tracked consistently.
+  // The intro animation is shown after all hooks run, so hook order stays stable.
   useEffect(() => {
     let active = true;
     const auth = getFirebaseAuth();
@@ -61,6 +63,9 @@ export default function WelcomeRoute() {
     };
   }, [router]);
 
+  // Show the Eternita opening animation first, then check authentication
+  if (showIntro) return <EternitaIntro onFinish={finishIntro} />;
+
   if (!authChecked) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#F3E6D1" }}>
@@ -81,8 +86,6 @@ export default function WelcomeRoute() {
       </EternitaFrame>
     );
   }
-
-  if (showIntro) return <EternitaIntro onFinish={finishIntro} />;
 
   return (
     <WelcomeScreen

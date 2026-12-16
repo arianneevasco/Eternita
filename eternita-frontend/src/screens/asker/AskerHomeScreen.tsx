@@ -288,6 +288,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
     finally { setBusy(false); }
   }
 
+  // Diary tab: view shared diary entries from the owner
   return (
     <View style={styles.screen}>
         <ScrollView
@@ -398,7 +399,7 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
               refreshKey={legacyRefreshCount}
             />
           ) : activeTab === "Ask" ? <>
-          <View style={styles.titleBlock}>
+            <View style={styles.titleBlock}>
             <Text style={styles.pageTitle}>Ask Eternita</Text>
             <Text style={styles.subtitle}>
               A thoughtful way to ask about shared memories.
@@ -686,9 +687,9 @@ export function AskerHomeScreen({ onSignOut, onNavigateToOwner, onOpenAssistant,
                 accessibilityRole="button"
                 accessibilityState={{ selected: isActive }}
               >
-                <MaterialCommunityIcons name={({ Diary: "book-outline", Write: "pencil-outline", Bucket: "format-list-bulleted", Ask: "star-four-points", Star: "brightness-5", Legacy: "timer-sand", Vault: "link-variant" } as const)[tab.key]} size={21} color={isActive ? COLORS.accent : "#8C5B2B"} />
+                <MaterialCommunityIcons name={({ Diary: "book-outline", Write: "pencil-outline", Bucket: "format-list-bulleted", Ask: "star-four-points", Star: "brightness-5", Legacy: "timer-sand", Vault: "link-variant" } as const)[tab.key]} size={isActive ? 23 : 21} color={isActive ? COLORS.accent : "#8C5B2B"} />
                 <Text
-                  style={[styles.tabLabel, isActive && styles.tabActiveColor]}
+                  style={[styles.tabLabel, isActive && styles.tabActiveColor, isActive && styles.tabActiveLabel]}
                 >
                   {tab.key}
                 </Text>
@@ -1004,6 +1005,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 2,
     minWidth: 0,
+    minHeight: 48,
     paddingVertical: 4,
     borderWidth: 1,
     borderColor: "transparent",
@@ -1012,6 +1014,7 @@ const styles = StyleSheet.create({
   tabItemActive: {
     backgroundColor: COLORS.card,
     borderColor: COLORS.border,
+    minHeight: 50,
   },
   tabGlyph: {
     fontSize: 18,
@@ -1024,5 +1027,8 @@ const styles = StyleSheet.create({
   },
   tabActiveColor: {
     color: COLORS.accent,
+  },
+  tabActiveLabel: {
+    fontSize: 12,
   },
 });
