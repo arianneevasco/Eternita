@@ -2,6 +2,10 @@
 
 Eternita (Alaala) is a privacy-controlled personal AI diary built with Expo and React Native. The owner can write diary entries, define privacy policies, and choose what information trusted people may access. The NestJS backend verifies Firebase identities, stores diary data in Cloud Firestore, evaluates owner-defined Prolog access rules with an in-process Prolog engine, and sends only authorized diary context to the AI model (`openai/gpt-oss-20b` via Groq when `AI_PROVIDER=groq`, Gemini otherwise).
 
+> **Deployed Android build (APK):** [Download the preview build](https://expo.dev/artifacts/eas/g5dktv8_IOtGXg2htFrqMpxfQlIiqi3lDBFdrdvLw1A.apk)
+>
+> This is a preview build, not a final release. Some features are incomplete or not working yet; see [Known Limitations](#known-limitations).
+
 ## Team Members
 
 1. **Arianne R. Evasco** — Backend
@@ -305,6 +309,19 @@ These features were approved as additions to the original scope. Approval notes 
 | **Bucket List** | Implemented | **Bucket** tab: owner create, edit, and delete, plus a read-only shared view for people granted access |
 | **Face Recognition** | Not implemented | `/face-check` is an animated UI preview only; no camera or face API is used |
 
+## Known Limitations
+
+The deployed APK is a preview build. These items are known to be incomplete or not working yet:
+
+- **Face recognition is not implemented.** `/face-check` plays an animation and uses no camera or face data, while the welcome screen still says "Enroll and verify your face".
+- **Demo route is reachable in the build.** `/ui-preview` has no `__DEV__` guard, so it opens with hard-coded sample entries in a deployed app.
+- **Constellation photo upload may fail on a device.** `expo-image-picker` is not listed in the `app.json` plugins and no camera or photo-library permission strings are declared.
+- **Speech-to-text and memory summaries need `GEMINI_API_KEY`.** Without it those endpoints return errors even when Groq answers questions.
+- **Vault "Test Protection" is a client-side demo.** It alters a sample copy only and does not tamper with real diary data. "Check My Records" is the real hash-chain check.
+- **Ask tab has demo scaffolding.** The owner auxiliary Ask tab contains hard-coded dates and a hard-coded suggestion.
+- **Firestore emulator tests cannot run as written.** `firebase.json` and `firestore.rules` are missing from the repository.
+- **The app needs both branches.** The backend lives on `backend` and the frontend on `frontend`, so a full run uses two clones.
+
 ## Deployment Documentation
 
 ### Deployed Build (APK)
@@ -313,7 +330,7 @@ A preview Android build is available here:
 
 - **APK:** https://expo.dev/artifacts/eas/g5dktv8_IOtGXg2htFrqMpxfQlIiqi3lDBFdrdvLw1A.apk
 
-> **Note:** This build was produced under time pressure. Several features are incomplete or not working yet, so it is a demo of the current UI and access flow rather than a final release.
+> **Note:** This build was produced under time pressure. Several features are incomplete or not working yet, so it is a demo of the current UI and access flow rather than a final release. The full list is in [Known Limitations](#known-limitations).
 
 ### 1. Pre-Deployment Checklist & GitHub Upload
 
