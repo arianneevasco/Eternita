@@ -11,7 +11,7 @@ Eternita (Alaala) is a privacy-controlled personal AI diary built with Expo and 
 1. **Arianne R. Evasco** — Backend
 2. **Lea Marie B. Gozarin** — UI/UX Designer
 3. **Lyza Gwen B. Guatno** — Quality Assurance
-4. **Lovely E. Montaño** — Frontend
+4. **Lovely E. Montaño** — Frontend & Documentator
 
 ## Repository Structure
 
